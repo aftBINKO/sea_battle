@@ -5,7 +5,7 @@ import pygame
 from cv2 import VideoCapture  # для воспроизведения заставки по кадрам
 
 from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
-    get_values_sqlite, add_fon, load_image, extract_files, custom_font
+    get_values_sqlite, add_fon, load_image, extract_files, custom_font, get_font
 
 
 class Menu:
@@ -258,20 +258,20 @@ class Menu:
             y = 0
             for line in text:
                 self.screen.blit(
-                    pygame.font.Font(self.font_1, 50).render(line, True, (255, 255, 255)), (0, y))
+                    get_font(self.font_1, 50).render(line, True, (255, 255, 255)), (0, y))
                 y += 50
             for j in text_menu:
                 self.screen.blit(
-                    pygame.font.Font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
-            # text = pygame.font.Font(self.font_1, 50).render(self.nickname, True, (255, 255, 255))
+            # text = get_font(self.font_1, 50).render(self.nickname, True, (255, 255, 255))
             # text_rect = text.get_rect()
             # self.screen.blit(text, (self.size[0] - tuple(text_rect)[2], 0))
 
             if self.push:
                 for line in [("Получены награды", 40, o + 25),
                              ('Загляните в "Достижения"', 20, o + 65)]:
-                    text = pygame.font.Font(self.font_2, line[1]).render(line[0], True,
+                    text = get_font(self.font_2, line[1]).render(line[0], True,
                                                                          (255, 255, 255))
                     self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[2])))
 
@@ -352,7 +352,7 @@ class Statistic:
                      (255, 255, 255), 100, 550, 50, 2]]
             for j in text:
                 self.screen.blit(
-                    pygame.font.Font(custom_font(j[5]), j[4]).render(
+                    get_font(custom_font(j[5]), j[4]).render(
                         j[0], True, j[1]), (j[2], j[3]))
 
             pygame.display.flip()
@@ -415,7 +415,7 @@ class Instruction:
 
             for j in text:
                 self.screen.blit(
-                    pygame.font.Font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
             pygame.display.flip()
             clock.tick(self.fps)

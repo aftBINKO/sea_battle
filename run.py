@@ -9,7 +9,7 @@ from datetime import datetime
 from sys import exit
 
 from data.python.main_functions import create_window, format_xp, extract_files, get_values, \
-    set_statistic, get_values_sqlite
+    set_statistic, get_values_sqlite, repair_saves
 from data.python.achievements import Achievements, Titles
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -53,12 +53,9 @@ def run():
         os.mkdir(path)
         extract_files(archive, path, a=True)
     else:
-        if not os.path.isfile(path_config):
-            extract_files(archive, path, cfg)
-        if not os.path.isfile(path_achievements):
-            extract_files(archive, path, ach)
-        if not os.path.isfile(path_statistic):
-            extract_files(archive, path, stat)
+        # Проверяем не только наличие, но и читаемость: испорченный файл
+        # сохранения раньше не давал игре запуститься вовсе.
+        repair_saves(path, archive, (cfg, ach, stat))
 
     """Инициализация"""
     pygame.init()

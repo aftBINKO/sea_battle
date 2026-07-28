@@ -14,9 +14,38 @@ def terminate():
     sys.exit()
 
 
+#: Кэши. Экраны перерисовываются целиком каждый кадр, и без них экран
+#: достижений успевал за кадр прочитать с диска 90 картинок и разобрать
+#: заново больше двухсот ttf — отсюда просадка до 36 кадров в секунду.
+_image_cache = {}
+_font_cache = {}
+
+
 def load_image(name):
     """Стандартная функция для импорта изображения"""
-    return pygame.image.load(os.path.join("data", os.path.join("img", name)))
+    image = _image_cache.get(name)
+    if image is not None:
+        return image
+
+    image = pygame.image.load(os.path.join("data", os.path.join("img", name)))
+
+    # Без convert_alpha() каждый блит заново пересчитывает формат пикселей,
+    # и один полноэкранный фон съедал больше половины кадра.
+    if pygame.display.get_surface() is not None:
+        image = image.convert_alpha()
+        _image_cache[name] = image  # кэшируем только готовое к выводу
+
+    return image
+
+
+def get_font(path, size):
+    """Шрифт из кэша: pygame.font.Font заново читает ttf при каждом вызове"""
+    key = (path, size)
+    font = _font_cache.get(key)
+    if font is None:
+        font = pygame.font.Font(path, size)
+        _font_cache[key] = font
+    return font
 
 
 def put_sprite(sprite, x, y):
@@ -143,6 +172,48 @@ def extract_files(path_archive, path_extract, *values, a=False):
         else:
             for file in values:
                 archive.extract(file, path_extract)
+
+
+#: Ключи, без которых файл сохранения считается испорченным
+SAVE_KEYS = {
+    "config.json": ("version", "screensize", "screenmode", "fps", "difficulty", "theme"),
+    "statistic.json": ("XP", "title", "games", "victories", "defeats",
+                       "impossible_levels", "completed_achievements", "mission"),
+}
+
+
+def repair_saves(path, archive, names):
+    """Заменить испорченные файлы сохранений эталонными.
+
+    Раньше при запуске проверялось только наличие файлов. Статистика
+    переписывается после каждой партии, и файл, оборванный на середине
+    записи (выключили питание, снял процесс), ронял игру на старте с
+    JSONDecodeError. Починить это из игры было нельзя — она не запускалась.
+    """
+    broken = []
+    for name in names:
+        target = os.path.join(path, name)
+
+        if not os.path.isfile(target):
+            extract_files(archive, path, name)
+            continue
+
+        try:
+            if name in SAVE_KEYS:
+                with open(target, encoding="utf-8") as file:
+                    data = json.load(file)
+                missing = [key for key in SAVE_KEYS[name] if key not in data]
+                if missing:
+                    raise ValueError(f"нет ключей: {', '.join(missing)}")
+            else:
+                with sqlite3.connect(target) as con:
+                    con.cursor().execute("""SELECT id FROM achievements LIMIT 1""").fetchone()
+        except Exception as error:
+            print(f"{name} повреждён ({error}), восстанавливаем исходный")
+            extract_files(archive, path, name)
+            broken.append(name)
+
+    return broken
 
 
 def create_window(path):

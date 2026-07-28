@@ -4,7 +4,7 @@ import sqlite3
 import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
-    add_fon, set_values, get_values_sqlite, custom_font
+    add_fon, set_values, get_values_sqlite, custom_font, get_font
 
 import webbrowser
 import pygame
@@ -326,7 +326,7 @@ class Settings:
                        2], ["Тема: ", (255, 255, 255), 100, 405, 50, 1],
                       [self.values_theme[self.value_theme], (255, 255, 255), 500, 400, 50, 2]]:
                 self.screen.blit(
-                    pygame.font.Font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
+                    get_font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
 
             pygame.display.flip()
             clock.tick(self.fps)
@@ -452,13 +452,13 @@ class About:
                         count += 1
                     else:
                         break
-                text = pygame.font.Font(self.font_2, c * count).render(
+                text = get_font(self.font_2, c * count).render(
                     line.lstrip("#" * (count - 1) + " "), True, (255, 255, 255))
                 self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, y)))
                 y += c
 
             self.screen.blit(
-                pygame.font.Font(self.font_1, 50).render(
+                get_font(self.font_1, 50).render(
                     "Разработчики", True, (255, 255, 255)), (50, 50))
 
             pygame.display.flip()

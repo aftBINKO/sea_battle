@@ -5,7 +5,7 @@ import os
 from datetime import datetime, date
 
 from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
-    custom_font
+    custom_font, get_font
 
 
 class Achievements:
@@ -150,14 +150,14 @@ WHERE id = {achievement[8]}""").fetchone()[0], (255, 255, 0),
 
             for j in text_achievements:
                 self.screen.blit(
-                    pygame.font.Font(custom_font(j[5]), j[4]).render(
+                    get_font(custom_font(j[5]), j[4]).render(
                         j[0], True, j[1]), (j[2], j[3]))
 
             menu_sprites.draw(self.screen)
 
             for j in text:
                 self.screen.blit(
-                    pygame.font.Font(custom_font(j[5]), j[4]).render(
+                    get_font(custom_font(j[5]), j[4]).render(
                         j[0], True, j[1]), (j[2], j[3]))
 
             pygame.display.flip()
@@ -296,7 +296,7 @@ class Titles:
 
             for j in text:
                 self.screen.blit(
-                    pygame.font.Font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
             pygame.display.flip()
             clock.tick(self.fps)

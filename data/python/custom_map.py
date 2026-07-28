@@ -1,7 +1,7 @@
 import pygame as pg
 import os
 
-from .main_functions import create_sprite, get_values, terminate
+from .main_functions import create_sprite, get_values, terminate, get_font
 
 display_width = 0
 display_height = 0
@@ -245,10 +245,8 @@ class Customization:
         up_per()
         self.clock = pg.time.Clock()
         self.size = int(display_width * 0.035)
-        self.screensize = tuple(
-            map(int, (get_values(os.path.join(path, "config.json"), "screensize")[0].split("x"))))
         self.co = int(display_width * 0.02)
-        self.font = pg.font.Font(self.font_2, int(self.size * 0.8))
+        self.font = get_font(self.font_2, int(self.size * 0.8))
 
         self.map_indent_top = 50
         self.map_indent_left = 50
@@ -288,11 +286,11 @@ class Customization:
         text = self.font.render("Корабли:", True, self.t[1])
         self.sc.blit(text, (self.x_ship, self.y_ship))
 
-        font = pg.font.Font(self.font_2, int(self.size * 0.4))
+        font = get_font(self.font_2, int(self.size * 0.4))
         text = font.render("Для поворота корабля нажмите пробел", True, self.t[1])
         self.sc.blit(text, (self.x_ship - 30, int(display_height * 0.69)))
 
-        text = font.render("Если корабль не ставиться значит там его нельзя поставить!!!!", True,
+        text = font.render("Если корабль не ставится, значит там его нельзя поставить", True,
                            self.t[1])  # логично
         self.sc.blit(text, (self.x_ship - 30, int(display_height * 0.4 + 240)))
 
