@@ -8,6 +8,35 @@ from .main_functions import terminate, load_image, create_sprite, set_statistic,
     custom_font, get_font
 
 
+def sort_achievements(cursor):
+    """Порядок достижений на экране: выполненные наверху.
+
+    Колонки берём по именам из cursor.description, а не по номерам:
+    вручную проставленные номера уже разъезжались при изменении схемы.
+    """
+    columns = {description[0]: i for i, description in enumerate(cursor.description)}
+    rows = cursor.fetchall()
+
+    def key(row):
+        progress = float(row[columns["progress"]])
+
+        # Дата хранится строкой "дд.мм.гггг", а у невыполненных её нет вовсе
+        try:
+            day, month, year = (int(part) for part in row[columns["date_of_completion"]].split("."))
+            completed_at = date(year, month, day)
+        except (AttributeError, ValueError):
+            completed_at = date.min
+
+        return (progress >= 1,            # выполненные наверх
+                completed_at,             # среди них — свежие выше
+                progress,                 # затем те, что ближе к завершению
+                int(row[columns["difficulty"]]),
+                int(row[columns["experience"]]),
+                -int(row[columns["id"]]))  # при равенстве — по возрастанию id
+
+    return sorted(rows, key=key, reverse=True)
+
+
 class Achievements:
     """Достижения"""
 
@@ -23,18 +52,7 @@ class Achievements:
         with sqlite3.connect(self.path_achievements) as con:
             cur = con.cursor()
 
-            """Эти строки сортируют сначала по описанию, потом по заголовку, id, опыту, дате,
-            если имеется, сложности и наконец, по проценту выполнения"""
-            s = sorted(sorted(sorted(
-                sorted(cur.execute("""SELECT * FROM achievements""").fetchall(), key=lambda x: x[2]),
-                key=lambda x: x[1]), key=lambda x: int(x[0])), key=lambda x: int(x[6]), reverse=True)
-            try:
-                s = sorted(s, key=lambda x: date(int(x[5].split(".")[2]), int(x[5].split(".")[1]),
-                                                 int(x[5].split(".")[0])))
-            except AttributeError:
-                pass
-            self.achievements = sorted(sorted(s, key=lambda x: int(x[3]), reverse=True),
-                                       key=lambda x: float(x[4]), reverse=True)
+            self.achievements = sort_achievements(cur.execute("""SELECT * FROM achievements"""))
 
     def menu(self):
         """Меню достижений"""

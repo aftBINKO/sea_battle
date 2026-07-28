@@ -4,7 +4,7 @@ import sqlite3
 import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
-    add_fon, set_values, get_values_sqlite, custom_font, get_font
+    add_fon, set_values, get_values_sqlite, custom_font, get_font, scale_logo
 
 import webbrowser
 import pygame
@@ -18,6 +18,23 @@ class Settings:
     values_fps = [30, 60, 90, 120]
     values_difficulty = ["easiest", "easy", "normal", "hard", "impossible"]
     values_theme = ["day", "night", "by_time_of_day"]
+
+    #: Подписи для экрана. В config.json значения остаются английскими,
+    #: чтобы сохранения от прошлых версий читались без миграции.
+    labels = {
+        "window": "Окно",
+        "noframe": "Без рамки",
+        "fullscreen": "Полный экран",
+        "easiest": "Легчайшая",
+        "easy": "Лёгкая",
+        "normal": "Обычная",
+        "hard": "Сложная",
+        "impossible": "Невозможная",
+        "day": "День",
+        "night": "Ночь",
+        "by_time_of_day": "Смена дня и ночи",
+    }
+
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     package = os.path.join("data", os.path.join("packages", "files.zip"))
@@ -39,6 +56,10 @@ class Settings:
         self.value_theme = self.values_theme.index(
             get_values(self.path_config, "theme")[0])
         self.update = pygame.USEREVENT + 1, 1
+
+    def label(self, value):
+        """Русская подпись значения; незнакомое показываем как есть"""
+        return self.labels.get(value, value)
 
     def apply(self):
         """Действие "Применить\""""
@@ -318,13 +339,16 @@ class Settings:
                       ["Размер экрана: ", (255, 255, 255), 100, 200, 50, 1],
                       [self.values_screensize[self.value_screensize], (255, 255, 255), 500, 200, 50,
                        2], ["Режим экрана: ", (255, 255, 255), 100, 250, 50, 1],
-                      [self.values_screenmode[self.value_screenmode], (255, 255, 255), 500, 250, 50,
+                      [self.label(self.values_screenmode[self.value_screenmode]),
+                       (255, 255, 255), 500, 250, 50,
                        2], ["FPS: ", (255, 255, 255), 100, 300, 50, 1],
                       [str(self.values_fps[self.value_fps]), (255, 255, 255), 500, 300, 50, 2],
                       ["Сложность: ", (255, 255, 255), 100, 350, 50, 1],
-                      [self.values_difficulty[self.value_difficulty], (255, 255, 255), 500, 350, 50,
+                      [self.label(self.values_difficulty[self.value_difficulty]),
+                       (255, 255, 255), 500, 350, 50,
                        2], ["Тема: ", (255, 255, 255), 100, 405, 50, 1],
-                      [self.values_theme[self.value_theme], (255, 255, 255), 500, 400, 50, 2]]:
+                      [self.label(self.values_theme[self.value_theme]),
+                       (255, 255, 255), 500, 400, 50, 2]]:
                 self.screen.blit(
                     get_font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
 
@@ -342,9 +366,8 @@ class About:
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
     def __init__(self, screen, fps, path_config):
-        self.screen, self.fps, self.size, self.update, self.path_config = screen, fps, tuple(
-            map(int, (get_values(
-                path_config, "screensize")[0].split("x")))), pygame.USEREVENT + 1, path_config
+        self.screen, self.fps, self.path_config = screen, fps, path_config
+        self.size = tuple(map(int, get_values(path_config, "screensize")[0].split("x")))
 
     def menu(self):
         """Меню с информацией"""
@@ -369,9 +392,6 @@ class About:
         vk = pygame.sprite.Sprite()
         create_sprite(vk, "vk.png", 375, 150, about_sprites)
 
-        youtube = pygame.sprite.Sprite()
-        create_sprite(youtube, "youtube.png", 450, 150, about_sprites)
-
         pygame_sprite = pygame.sprite.Sprite()
         create_sprite(pygame_sprite, "pygame.png", self.size[0] - 200, self.size[1] - 100,
                       about_sprites)
@@ -382,24 +402,18 @@ class About:
         thank = pygame.sprite.Sprite()
         create_sprite(thank, "thank.png", 100, 250, about_sprites)
 
-        pygame.time.set_timer(self.update, 200)
-        n = 1
+        # Логотип студии статичный: анимация из пяти кадров была нарисована
+        # под старое лого aft games, а нового набора кадров нет.
+        logo = pygame.sprite.Sprite()
+        # Ширина ограничена соседями: иконки соцсетей начинаются с x = 300
+        logo.image = scale_logo("zf.png", 180)
+        logo.rect = logo.image.get_rect(midleft=(100, 170))
+        about_sprites.add(logo)
 
-        aft_games = pygame.sprite.Sprite()
-        create_sprite(aft_games, os.path.join("animate", f"animate_{n}.png"), 100, 150,
-                      about_sprites)
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     terminate()
-
-                elif event.type == self.update:
-                    if n >= 5:
-                        pygame.time.set_timer(self.update, 0)
-
-                    else:
-                        n += 1
-                        aft_games.image = load_image(os.path.join("animate", f"animate_{n}.png"))
 
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     if x.rect.collidepoint(event.pos):
@@ -410,15 +424,11 @@ class About:
                         link = None
                         if discord.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()
-                            link = "https://discord.gg/6BaXEbkJkw"
+                            link = "https://discord.gg/scu923dpdA"
 
                         elif vk.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()
-                            link = "https://vk.com/c_aft"
-
-                        elif youtube.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            link = "https://www.youtube.com/@aftbinko"
+                            link = "https://vk.ru/aftcis"
 
                         elif yandex.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()

@@ -1,11 +1,16 @@
 from datetime import datetime
 from zipfile import ZipFile
 
+import tempfile
 import sqlite3
 import pygame
 import json
 import sys
 import os
+
+#: Версия файла сохранения. При несовпадении config.json пересобирается из
+#: эталонного, а знакомые значения переносятся — так добавляются новые ключи.
+VERSION = "1.4"
 
 
 def terminate():
@@ -46,6 +51,17 @@ def get_font(path, size):
         font = pygame.font.Font(path, size)
         _font_cache[key] = font
     return font
+
+
+def scale_logo(name, width):
+    """Логотип заданной ширины с сохранением пропорции.
+
+    Логотип — вытянутая надпись; если задать ему обе стороны наугад,
+    он расплющивается.
+    """
+    source = load_image(name)
+    height = max(1, round(source.get_height() * width / source.get_width()))
+    return pygame.transform.scale(source, (width, height))
 
 
 def put_sprite(sprite, x, y):
@@ -206,8 +222,11 @@ def repair_saves(path, archive, names):
                 if missing:
                     raise ValueError(f"нет ключей: {', '.join(missing)}")
             else:
-                with sqlite3.connect(target) as con:
-                    con.cursor().execute("""SELECT id FROM achievements LIMIT 1""").fetchone()
+                con = sqlite3.connect(target)
+                try:
+                    con.execute("""SELECT id FROM achievements LIMIT 1""").fetchone()
+                finally:
+                    con.close()  # иначе файл останется открытым при перезаписи
         except Exception as error:
             print(f"{name} повреждён ({error}), восстанавливаем исходный")
             extract_files(archive, path, name)
@@ -216,15 +235,72 @@ def repair_saves(path, archive, names):
     return broken
 
 
+#: Что подтягиваем в базу игрока при обновлении игры. Прогресс, даты и
+#: отметки синхронизации не трогаем — они принадлежат игроку.
+ACHIEVEMENT_TEXTS = ("name", "description")
+
+
+def sync_achievement_texts(path_achievements, archive):
+    """Обновить названия и описания достижений из эталонной базы.
+
+    Миграция версии переносит только config.json, поэтому переименованное
+    достижение у старых игроков так и осталось бы под прежним именем.
+    """
+    with ZipFile(archive) as package:
+        reference = package.read("achievements.sqlite")
+
+    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as file:
+        file.write(reference)
+        reference_path = file.name
+
+    updated = []
+    try:
+        # sqlite3.connect в роли контекстного менеджера только фиксирует
+        # транзакцию, но не закрывает соединение, а Windows не даст удалить
+        # или перезаписать файл, пока он открыт — закрываем сами.
+        con = sqlite3.connect(reference_path)
+        try:
+            fresh = con.execute(
+                f"""SELECT id, {', '.join(ACHIEVEMENT_TEXTS)} FROM achievements""").fetchall()
+        finally:
+            con.close()
+
+        con = sqlite3.connect(path_achievements)
+        try:
+            for row in fresh:
+                achievement_id, texts = row[0], row[1:]
+                current = con.execute(
+                    f"""SELECT {', '.join(ACHIEVEMENT_TEXTS)} FROM achievements
+WHERE id = ?""", (achievement_id,)).fetchone()
+
+                # Достижения, которых у игрока нет, не добавляем: набор
+                # достижений меняется вместе с версией базы, а не текстами
+                if current is None or tuple(current) == texts:
+                    continue
+
+                con.execute(
+                    f"""UPDATE achievements
+SET {', '.join(f'{column} = ?' for column in ACHIEVEMENT_TEXTS)}
+WHERE id = ?""", (*texts, achievement_id))
+                updated.append(achievement_id)
+            con.commit()
+        finally:
+            con.close()
+    finally:
+        os.unlink(reference_path)
+
+    return updated
+
+
 def create_window(path):
     """Функция создаёт окно pygame"""
     path_config = os.path.join(path, "config.json")
     version, screensize, screenmode, fps = get_values(path_config, "version", "screensize",
                                                       "screenmode", "fps")
 
-    if version != "1.3":
+    if version != VERSION:
         old_values = get_values(path_config, a=True, d=True)
-        old_values["version"] = "1.3"
+        old_values["version"] = VERSION
 
         extract_files(os.path.join("data", os.path.join("packages", "files.zip")), path,
                       "config.json")

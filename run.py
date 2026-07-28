@@ -1,4 +1,4 @@
-# v1.3
+# v1.4
 import ctypes.wintypes
 
 import requests
@@ -9,7 +9,7 @@ from datetime import datetime
 from sys import exit
 
 from data.python.main_functions import create_window, format_xp, extract_files, get_values, \
-    set_statistic, get_values_sqlite, repair_saves
+    set_statistic, get_values_sqlite, repair_saves, sync_achievement_texts
 from data.python.achievements import Achievements, Titles
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -56,6 +56,9 @@ def run():
         # Проверяем не только наличие, но и читаемость: испорченный файл
         # сохранения раньше не давал игре запуститься вовсе.
         repair_saves(path, archive, (cfg, ach, stat))
+
+        # Названия достижений могли поменяться в новой версии игры
+        sync_achievement_texts(path_achievements, archive)
 
     """Инициализация"""
     pygame.init()
