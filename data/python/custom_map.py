@@ -1,4 +1,5 @@
 import pygame as pg
+import random
 import os
 
 from .main_functions import create_sprite, get_values, terminate, get_font, \
@@ -74,6 +75,53 @@ def test_board(list_009, hh=0):
 def downloads_tic_tac(list_008):
     for i in list_008:
         board[i[1]][i[0]] = 1
+
+
+#: Длины кораблей: один четырёхпалубный, два трёх-, три двух-, четыре одно-
+FLEET = (4, 3, 3, 2, 2, 2, 1, 1, 1, 1)
+
+
+def _is_free(grid, column, row):
+    """Свободна ли клетка вместе со всеми восемью соседями"""
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            x, y = column + dx, row + dy
+            if 0 <= x <= 9 and 0 <= y <= 9 and grid[y][x]:
+                return False
+
+    return True
+
+
+def random_layout(attempts=100):
+    """Случайная расстановка всего флота по правилам.
+
+    Корабли не касаются друг друга даже углами. Изредка последним кораблям
+    не хватает места — тогда раскладываем заново, а не втискиваем силой.
+    """
+    for _ in range(attempts):
+        grid = [[0] * 10 for _ in range(10)]
+        ships = []
+
+        for length in FLEET:
+            for _ in range(200):
+                vertical = random.random() < 0.5
+                column = random.randint(0, 9 - (0 if vertical else length - 1))
+                row = random.randint(0, 9 - (length - 1 if vertical else 0))
+                cells = [(column, row + i) if vertical else (column + i, row)
+                         for i in range(length)]
+
+                if all(_is_free(grid, *cell) for cell in cells):
+                    for cell in cells:
+                        grid[cell[1]][cell[0]] = 1
+                    ships.append(cells)
+                    break
+            else:
+                break  # этот корабль не влез, начинаем расстановку сначала
+
+        if len(ships) == len(FLEET):
+            return ships
+
+    return None
 
 
 def flip_image(image):
@@ -334,7 +382,8 @@ class Customization:
         # считались от высоты экрана по отдельности и на 1080 менялись местами
         y = self.panel_rect.bottom + self.hint_font.get_height()
         for line in ("Перетащите корабль на поле мышью",
-                     "Пробел поворачивает корабль",
+                     "Пробел поворачивает корабль в руке",
+                     "Кубик или пробел — случайная расстановка",
                      "Если корабль не ставится — там его нельзя поставить"):
             hint = self.hint_font.render(line, True, self.t[1])
             self.sc.blit(hint, (self.panel_rect.x, y))
@@ -358,6 +407,11 @@ class Customization:
         create_sprite(go, "go.png", 0, 0, self.all_sprite_gg)
         go.rect.midleft = (display_width // 2 + 20, footer)
 
+        # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё поле
+        shuffle = pg.sprite.Sprite()
+        create_sprite(shuffle, f"shuffle{dark}.png", 0, 0, self.all_sprite_gg)
+        shuffle.rect.midright = (reset.rect.left - 20, footer)
+
         while running:
             self.sc.fill(self.t[0])
             for event in get_events():
@@ -375,6 +429,11 @@ class Customization:
                         self.add_ship()
                         self.add_cells()
 
+                    elif event.key == pg.K_SPACE and not any(
+                            ship.hover for ship in all_sprites):
+                        pg.mixer.Sound(self.click).play()
+                        self.shuffle()  # пробел свободен, пока корабль не в руке
+
                     elif event.key == pg.K_RETURN and test_007 == 10:
                         pg.mixer.Sound(self.enter).play()
                         return
@@ -389,6 +448,10 @@ class Customization:
                         up_per()
                         self.add_ship()
                         self.add_cells()
+
+                    elif shuffle.rect.collidepoint(event.pos):
+                        pg.mixer.Sound(self.click).play()
+                        self.shuffle()
 
                     elif go.rect.collidepoint(event.pos) and test_007 == 10:
                         pg.mixer.Sound(self.enter).play()
@@ -421,6 +484,41 @@ class Customization:
             for g in range(10):
                 cell = self.layout.cell_rect(i, g)
                 Cell((i, g), self.size, cell.x, cell.y, self.t[0], all_sprites_cell)
+
+    def shuffle(self):
+        """Разложить весь флот случайно"""
+        global test_007
+
+        fleet = random_layout()
+        if fleet is None:
+            return  # расстановка не сложилась, оставляем поле как было
+
+        up_per()
+        self.add_ship()
+        self.add_cells()
+
+        # корабли одной длины взаимозаменяемы, разбираем их по длине
+        spare = {}
+        for ship in all_sprites:
+            spare.setdefault(ship.n, []).append(ship)
+
+        for cells in fleet:
+            ship = spare[len(cells)].pop()
+            head = self.layout.cell_rect(*cells[0])
+
+            if len(cells) > 1 and cells[0][0] == cells[1][0]:  # корабль стоит вертикально
+                ship.image = flip_image(ship.image)
+                ship.flip = True
+                ship.rect = ship.image.get_rect()
+
+            ship.rect.x = head.x + SHIP_SEGMENT_GAP // 2
+            ship.rect.y = head.y + SHIP_SEGMENT_GAP // 2
+            ship.installed_map = True
+            ship.cells = cells
+
+            pos_all.append(cells)
+            downloads_tic_tac(cells)
+            test_007 += 1
 
     def bir(self):
         return board, all_sprites, pos_all
