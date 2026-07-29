@@ -5,7 +5,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 
 from . import storage
 from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
-    add_fon, load_image, extract_files, custom_font, get_font, \
+    add_fon, load_image, extract_files, custom_font, get_font, draw_panel, \
     present, get_events, design_size
 
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
@@ -17,6 +17,23 @@ ARROW_SPEED = 120
 #: Скорость выезда плашки с наградой, пикселей за секунду. Тоже считалась
 #: покадрово — 5 пикселей за кадр.
 PUSH_SPEED = 300
+
+#: Полоса под каруселью кнопок: белая, полупрозрачная, во всю ширину, с
+#: вырезом под выбранную кнопку. Карусель едет за полосой и видна только
+#: в вырезе. Раньше лежала картинками mat_768.png и mat_1080.png — по
+#: файлу на высоту экрана.
+BAND_COLOR = (0, 0, 0, 128)
+BAND_HEIGHT = 50
+BAND_HOLE = 250
+
+
+def band_surface(width):
+    """Полоса с вырезом посередине"""
+    band = pygame.Surface((width, BAND_HEIGHT), pygame.SRCALPHA)
+    band.fill(BAND_COLOR)
+    band.fill((0, 0, 0, 0), (width // 2 - BAND_HOLE // 2, 0, BAND_HOLE, BAND_HEIGHT))
+
+    return band
 
 
 def arrow_offset():
@@ -96,9 +113,13 @@ class Menu:
         create_sprite(buttons, "buttons.png", self.size[0] / 2 - 125 - x,
                       self.size[1] - (200 if self.size[1] == 768 else 300), menu_sprites)
 
+        # Полосу рисуем, а не грузим: порядок важен — карусель уже добавлена,
+        # полоса ложится поверх неё, а рамка выреза придёт следом.
         mat = pygame.sprite.Sprite()
-        create_sprite(mat, f"mat_{self.size[1]}.png", 0,
-                      self.size[1] - (200 if self.size[1] == 768 else 300), menu_sprites)
+        mat.image = band_surface(self.size[0])
+        mat.rect = mat.image.get_rect(
+            topleft=(0, self.size[1] - (200 if self.size[1] == 768 else 300)))
+        menu_sprites.add(mat)
 
         frame = pygame.sprite.Sprite()
         create_sprite(frame, "frame_6.png", self.size[0] / 2 - 125,
@@ -323,8 +344,8 @@ class Statistic:
         x = pygame.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
 
-        mat = pygame.sprite.Sprite()
-        create_sprite(mat, f"mat_6_{self.size[1]}.png", 50, 100, menu_sprites)
+        # Подложка рисуется, а не берётся картинкой под конкретную высоту
+        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         while True:
             for event in get_events():
@@ -342,6 +363,7 @@ class Statistic:
                     return
 
             self.screen.blit(fon, (0, 0))
+            draw_panel(self.screen, panel)
             menu_sprites.draw(self.screen)
 
             xp, t, g, v, d, il, ca, m = get_values(self.path_statistic, a=True)
@@ -400,8 +422,8 @@ class Instruction:
         x = pygame.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
 
-        mat = pygame.sprite.Sprite()
-        create_sprite(mat, f"mat_6_{self.size[1]}.png", 50, 100, menu_sprites)
+        # Подложка рисуется, а не берётся картинкой под конкретную высоту
+        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         while True:
             for event in get_events():
@@ -419,6 +441,7 @@ class Instruction:
                     return
 
             self.screen.blit(fon, (0, 0))
+            draw_panel(self.screen, panel)
             menu_sprites.draw(self.screen)
 
             for j in text:
