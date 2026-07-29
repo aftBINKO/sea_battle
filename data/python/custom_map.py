@@ -122,6 +122,15 @@ class Cell(pg.sprite.Sprite):
             pass
 
 
+#: Зазор между секциями внутри корабля, заложен в размер его картинки
+SHIP_SEGMENT_GAP = 10
+
+
+def ship_width(size, length):
+    """Ширина корабля на экране — та же формула, что в Ship"""
+    return size * length + SHIP_SEGMENT_GAP * (length - 1)
+
+
 class Ship(pg.sprite.Sprite):
     def __init__(self, size, n, x, y, *op):
         super().__init__(*op)
@@ -260,10 +269,21 @@ class Customization:
         self.layout = BoardLayout(self.board_area)
         self.size = self.layout.cell
 
-        # Панель под четыре ряда кораблей плюс заголовок
-        panel_width = min(self.panel_area.width, int(self.size * 6.5))
+        # Размер кораблей подбираем под ширину панели, а панель — под самый
+        # широкий ряд. Раньше шаг между кораблями считался по формуле, не
+        # совпадавшей с их настоящей шириной, и ряды упирались в правый край.
+        self.ship_gap = max(6, self.size // 5)
+        self.panel_padding = self.size // 2
+
+        inner = self.panel_area.width - self.panel_padding * 2
+        fits = (inner - SHIP_SEGMENT_GAP * 2 - self.ship_gap * 2) // 6
+        self.ship_cell = max(10, min(self.size - self.ship_gap, fits))
+
+        widest = max(count * ship_width(self.ship_cell, 5 - count) + self.ship_gap * (count - 1)
+                     for count in range(1, 5))
         self.panel_rect = pg.Rect(self.panel_area.x, self.panel_area.y,
-                                  panel_width, int(self.size * 5.6))
+                                  widest + self.panel_padding * 2,
+                                  int(self.size * 5.6))
         self.font = get_font(self.font_2, int(self.size * 0.7))
         self.title_font = get_font(self.font_2, int(self.title_height * 0.5))
         self.hint_font = get_font(self.font_2, max(14, int(self.size * 0.38)))
@@ -366,16 +386,15 @@ class Customization:
 
     def add_ship(self):
         """Разложить корабли в панели: 1x4, 2x3, 3x2, 4x1 по рядам"""
-        gap = max(6, self.size // 6)
-        size = self.size - gap
-        x = self.panel_rect.x + self.size // 2
+        x = self.panel_rect.x + self.panel_padding
         y = self.panel_rect.y + int(self.size * 1.1)
 
         for row, count in enumerate(range(1, 5)):
             length = 5 - count
-            width = size * length + gap * length
+            step = ship_width(self.ship_cell, length) + self.ship_gap
             for column in range(count):
-                Ship(size, length, x + width * column, y + (size + gap) * row, all_sprites)
+                Ship(self.ship_cell, length, x + step * column,
+                     y + (self.ship_cell + self.ship_gap) * row, all_sprites)
 
     def add_cells(self):
         for i in range(10):

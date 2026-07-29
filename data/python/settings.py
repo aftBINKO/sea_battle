@@ -4,7 +4,7 @@ import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
-    present, get_events, design_size
+    present, get_events, design_size, draw_panel, get_setting
 
 import webbrowser
 import pygame
@@ -18,10 +18,18 @@ class Settings:
     values_fps = [30, 60, 90, 120]
     values_difficulty = ["easiest", "easy", "normal", "hard", "impossible"]
     values_theme = ["day", "night", "by_time_of_day"]
+    values_vsync = [False, True]
+    values_smoothing = [False, True]
+
+    #: Первая строка настроек и шаг между ними
+    top = 150
+    step = 50
 
     #: Подписи для экрана. В config.json значения остаются английскими,
     #: чтобы сохранения от прошлых версий читались без миграции.
     labels = {
+        False: "Выкл",
+        True: "Вкл",
         "window": "Окно",
         "noframe": "Без рамки",
         "fullscreen": "Полный экран",
@@ -54,7 +62,15 @@ class Settings:
             get_values(self.path_config, "difficulty")[0])
         self.value_theme = self.values_theme.index(
             get_values(self.path_config, "theme")[0])
+        self.value_vsync = self.values_vsync.index(
+            bool(get_setting(self.path_config, "vsync", False)))
+        self.value_smoothing = self.values_smoothing.index(
+            bool(get_setting(self.path_config, "smoothing", True)))
         self.update = pygame.USEREVENT + 1, 1
+
+    def row(self, index):
+        """Вертикальная позиция строки настроек по её номеру"""
+        return self.top + self.step * index
 
     @property
     def resizable_window(self):
@@ -76,7 +92,9 @@ class Settings:
             "screenmode": self.values_screenmode[self.value_screenmode],
             "fps": int(self.values_fps[self.value_fps]),
             "difficulty": self.values_difficulty[self.value_difficulty],
-            "theme": self.values_theme[self.value_theme]
+            "theme": self.values_theme[self.value_theme],
+            "vsync": self.values_vsync[self.value_vsync],
+            "smoothing": self.values_smoothing[self.value_smoothing]
         }
         set_values(self.path_config, values)
 
@@ -154,36 +172,28 @@ class Settings:
         x = pygame.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, settings_sprites)
 
-        mat = pygame.sprite.Sprite()
-        create_sprite(mat, f"mat_6_{self.size[1]}.png", 50, 100, settings_sprites)
+        # Подложка рисуется, а не берётся картинкой под конкретную высоту
+        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         apply = pygame.sprite.Sprite()
         create_sprite(apply, "apply.png", self.size[0] - 350, self.size[1] - 150, settings_sprites)
 
-        left_screensize = pygame.sprite.Sprite()
-        create_sprite(left_screensize, "left_arrow.png", 450, 200, settings_sprites)
-        right_screensize = pygame.sprite.Sprite()
-        create_sprite(right_screensize, "right_arrow.png", 900, 200, settings_sprites)
+        arrows = {}
+        for index, name in enumerate(("screensize", "screenmode", "fps", "difficulty", "theme",
+                                      "vsync", "smoothing")):
+            for side, column in (("left", 450), ("right", 900)):
+                arrow = pygame.sprite.Sprite()
+                create_sprite(arrow, f"{side}_arrow.png", column, self.row(index),
+                              settings_sprites)
+                arrows[f"{side}_{name}"] = arrow
 
-        left_screenmode = pygame.sprite.Sprite()
-        create_sprite(left_screenmode, "left_arrow.png", 450, 250, settings_sprites)
-        right_screenmode = pygame.sprite.Sprite()
-        create_sprite(right_screenmode, "right_arrow.png", 900, 250, settings_sprites)
-
-        left_fps = pygame.sprite.Sprite()
-        create_sprite(left_fps, "left_arrow.png", 450, 300, settings_sprites)
-        right_fps = pygame.sprite.Sprite()
-        create_sprite(right_fps, "right_arrow.png", 900, 300, settings_sprites)
-
-        left_difficulty = pygame.sprite.Sprite()
-        create_sprite(left_difficulty, "left_arrow.png", 450, 350, settings_sprites)
-        right_difficulty = pygame.sprite.Sprite()
-        create_sprite(right_difficulty, "right_arrow.png", 900, 350, settings_sprites)
-
-        left_theme = pygame.sprite.Sprite()
-        create_sprite(left_theme, "left_arrow.png", 450, 400, settings_sprites)
-        right_theme = pygame.sprite.Sprite()
-        create_sprite(right_theme, "right_arrow.png", 900, 400, settings_sprites)
+        left_screensize, right_screensize = arrows["left_screensize"], arrows["right_screensize"]
+        left_screenmode, right_screenmode = arrows["left_screenmode"], arrows["right_screenmode"]
+        left_fps, right_fps = arrows["left_fps"], arrows["right_fps"]
+        left_difficulty, right_difficulty = arrows["left_difficulty"], arrows["right_difficulty"]
+        left_theme, right_theme = arrows["left_theme"], arrows["right_theme"]
+        left_vsync, right_vsync = arrows["left_vsync"], arrows["right_vsync"]
+        left_smoothing, right_smoothing = arrows["left_smoothing"], arrows["right_smoothing"]
 
         # download = pygame.sprite.Sprite()
         # create_sprite(download, "download.png", self.size[0] - 350, 150, settings_sprites)
@@ -196,14 +206,14 @@ class Settings:
                       settings_sprites)
 
         danger_zone = pygame.sprite.Sprite()
-        create_sprite(danger_zone, "danger_zone.png", 100, self.size[1] - 300, settings_sprites)
+        create_sprite(danger_zone, "danger_zone.png", 100, self.size[1] - 260, settings_sprites)
 
         recovery_settings = pygame.sprite.Sprite()
-        create_sprite(recovery_settings, "recovery_settings.png", 225, self.size[1] - 175,
+        create_sprite(recovery_settings, "recovery_settings.png", 225, self.size[1] - 135,
                       settings_sprites)
 
         new_game = pygame.sprite.Sprite()
-        create_sprite(new_game, "new_game.png", 525, self.size[1] - 175,
+        create_sprite(new_game, "new_game.png", 525, self.size[1] - 135,
                       settings_sprites)
 
         while True:
@@ -299,6 +309,16 @@ class Settings:
                             else:
                                 self.value_theme = 0
 
+                        elif left_vsync.rect.collidepoint(
+                                event.pos) or right_vsync.rect.collidepoint(event.pos):
+                            pygame.mixer.Sound(self.click).play()
+                            self.value_vsync = 1 - self.value_vsync  # значения всего два
+
+                        elif left_smoothing.rect.collidepoint(
+                                event.pos) or right_smoothing.rect.collidepoint(event.pos):
+                            pygame.mixer.Sound(self.click).play()
+                            self.value_smoothing = 1 - self.value_smoothing
+
                         # elif download.rect.collidepoint(event.pos):
                         #     pygame.mixer.Sound(self.enter).play()
                         #     self.download()
@@ -339,6 +359,7 @@ class Settings:
                         return self.apply()
 
             self.screen.blit(fon, (0, 0))
+            draw_panel(self.screen, panel)
 
             # Стрелки выбора разрешения прячем вместе с самой настройкой
             for arrow in (left_screensize, right_screensize):
@@ -347,27 +368,30 @@ class Settings:
 
             settings_sprites.draw(self.screen)
 
-            for i in [["Настройки", (255, 255, 255), 50, 50, 50, 1],
-                      [f"Версия конфигурационного файла: \
-{get_values(self.path_config, 'version')[0]}",
-                       (128, 128, 128), 100, 150, 25, 2],
-                      ["Размер экрана: ",
-                       (255, 255, 255) if self.resizable_window else (128, 128, 128),
-                       100, 200, 50, 1],
-                      [self.values_screensize[self.value_screensize] if self.resizable_window
-                       else "тянется за край окна",
-                       (255, 255, 255) if self.resizable_window else (128, 128, 128),
-                       500, 200, 50, 2], ["Режим экрана: ", (255, 255, 255), 100, 250, 50, 1],
-                      [self.label(self.values_screenmode[self.value_screenmode]),
-                       (255, 255, 255), 500, 250, 50,
-                       2], ["FPS: ", (255, 255, 255), 100, 300, 50, 1],
-                      [str(self.values_fps[self.value_fps]), (255, 255, 255), 500, 300, 50, 2],
-                      ["Сложность: ", (255, 255, 255), 100, 350, 50, 1],
-                      [self.label(self.values_difficulty[self.value_difficulty]),
-                       (255, 255, 255), 500, 350, 50,
-                       2], ["Тема: ", (255, 255, 255), 100, 405, 50, 1],
-                      [self.label(self.values_theme[self.value_theme]),
-                       (255, 255, 255), 500, 400, 50, 2]]:
+            white, grey = (255, 255, 255), (128, 128, 128)
+            screen_color = white if self.resizable_window else grey
+
+            rows = [
+                ("Размер экрана: ",
+                 self.values_screensize[self.value_screensize] if self.resizable_window
+                 else "тянется за край окна", screen_color),
+                ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]), white),
+                ("FPS: ", str(self.values_fps[self.value_fps]), white),
+                ("Сложность: ", self.label(self.values_difficulty[self.value_difficulty]), white),
+                ("Тема: ", self.label(self.values_theme[self.value_theme]), white),
+                ("Синхронизация: ", self.label(self.values_vsync[self.value_vsync]), white),
+                ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]), white),
+            ]
+
+            text = [["Настройки", white, 50, 50, 50, 1],
+                    [f"Версия конфигурационного файла: \
+{get_values(self.path_config, 'version')[0]}", grey, 100, panel.y + 10, 25, 2]]
+
+            for index, (caption, value, color) in enumerate(rows):
+                text.append([caption, color, 100, self.row(index), 50, 1])
+                text.append([value, color, 500, self.row(index), 50, 2])
+
+            for i in text:
                 self.screen.blit(
                     get_font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
 

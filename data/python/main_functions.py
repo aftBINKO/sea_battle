@@ -65,6 +65,36 @@ def scale_logo(name, width):
     return pygame.transform.scale(source, (width, height))
 
 
+#: Подложки: цвет с прозрачностью и скругление углов.
+#:
+#: Раньше это были картинки mat_*_768.png и mat_*_1080.png — по файлу на
+#: каждую высоту экрана. Из-за них размер окна был привязан к двум
+#: значениям. Панели одноцветные, так что рисуем их сами и берём любой
+#: размер. Цвета и радиусы сняты с исходных картинок.
+PANEL_COLOR = (0, 0, 0, 128)
+PANEL_RADIUS = 41
+
+ROW_RADIUS = 18
+ROW_COLORS = {
+    "0": (51, 51, 51, 255),   # обычная строка достижения
+    "1": (0, 85, 0, 255),     # выполненное достижение
+}
+
+
+def draw_panel(surface, rect, color=PANEL_COLOR, radius=PANEL_RADIUS):
+    """Скруглённая подложка, при необходимости полупрозрачная.
+
+    Рисуем на отдельной поверхности: draw.rect не умеет накладывать
+    полупрозрачный цвет на уже нарисованное.
+    """
+    rect = pygame.Rect(rect)
+    panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+    pygame.draw.rect(panel, color, panel.get_rect(), border_radius=radius)
+    surface.blit(panel, rect)
+
+    return rect
+
+
 #: Буквы строк игрового поля
 BOARD_LETTERS = "АБВГДЕЖЗИК"
 
@@ -245,6 +275,18 @@ def extract_files(path_archive, path_extract, *values, a=False):
                 archive.extract(file, path_extract)
 
 
+def get_setting(path_config, key, default):
+    """Значение настройки; отсутствующий ключ — не повод падать.
+
+    Новые настройки приезжают в config.json вместе со сменой версии, но
+    файл может прийти и от сборки, где их ещё не было.
+    """
+    try:
+        return get_values(path_config, key)[0]
+    except KeyError:
+        return default
+
+
 #: Ключи, без которых файл сохранения считается испорченным
 SAVE_KEYS = {
     "config.json": ("version", "screensize", "screenmode", "fps", "difficulty", "theme"),
@@ -324,12 +366,10 @@ MIN_WINDOW_SIZE = (960, 540)
 
 _window = None  # то, что видит система
 _canvas = None  # то, на чём рисует игра
-_smooth = True  # сглаживать ли при масштабировании
-
-#: Выше этого значения сглаживание не помещается в кадр. Замер на 2560x1440:
-#: smoothscale 8.2 мс против 5.6 мс у обычного scale, а весь бюджет
-#: кадра при 120 кадрах в секунду — 8.3 мс.
-SMOOTH_FPS_LIMIT = 60
+#: Сглаживать ли при масштабировании. Стоит денег: замер на 2560x1440 —
+#: smoothscale 8.2 мс на кадр против 5.6 мс у обычного scale, а весь
+#: бюджет кадра при 120 кадрах в секунду 8.3 мс. Поэтому настройка.
+_smooth = True
 
 
 def design_size(path_config):
@@ -363,12 +403,19 @@ def create_window(path):
     else:
         flags = pygame.RESIZABLE  # окно можно тянуть мышью
 
-    _window = pygame.display.set_mode(size, flags)
+    # Вертикальная синхронизация поддерживается не всяким драйвером —
+    # если не вышло, открываем окно без неё, а не падаем.
+    vsync = 1 if get_setting(path_config, "vsync", False) else 0
+    try:
+        _window = pygame.display.set_mode(size, flags, vsync=vsync)
+    except pygame.error:
+        _window = pygame.display.set_mode(size, flags)
+
     pygame.display.set_caption("Sea Battle")
     pygame.display.set_icon(load_image("icon.png"))
 
     _canvas = pygame.Surface(DESIGN_SIZES.get(screensize, DEFAULT_DESIGN_SIZE))
-    _smooth = int(fps) <= SMOOTH_FPS_LIMIT
+    _smooth = get_setting(path_config, "smoothing", True)
 
     return _canvas, int(fps)
 
