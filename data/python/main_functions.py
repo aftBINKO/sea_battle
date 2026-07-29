@@ -71,6 +71,9 @@ BOARD_LETTERS = "АБВГДЕЖЗИК"
 #: Сколько клетки занимают подписи строк и столбцов
 LABEL_RATIO = 0.7
 
+#: Толщина рамки поля
+BOARD_BORDER = 4
+
 
 class BoardLayout:
     """Геометрия поля 10x10, вписанного в отведённую область.
@@ -122,7 +125,10 @@ class BoardLayout:
             pygame.draw.line(surface, color, (self.x, self.y + self.cell * i),
                              (self.x + self.size, self.y + self.cell * i))
 
-        pygame.draw.rect(surface, color, self.rect, 4)
+        # Рамку ведём снаружи сетки: клетки рисуются поверх неё и на пиксель
+        # смещены, поэтому рамка внутри поля пропадала справа и снизу.
+        pygame.draw.rect(surface, color,
+                         self.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2), BOARD_BORDER)
 
 
 def put_sprite(sprite, x, y):
