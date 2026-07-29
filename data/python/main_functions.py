@@ -2,11 +2,12 @@ from datetime import datetime
 from zipfile import ZipFile
 
 import tempfile
-import sqlite3
 import pygame
 import json
 import sys
 import os
+
+from . import storage
 
 #: Версия файла сохранения. При несовпадении config.json пересобирается из
 #: эталонного, а знакомые значения переносятся — так добавляются новые ключи.
@@ -168,18 +169,6 @@ def set_values(path, values: dict):
         json.dump(js, file_write, ensure_ascii=False, indent="\t")
 
 
-def get_values_sqlite(path, table, condition=None, *values):
-    """Функция получает значения переменной в базе данных"""
-    with sqlite3.connect(path) as con:
-        cur = con.cursor()
-
-        c = f"SELECT {', '.join(values)} FROM {table}"
-        if condition is not None:
-            c += f"\nWHERE {condition}"
-
-        return cur.execute(c).fetchall()
-
-
 def extract_files(path_archive, path_extract, *values, a=False):
     """Функция распаковывает нужные файлы"""
     with ZipFile(path_archive, "r") as archive:
@@ -221,23 +210,14 @@ def repair_saves(path, archive, names):
                 missing = [key for key in SAVE_KEYS[name] if key not in data]
                 if missing:
                     raise ValueError(f"нет ключей: {', '.join(missing)}")
-            else:
-                con = sqlite3.connect(target)
-                try:
-                    con.execute("""SELECT id FROM achievements LIMIT 1""").fetchone()
-                finally:
-                    con.close()  # иначе файл останется открытым при перезаписи
+            elif not storage.is_readable(target):
+                raise ValueError("база достижений не читается")
         except Exception as error:
             print(f"{name} повреждён ({error}), восстанавливаем исходный")
             extract_files(archive, path, name)
             broken.append(name)
 
     return broken
-
-
-#: Что подтягиваем в базу игрока при обновлении игры. Прогресс, даты и
-#: отметки синхронизации не трогаем — они принадлежат игроку.
-ACHIEVEMENT_TEXTS = ("name", "description")
 
 
 def sync_achievement_texts(path_achievements, archive):
@@ -253,43 +233,10 @@ def sync_achievement_texts(path_achievements, archive):
         file.write(reference)
         reference_path = file.name
 
-    updated = []
     try:
-        # sqlite3.connect в роли контекстного менеджера только фиксирует
-        # транзакцию, но не закрывает соединение, а Windows не даст удалить
-        # или перезаписать файл, пока он открыт — закрываем сами.
-        con = sqlite3.connect(reference_path)
-        try:
-            fresh = con.execute(
-                f"""SELECT id, {', '.join(ACHIEVEMENT_TEXTS)} FROM achievements""").fetchall()
-        finally:
-            con.close()
-
-        con = sqlite3.connect(path_achievements)
-        try:
-            for row in fresh:
-                achievement_id, texts = row[0], row[1:]
-                current = con.execute(
-                    f"""SELECT {', '.join(ACHIEVEMENT_TEXTS)} FROM achievements
-WHERE id = ?""", (achievement_id,)).fetchone()
-
-                # Достижения, которых у игрока нет, не добавляем: набор
-                # достижений меняется вместе с версией базы, а не текстами
-                if current is None or tuple(current) == texts:
-                    continue
-
-                con.execute(
-                    f"""UPDATE achievements
-SET {', '.join(f'{column} = ?' for column in ACHIEVEMENT_TEXTS)}
-WHERE id = ?""", (*texts, achievement_id))
-                updated.append(achievement_id)
-            con.commit()
-        finally:
-            con.close()
+        return storage.update_texts(path_achievements, storage.texts(reference_path))
     finally:
         os.unlink(reference_path)
-
-    return updated
 
 
 #: Размер холста для каждого размера окна.

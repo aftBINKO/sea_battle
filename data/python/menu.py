@@ -1,11 +1,11 @@
 import os
-import sqlite3
 
 import pygame
 from cv2 import VideoCapture  # для воспроизведения заставки по кадрам
 
+from . import storage
 from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
-    get_values_sqlite, add_fon, load_image, extract_files, custom_font, get_font, \
+    add_fon, load_image, extract_files, custom_font, get_font, \
     present, get_events, design_size
 
 
@@ -92,9 +92,8 @@ class Menu:
 
         title, t = get_values(self.path_statistic, "title")[0], pygame.sprite.Sprite()
         if title != "not":
-            create_sprite(t, get_values_sqlite(self.path_achievements, "titles", f"id = {title}",
-                                               "image")[0][0], self.size[0] - 100,
-                          self.size[1] - 100, menu_sprites)
+            create_sprite(t, storage.title_field(self.path_achievements, title, "image"),
+                          self.size[0] - 100, self.size[1] - 100, menu_sprites)
 
         o, push, timer, timer_flag, back, up = -100, None, pygame.USEREVENT + 1, False, False, True
         if self.push:
@@ -332,10 +331,7 @@ class Statistic:
             menu_sprites.draw(self.screen)
 
             xp, t, g, v, d, il, ca, m = get_values(self.path_statistic, a=True)
-            try:
-                t = get_values_sqlite(self.path_achievements, "titles", f"id = {t}", "name")[0][0]
-            except sqlite3.OperationalError:
-                t = "отсутствует"
+            t = storage.title_field(self.path_achievements, t, "name") or "отсутствует"
             text = [["Статистика", (255, 255, 255), 50, 50, 50, 1],
                     [f"Всего опыта: {xp} XP", (255, 255, 255), 100, 150, 50, 2],
                     [f"Уровень: {format_xp(self.path_statistic)[1]}/100", (255, 255, 255), 100, 200,
@@ -345,7 +341,7 @@ class Statistic:
                     [f"Поражений: {d}", (255, 255, 255), 100, 400, 50, 2],
                     [f"Невозможных уровней выиграно: {il}", (255, 255, 255), 100, 450, 50, 2],
                     [f"Достижений выполнено: \
-{ca}/{len(get_values_sqlite(self.path_achievements, 'achievements', None, 'id'))}", (255, 255, 255),
+{ca}/{storage.achievement_count(self.path_achievements)}", (255, 255, 255),
                      100, 500, 50, 2],
                     [f"Сюжет: {int(((int(m) - 1) / 8) * 100) if m not in ['8a', '8b'] else 100}%",
                      (255, 255, 255), 100, 550, 50, 2]]

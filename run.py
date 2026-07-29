@@ -8,8 +8,9 @@ import os
 from datetime import datetime
 from sys import exit
 
+from data.python import storage
 from data.python.main_functions import create_window, format_xp, extract_files, get_values, \
-    set_statistic, get_values_sqlite, repair_saves, sync_achievement_texts
+    set_statistic, repair_saves, sync_achievement_texts
 from data.python.achievements import Achievements, Titles
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -191,8 +192,7 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
             if push is None:
                 push = a
 
-        set_statistic(path_statistic, len(get_values_sqlite(
-            path_achievements, "achievements", "progress = 1", "id")),
+        set_statistic(path_statistic, storage.completed_count(path_achievements),
                       key="completed_achievements", add=False)
 
 

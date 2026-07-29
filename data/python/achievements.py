@@ -1,21 +1,19 @@
-import sqlite3
 import pygame
 import os
 
 from datetime import datetime, date
 
+from . import storage
 from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
     custom_font, get_font, present, get_events, design_size
 
 
-def sort_achievements(cursor):
+def sort_achievements(rows, columns):
     """Порядок достижений на экране: выполненные наверху.
 
-    Колонки берём по именам из cursor.description, а не по номерам:
-    вручную проставленные номера уже разъезжались при изменении схемы.
+    Колонки берём по именам, а не по номерам: вручную проставленные номера
+    уже разъезжались при изменении схемы.
     """
-    columns = {description[0]: i for i, description in enumerate(cursor.description)}
-    rows = cursor.fetchall()
 
     def key(row):
         progress = float(row[columns["progress"]])
@@ -49,14 +47,11 @@ class Achievements:
         self.screen, self.fps, self.path = screen, fps, path
         self.size = design_size(self.path_config)
 
-        with sqlite3.connect(self.path_achievements) as con:
-            cur = con.cursor()
+        self.achievements = sort_achievements(*storage.fetch_achievements(self.path_achievements))
 
-            self.achievements = sort_achievements(cur.execute("""SELECT * FROM achievements"""))
-
-            # Названия титулов читаем один раз. Раньше запрос уходил в базу
-            # для каждого достижения на каждом кадре.
-            self.title_names = dict(cur.execute("""SELECT id, name FROM titles""").fetchall())
+        # Названия титулов читаем один раз. Раньше запрос уходил в базу
+        # для каждого достижения на каждом кадре.
+        self.title_names = storage.title_names(self.path_achievements)
 
     def menu(self):
         """Меню достижений"""
@@ -184,41 +179,28 @@ class Achievements:
 
     def set_progress(self, number, i, add=False):
         """Установить прогресс"""
-        with sqlite3.connect(self.path_achievements) as con:
-            cur = con.cursor()
-            if float(cur.execute(f"""SELECT progress FROM achievements
-WHERE id = {i}""").fetchone()[0]) != 1:
-                if add:
-                    pre_result = float(cur.execute(f"""SELECT progress FROM achievements
-    WHERE id = {i}""").fetchone()[0]) + number
-                    result = pre_result if pre_result < 1 else 1
-                else:
-                    result = number if number < 1 else 1
-                cur.execute(f"""UPDATE achievements
-SET progress = {result}
-WHERE id = {i}""")
-                con.commit()
-                if float(cur.execute(f"""SELECT progress FROM achievements
-WHERE id = {i}""").fetchone()[0]) == 1:
-                    cur.execute(f"""UPDATE achievements
-SET date_of_completion = '{datetime.now().date().strftime("%d.%m.%Y")}'
-WHERE id = {i}""")
-                    con.commit()
-                    xp, title = cur.execute(f"""SELECT experience, title FROM achievements
-WHERE id = {i}""").fetchone()
-                    set_statistic(self.path_statistic, xp)
-                    if title is not None:
-                        self.set_title(title)
-                    return True
+        current = storage.progress(self.path_achievements, i)
+        if current is None or current == 1:
+            return  # достижения нет либо оно уже выполнено
+
+        result = current + number if add else number
+        result = min(result, 1)
+        storage.set_progress(self.path_achievements, i, result)
+
+        if result != 1:
+            return
+
+        xp, title, _ = storage.mark_completed(
+            self.path_achievements, i, datetime.now().date().strftime("%d.%m.%Y"))
+        set_statistic(self.path_statistic, xp)
+        if title is not None:
+            self.set_title(title)
+
+        return True
 
     def set_title(self, i):
         """Открыть доступ к титулу"""
-        with sqlite3.connect(self.path_achievements) as con:
-            cur = con.cursor()
-            cur.execute(f"""UPDATE titles
-SET completed = 1
-WHERE id = {i}""")
-            con.commit()
+        storage.unlock_title(self.path_achievements, i)
 
 
 class Titles:
@@ -230,16 +212,13 @@ class Titles:
         self.path_config, self.path_achievements, self.path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
-        self.screen, self.fps, self.path, self.size = screen, fps, path, design_size(self.path_config)
+        self.screen, self.fps, self.path = screen, fps, path
+        self.size = design_size(self.path_config)
 
-        with sqlite3.connect(self.path_achievements) as con:
-            cur = con.cursor()
-
-            # Сортируем сначала по описанию, потом по заголовку, id, и по выполнению
-            self.titles = sorted(sorted(sorted(sorted(cur.execute(
-                """SELECT * FROM titles""").fetchall(), key=lambda x: x[2]),
-                                               key=lambda x: x[1]), key=lambda x: int(x[0])),
-                                 key=lambda x: int(x[3]), reverse=True)
+        rows, columns = storage.fetch_titles(self.path_achievements)
+        # Открытые титулы наверх, дальше по id
+        self.titles = sorted(rows, key=lambda row: (int(row[columns["completed"]]),
+                                                    -int(row[columns["id"]])), reverse=True)
 
     def menu(self):
         """Меню титулов"""

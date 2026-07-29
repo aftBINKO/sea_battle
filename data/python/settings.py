@@ -1,10 +1,9 @@
 import json
-import sqlite3
 
 import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
-    add_fon, set_values, get_values_sqlite, custom_font, get_font, scale_logo, \
+    add_fon, set_values, custom_font, get_font, scale_logo, \
     present, get_events, design_size
 
 import webbrowser
