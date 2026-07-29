@@ -65,6 +65,66 @@ def scale_logo(name, width):
     return pygame.transform.scale(source, (width, height))
 
 
+#: Буквы строк игрового поля
+BOARD_LETTERS = "АБВГДЕЖЗИК"
+
+#: Сколько клетки занимают подписи строк и столбцов
+LABEL_RATIO = 0.7
+
+
+class BoardLayout:
+    """Геометрия поля 10x10, вписанного в отведённую область.
+
+    Раньше клетка и отступы задавались долями ширины экрана (0.035 и 0.02),
+    а подписи ставились подобранными на глаз числами. От этого поле не
+    держалось в своей половине, а имя игрока налезало на номера столбцов.
+    """
+
+    def __init__(self, area, cells=10):
+        self.cells = cells
+
+        # Подписи занимают полосу слева и сверху, поле — остальное
+        self.cell = int(min(area.width / (cells + LABEL_RATIO),
+                            area.height / (cells + LABEL_RATIO)))
+        self.label = int(self.cell * LABEL_RATIO)
+
+        grid = self.cell * cells
+        self.x = area.x + self.label + (area.width - self.label - grid) // 2
+        self.y = area.y + self.label + (area.height - self.label - grid) // 2
+
+    @property
+    def size(self):
+        """Сторона сетки в пикселях"""
+        return self.cell * self.cells
+
+    @property
+    def rect(self):
+        return pygame.Rect(self.x, self.y, self.size, self.size)
+
+    def cell_rect(self, column, row):
+        return pygame.Rect(self.x + column * self.cell, self.y + row * self.cell,
+                           self.cell, self.cell)
+
+    def draw(self, surface, color, font):
+        """Сетка с рамкой и подписями строк и столбцов"""
+        for i in range(self.cells):
+            column = font.render(str(i), True, color)
+            surface.blit(column, column.get_rect(
+                center=(self.x + (i + 0.5) * self.cell, self.y - self.label // 2)))
+
+            row = font.render(BOARD_LETTERS[i], True, color)
+            surface.blit(row, row.get_rect(
+                center=(self.x - self.label // 2, self.y + (i + 0.5) * self.cell)))
+
+        for i in range(1, self.cells):
+            pygame.draw.line(surface, color, (self.x + self.cell * i, self.y),
+                             (self.x + self.cell * i, self.y + self.size))
+            pygame.draw.line(surface, color, (self.x, self.y + self.cell * i),
+                             (self.x + self.size, self.y + self.cell * i))
+
+        pygame.draw.rect(surface, color, self.rect, 4)
+
+
 def put_sprite(sprite, x, y):
     """Функция редактирует расположение sprite"""
     sprite.rect.x = x

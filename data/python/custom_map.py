@@ -2,7 +2,7 @@ import pygame as pg
 import os
 
 from .main_functions import create_sprite, get_values, terminate, get_font, \
-    present, get_events, design_size
+    present, get_events, design_size, BoardLayout
 
 display_width = 0
 display_height = 0
@@ -245,69 +245,78 @@ class Customization:
             i.kill()
         up_per()
         self.clock = pg.time.Clock()
-        self.size = int(display_width * 0.035)
-        self.co = int(display_width * 0.02)
-        self.font = get_font(self.font_2, int(self.size * 0.8))
 
-        self.map_indent_top = 50
-        self.map_indent_left = 50
+        # Слева поле, справа корабли и подсказки. Обе колонки считаются от
+        # холста, поэтому вёрстка одинаково держится на 768 и на 1080.
+        margin = int(display_height * 0.06)
+        self.title_height = int(display_height * 0.1)
+        self.footer_height = int(display_height * 0.14)
 
-        self.x_ship = int(display_width * 0.6)
-        self.y_ship = int(display_height * 0.25)
+        content = pg.Rect(margin, self.title_height, display_width - margin * 2,
+                          display_height - self.title_height - self.footer_height)
+        self.board_area = pg.Rect(content.x, content.y, content.width // 2, content.height)
+        self.panel_area = pg.Rect(content.centerx, content.y, content.width // 2, content.height)
+
+        self.layout = BoardLayout(self.board_area)
+        self.size = self.layout.cell
+
+        # Панель под четыре ряда кораблей плюс заголовок
+        panel_width = min(self.panel_area.width, int(self.size * 6.5))
+        self.panel_rect = pg.Rect(self.panel_area.x, self.panel_area.y,
+                                  panel_width, int(self.size * 5.6))
+        self.font = get_font(self.font_2, int(self.size * 0.7))
+        self.title_font = get_font(self.font_2, int(self.title_height * 0.5))
+        self.hint_font = get_font(self.font_2, max(14, int(self.size * 0.38)))
 
         self.add_cells()
         self.add_ship()
         self.map_customization()
 
-    def map_draw(self, x, y):
+    def map_draw(self):
+        """Поле, панель кораблей и подсказки"""
+        self.layout.draw(self.sc, self.t[1], self.font)
 
-        slo = list("АБВГДЕЖЗИК")
+        title = self.title_font.render("Расставьте корабли", True, self.t[1])
+        self.sc.blit(title, title.get_rect(midleft=(self.board_area.x,
+                                                    self.title_height // 2)))
 
-        for i in range(10):
-            text = self.font.render(str(i), True, self.t[1])
-            self.sc.blit(text, (i * self.size + x + 15 + self.co, 3 + y))
+        left = 10 - test_007
+        counter = self.title_font.render(f"Осталось: {left}" if left else "Все на месте",
+                                         True, (0, 255, 0) if not left else self.t[1])
+        self.sc.blit(counter, counter.get_rect(midleft=(self.panel_area.x,
+                                                        self.title_height // 2)))
 
-        for i, pp in enumerate(slo):
-            text = self.font.render(pp, True, self.t[1])
-            self.sc.blit(text, (x, i * self.size + y + 10 + self.co))
-
-        for i in range(1, 10):
-            pg.draw.line(self.sc, self.t[1], (x + self.co + self.size * i, y + self.co),
-                         (x + self.co + self.size * i, y + self.co + self.size * 10))
-        for i in range(1, 10):
-            pg.draw.line(self.sc, self.t[1], (x + self.co, y + self.co + self.size * i),
-                         (x + self.co + self.size * 10, y + self.co + self.size * i))
-
-        pg.draw.rect(self.sc, self.t[1], (x + self.co, y + self.co, self.size * 10, self.size * 10),
-                     4)
-
-        pg.draw.rect(self.sc, self.t[1], (self.x_ship - 30, self.y_ship - 10,
-                                          (int(display_width * 0.035)) * 7,
-                                          (int(display_width * 0.035)) * 6), 4)
+        pg.draw.rect(self.sc, self.t[1], self.panel_rect, 4)
         text = self.font.render("Корабли:", True, self.t[1])
-        self.sc.blit(text, (self.x_ship, self.y_ship))
+        self.sc.blit(text, (self.panel_rect.x + self.size // 2, self.panel_rect.y + self.size // 4))
 
-        font = get_font(self.font_2, int(self.size * 0.4))
-        text = font.render("Для поворота корабля нажмите пробел", True, self.t[1])
-        self.sc.blit(text, (self.x_ship - 30, int(display_height * 0.69)))
-
-        text = font.render("Если корабль не ставится, значит там его нельзя поставить", True,
-                           self.t[1])  # логично
-        self.sc.blit(text, (self.x_ship - 30, int(display_height * 0.4 + 240)))
+        # Подсказки одна под другой от низа панели: раньше их позиции
+        # считались от высоты экрана по отдельности и на 1080 менялись местами
+        y = self.panel_rect.bottom + self.hint_font.get_height()
+        for line in ("Перетащите корабль на поле мышью",
+                     "Пробел поворачивает корабль",
+                     "Если корабль не ставится — там его нельзя поставить"):
+            hint = self.hint_font.render(line, True, self.t[1])
+            self.sc.blit(hint, (self.panel_rect.x, y))
+            y += int(self.hint_font.get_height() * 1.4)
 
     def map_customization(self):
         running = True
 
-        x = pg.sprite.Sprite()
-        create_sprite(x, "x" + ("_black" if self.t[0] == (255, 255, 255) else "") + ".png",
-                      display_width - 75, 30, self.all_sprite_gg)
+        dark = "_black" if self.t[0] == (255, 255, 255) else ""
+        footer = display_height - self.footer_height // 2
 
+        x = pg.sprite.Sprite()
+        create_sprite(x, f"x{dark}.png", display_width - 100, 30, self.all_sprite_gg)
+
+        # Кнопки прижаты к нижнему краю, «В бой» — правее как основное действие
         reset = pg.sprite.Sprite()
-        create_sprite(reset, "reset" + ("_black" if self.t[0] == (255, 255, 255) else "") + ".png",
-                      display_width - 300, display_height - 100, self.all_sprite_gg)
+        create_sprite(reset, f"reset{dark}.png", 0, 0, self.all_sprite_gg)
+        reset.rect.midright = (display_width // 2 - 20, footer)
 
         go = pg.sprite.Sprite()
-        create_sprite(go, "go.png", display_width - 600, display_height - 100, self.all_sprite_gg)
+        create_sprite(go, "go.png", 0, 0, self.all_sprite_gg)
+        go.rect.midleft = (display_width // 2 + 20, footer)
 
         while running:
             self.sc.fill(self.t[0])
@@ -348,7 +357,7 @@ class Customization:
                 all_sprites_cell.update(event)
                 all_sprites.update(self.sc, event)
 
-            self.map_draw(self.map_indent_left, self.map_indent_top)
+            self.map_draw()
             all_sprites_cell.draw(self.sc)
             all_sprites.draw(self.sc)
             self.all_sprite_gg.draw(self.sc)
@@ -356,24 +365,23 @@ class Customization:
             present()
 
     def add_ship(self):
-        x = int(display_width * 0.6)
-        y = int(display_height * 0.25)
-        indent_bottom = 10
-        indent_right = 10
-        size = int(display_width * 0.035) - 10
+        """Разложить корабли в панели: 1x4, 2x3, 3x2, 4x1 по рядам"""
+        gap = max(6, self.size // 6)
+        size = self.size - gap
+        x = self.panel_rect.x + self.size // 2
+        y = self.panel_rect.y + int(self.size * 1.1)
 
-        for i in range(1, 5):
-            for g in range(i):
-                Ship(size, 5 - i,
-                     x + (((size * (5 - i)) + indent_right + (((5 - i) * 10) - 10)) * g),
-                     y + ((size + indent_bottom) * i), all_sprites)
+        for row, count in enumerate(range(1, 5)):
+            length = 5 - count
+            width = size * length + gap * length
+            for column in range(count):
+                Ship(size, length, x + width * column, y + (size + gap) * row, all_sprites)
 
     def add_cells(self):
-
         for i in range(10):
             for g in range(10):
-                Cell((i, g), self.size, self.size * i + self.co + self.map_indent_left,
-                     self.size * g + self.co + self.map_indent_top, self.t[0], all_sprites_cell)
+                cell = self.layout.cell_rect(i, g)
+                Cell((i, g), self.size, cell.x, cell.y, self.t[0], all_sprites_cell)
 
     def bir(self):
         return board, all_sprites, pos_all

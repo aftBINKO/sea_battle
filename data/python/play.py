@@ -1,5 +1,5 @@
 from .main_functions import terminate, create_sprite, get_values, load_image, set_statistic, \
-    add_fon, custom_font, get_font, present, get_events, design_size
+    add_fon, custom_font, get_font, present, get_events, design_size, BoardLayout
 from .custom_map import Customization
 import pygame as pg
 import os
@@ -7,6 +7,11 @@ import random
 
 display_width = 0
 display_height = 0
+
+#: Пауза между выстрелами бота, мс. Ход считается каждый кадр, и без
+#: паузы серия попаданий проходила бы за доли секунды — игрок не успевал
+#: увидеть, куда именно стрелял противник.
+BOT_SHOT_DELAY = 450
 
 open_cell_player = []
 open_cell_bot = []
@@ -381,18 +386,47 @@ class PlayWithBot:
         self.mission = mission
         self.name = name
         self.clock = pg.time.Clock()
-        self.size = int(display_width * 0.035)
-        self.co = int(display_width * 0.02)
-        self.font = get_font(self.font_2, int(self.size * 0.5))
 
-        self.map_indent_top = 50
-        self.map_indent_left = 50
+        # Два поля по половинам экрана; имена — в своей полосе над полем,
+        # иначе они наезжали на номера столбцов.
+        margin = int(display_height * 0.05)
+        self.title_height = int(display_height * 0.1)
+        half = display_width // 2
+
+        area = pg.Rect(margin, self.title_height, half - margin * 2,
+                       display_height - self.title_height - margin)
+        self.layout = BoardLayout(area)
+        self.layout_bot = BoardLayout(area.move(half, 0))
+
+        self.size = self.layout.cell
+        self.font = get_font(self.font_2, int(self.size * 0.6))
+        self.title_font = get_font(self.font_1, int(self.title_height * 0.55))
+
+        # Свои корабли рисуем заново по клеткам: спрайты с экрана расстановки
+        # свёрстаны под другую сетку и в бою оказались бы не на своих местах.
+        self.ships = self.build_ships(list_pos_ship_player)
 
         self.add_cell()
         self.main()
 
+    def build_ships(self, positions):
+        """Зелёные клетки на местах кораблей игрока"""
+        ships = pg.sprite.Group()
+
+        for ship in positions:
+            for column, row in ship:
+                cell = self.layout.cell_rect(column, row)
+                sprite = pg.sprite.Sprite()
+                sprite.image = pg.Surface((cell.width - 1, cell.height - 1))
+                sprite.image.fill((0, 255, 0))
+                sprite.rect = sprite.image.get_rect(topleft=(cell.x + 1, cell.y + 1))
+                ships.add(sprite)
+
+        return ships
+
     def main(self):
         running = True
+        self.last_shot = pg.time.get_ticks()
 
         x = pg.sprite.Sprite()
         create_sprite(x, "x" + ("_black" if self.t[0] == (255, 255, 255) else "") + ".png",
@@ -412,35 +446,29 @@ class PlayWithBot:
                     pg.mixer.Sound(self.click).play()
                     return
 
-                if n_player == 20:
-                    if self.xp == "Farm":
-                        self.xp = n_player * [0, 5, 10, 20, 40, 500][self.difficulty]
-                        win = None
-                    else:
-                        win = True
-                    return GameOver(self.sc, self.fps, self.path, win, n_player, self.xp,
-                                    self.difficulty, mission=self.mission)
-                elif n_bot == 20:
-                    if self.xp == "Farm":
-                        self.xp = n_player * [0, 5, 10, 20, 40, 500][self.difficulty]
-                        win = None
-                    else:
-                        self.xp = 0
-                        win = False
-                    return GameOver(self.sc, self.fps, self.path, win, n_player, self.xp,
-                                    self.difficulty, mission=self.mission)
-
-                if num % 2 == 1:
-                    rect = self.bot.xod_008()
-                    self.all_sprites_1.update(self.board, rect, 1)
-                    self.all_sprites_1.update(self.board, test_bax(1), 20)
-
-                else:
+                # Выстрел игрока — единственное, что зависит от события
+                if num % 2 == 0:
                     self.all_sprites_2.update(self.board_bot, event)
                     self.all_sprites_2.update(self.board, test_bax(), 30)
 
-            self.map_draw(self.map_indent_left, self.map_indent_top)
-            self.map_draw_2(self.map_indent_left + int(display_width * 0.5), self.map_indent_top)
+            # Ход бота и проверка победы вне разбора событий: раньше они
+            # стояли внутри, и без движений мыши игра просто замирала.
+            if num % 2 == 1 and pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY:
+                self.all_sprites_1.update(self.board, self.bot.xod_008(), 1)
+                self.all_sprites_1.update(self.board, test_bax(1), 20)
+                self.last_shot = pg.time.get_ticks()
+
+            if n_player == 20 or n_bot == 20:
+                win = n_player == 20
+                if self.xp == "Farm":
+                    self.xp = n_player * [0, 5, 10, 20, 40, 500][self.difficulty]
+                    win = None
+                elif not win:
+                    self.xp = 0
+                return GameOver(self.sc, self.fps, self.path, win, n_player, self.xp,
+                                self.difficulty, mission=self.mission)
+
+            self.map_draw()
 
             self.all_sprites_1.draw(self.sc)
             self.all_sprites_2.draw(self.sc)
@@ -451,73 +479,27 @@ class PlayWithBot:
             self.clock.tick(self.fps)
             present()
 
-    def map_draw(self, x, y):
+    def map_draw(self):
+        """Оба поля, подписи и разделитель"""
+        pg.draw.line(self.sc, self.t[1], (display_width // 2, 0),
+                     (display_width // 2, display_height), 4)
 
-        slo = list("АБВГДЕЖЗИК")
+        for layout, caption in ((self.layout, self.name), (self.layout_bot, "Противник")):
+            layout.draw(self.sc, self.t[1], self.font)
 
-        for i in range(10):
-            text = self.font.render(str(i), True, self.t[1])
-            self.sc.blit(text, (i * self.size + x + 15 + self.co, 3 + y))
-
-        for i, pp in enumerate(slo):
-            text = self.font.render(pp, True, self.t[1])
-            self.sc.blit(text, (x, i * self.size + y + 10 + self.co))
-
-        for i in range(1, 10):
-            pg.draw.line(self.sc, self.t[1], (x + self.co + self.size * i, y + self.co),
-                         (x + self.co + self.size * i, y + self.co + self.size * 10))
-        for i in range(1, 10):
-            pg.draw.line(self.sc, self.t[1], (x + self.co, y + self.co + self.size * i),
-                         (x + self.co + self.size * 10, y + self.co + self.size * i))
-
-        pg.draw.rect(self.sc, self.t[1], (x + self.co, y + self.co, self.size * 10, self.size * 10),
-                     4)
-
-        pg.draw.line(self.sc, self.t[1], (int(display_width * 0.5), 0),
-                     (int(display_width * 0.5), display_height), 4)
-
-        font = get_font(self.font_1, self.size)
-
-        text = font.render(self.name, True, self.t[1])
-        self.sc.blit(text, (display_width // 4, 10))
-
-        text = font.render("Противник", True, self.t[1])
-        self.sc.blit(text, (display_width // 2 + 200, 10))
-
-    def map_draw_2(self, x, y):
-
-        slo = list("АБВГДЕЖЗИК")
-
-        for i in range(10):
-            text = self.font.render(str(i), True, self.t[1])
-            self.sc.blit(text, (i * self.size + x + 15 + self.co, 3 + y))
-
-        for i, pp in enumerate(slo):
-            text = self.font.render(pp, True, self.t[1])
-            self.sc.blit(text, (x, i * self.size + y + 10 + self.co))
-
-        for i in range(1, 10):
-            pg.draw.line(self.sc, self.t[1], (x + self.co + self.size * i, y + self.co),
-                         (x + self.co + self.size * i, y + self.co + self.size * 10))
-        for i in range(1, 10):
-            pg.draw.line(self.sc, self.t[1], (x + self.co, y + self.co + self.size * i),
-                         (x + self.co + self.size * 10, y + self.co + self.size * i))
-
-        pg.draw.rect(self.sc, self.t[1], (x + self.co, y + self.co, self.size * 10, self.size * 10),
-                     4)
+            # Подпись по центру своего поля и выше подписей столбцов
+            text = self.title_font.render(caption, True, self.t[1])
+            self.sc.blit(text, text.get_rect(
+                center=(layout.rect.centerx, self.title_height // 2)))
 
     def add_cell(self):
 
-        for i in range(10):
-            for g in range(10):
-                Cell((i, g), self.size, self.size * i + self.co + self.map_indent_left,
-                     self.size * g + self.co + self.map_indent_top, self.t[0], self.all_sprites_1)
-
-        for i in range(10):
-            for g in range(10):
-                Cell((i, g), self.size, self.size * i + self.co + self.map_indent_left + int(
-                    display_width * 0.5), self.size * g + self.co + self.map_indent_top, self.t[0],
-                     self.all_sprites_2)
+        for layout, group in ((self.layout, self.all_sprites_1),
+                              (self.layout_bot, self.all_sprites_2)):
+            for i in range(10):
+                for g in range(10):
+                    cell = layout.cell_rect(i, g)
+                    Cell((i, g), self.size, cell.x, cell.y, self.t[0], group)
 
 
 class Play:
