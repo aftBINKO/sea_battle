@@ -8,6 +8,25 @@ from .main_functions import terminate, create_sprite, put_sprite, format_xp, get
     add_fon, load_image, extract_files, custom_font, get_font, \
     present, get_events, design_size
 
+#: Покачивание стрелки под кнопками: размах в пикселях и скорость в
+#: пикселях за секунду. Раньше стрелка сдвигалась на 2 пикселя за кадр,
+#: поэтому при 120 кадрах качалась вчетверо быстрее, чем при 30.
+ARROW_TRAVEL = 20
+ARROW_SPEED = 120
+
+#: Скорость выезда плашки с наградой, пикселей за секунду. Тоже считалась
+#: покадрово — 5 пикселей за кадр.
+PUSH_SPEED = 300
+
+
+def arrow_offset():
+    """Смещение стрелки, посчитанное от времени, а не от числа кадров"""
+    period = 2 * ARROW_TRAVEL / ARROW_SPEED
+    travelled = pygame.time.get_ticks() / 1000 % period * ARROW_SPEED
+
+    # Треугольная волна: вниз до размаха и обратно
+    return travelled if travelled <= ARROW_TRAVEL else 2 * ARROW_TRAVEL - travelled
+
 
 class Menu:
     """Главное меню"""
@@ -85,7 +104,7 @@ class Menu:
         create_sprite(frame, "frame_6.png", self.size[0] / 2 - 125,
                       self.size[1] - (200 if self.size[1] == 768 else 300), menu_sprites)
 
-        c = (250 if self.size[1] == 768 else 350)
+        base = c = (250 if self.size[1] == 768 else 350)
         down_arrow = pygame.sprite.Sprite()
         create_sprite(down_arrow, "down_arrow.png", self.size[0] / 2 - 25,
                       self.size[1] - (250 if self.size[1] == 768 else 350), menu_sprites)
@@ -100,7 +119,8 @@ class Menu:
             push = pygame.sprite.Sprite()
             create_sprite(push, "mat_4.png", self.size[0] // 2 - 200, o, menu_sprites)
 
-        left, right, down, text_menu = False, False, True, [
+        dt = 0  # секунд с прошлого кадра, чтобы анимации не зависели от FPS
+        left, right, text_menu = False, False, [
             ["Sea Battle", (255, 255, 255), 50, 200 if self.size[1] == 768 else 300, 50, 1]]
 
         if not int(get_values(self.path_statistic, "mission")[0]) > 1:
@@ -124,26 +144,20 @@ class Menu:
                     x -= 1
                     left = False
 
-            if down:
-                c -= 2
-                if c <= (230 if self.size[1] == 768 else 330):
-                    down = False
+            c = base - arrow_offset()
 
-            else:
-                c += 2
-                if c >= (250 if self.size[1] == 768 else 350):
-                    down = True
             if self.push:
-                if o + 5 <= 0 and up:
-                    o += 5
+                step = PUSH_SPEED * dt
+                if o + step <= 0 and up:
+                    o += step
                 else:
                     if not timer_flag:
                         timer_flag = True
                         pygame.time.set_timer(timer, 3000)
                         pygame.mixer.Sound(self.sound_achievement).play()
 
-                if back and o - 5 >= -100:
-                    o -= 5
+                if back and o - step >= -100:
+                    o -= step
                 elif not up:
                     self.push = False
 
@@ -275,7 +289,7 @@ class Menu:
                     self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[2])))
 
             present()
-            clock.tick(self.fps)
+            dt = clock.tick(self.fps) / 1000
 
     def set_n(self, n):
         """Поставить элемент"""

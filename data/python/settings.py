@@ -56,6 +56,15 @@ class Settings:
             get_values(self.path_config, "theme")[0])
         self.update = pygame.USEREVENT + 1, 1
 
+    @property
+    def resizable_window(self):
+        """Можно ли выбирать разрешение.
+
+        В оконном режиме размер задаётся перетаскиванием края окна, и
+        отдельная настройка только спорила бы с ним.
+        """
+        return self.values_screenmode[self.value_screenmode] != "window"
+
     def label(self, value):
         """Русская подпись значения; незнакомое показываем как есть"""
         return self.labels.get(value, value)
@@ -208,7 +217,8 @@ class Settings:
                             pygame.mixer.Sound(self.click).play()
                             return
 
-                        elif left_screensize.rect.collidepoint(event.pos):
+                        elif self.resizable_window and left_screensize.rect.collidepoint(
+                                event.pos):
                             pygame.mixer.Sound(self.click).play()
                             if self.value_screensize > 0:
                                 self.value_screensize -= 1
@@ -216,7 +226,8 @@ class Settings:
                             else:
                                 self.value_screensize = len(self.values_screensize) - 1
 
-                        elif right_screensize.rect.collidepoint(event.pos):
+                        elif self.resizable_window and right_screensize.rect.collidepoint(
+                                event.pos):
                             pygame.mixer.Sound(self.click).play()
                             if self.value_screensize < len(self.values_screensize) - 1:
                                 self.value_screensize += 1
@@ -329,15 +340,24 @@ class Settings:
 
             self.screen.blit(fon, (0, 0))
 
+            # Стрелки выбора разрешения прячем вместе с самой настройкой
+            for arrow in (left_screensize, right_screensize):
+                settings_sprites.add(arrow) if self.resizable_window else arrow.remove(
+                    settings_sprites)
+
             settings_sprites.draw(self.screen)
 
             for i in [["Настройки", (255, 255, 255), 50, 50, 50, 1],
                       [f"Версия конфигурационного файла: \
 {get_values(self.path_config, 'version')[0]}",
                        (128, 128, 128), 100, 150, 25, 2],
-                      ["Размер экрана: ", (255, 255, 255), 100, 200, 50, 1],
-                      [self.values_screensize[self.value_screensize], (255, 255, 255), 500, 200, 50,
-                       2], ["Режим экрана: ", (255, 255, 255), 100, 250, 50, 1],
+                      ["Размер экрана: ",
+                       (255, 255, 255) if self.resizable_window else (128, 128, 128),
+                       100, 200, 50, 1],
+                      [self.values_screensize[self.value_screensize] if self.resizable_window
+                       else "тянется за край окна",
+                       (255, 255, 255) if self.resizable_window else (128, 128, 128),
+                       500, 200, 50, 2], ["Режим экрана: ", (255, 255, 255), 100, 250, 50, 1],
                       [self.label(self.values_screenmode[self.value_screenmode]),
                        (255, 255, 255), 500, 250, 50,
                        2], ["FPS: ", (255, 255, 255), 100, 300, 50, 1],
