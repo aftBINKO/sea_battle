@@ -99,7 +99,10 @@ class Cell(pg.sprite.Sprite):
                 if self.rect.collidepoint(i):
                     list_pos_if_yes.append(self.pos)
                     if n == 0:
-                        if_yes_rect_map = (self.rect.x + 5, self.rect.y + 5)
+                        # Корабль уже клетки на SHIP_SEGMENT_GAP — сдвигаем
+                        # на половину, чтобы он встал по центру
+                        if_yes_rect_map = (self.rect.x + SHIP_SEGMENT_GAP // 2,
+                                           self.rect.y + SHIP_SEGMENT_GAP // 2)
 
                 n += 1
                 if n == len(list_007):
@@ -288,15 +291,13 @@ class Customization:
         self.layout = BoardLayout(self.board_area)
         self.size = self.layout.cell
 
-        # Размер кораблей подбираем под ширину панели, а панель — под самый
-        # широкий ряд. Раньше шаг между кораблями считался по формуле, не
-        # совпадавшей с их настоящей шириной, и ряды упирались в правый край.
+        # Секции корабля отстоят друг от друга на SHIP_SEGMENT_GAP, поэтому
+        # клетка корабля обязана быть ровно на столько меньше клетки поля:
+        # иначе корабль встаёт не по клеткам, подсветка бьёт мимо, а проверка
+        # соседства идёт по одним клеткам, пока корабль виден на других.
+        self.ship_cell = self.size - SHIP_SEGMENT_GAP
         self.ship_gap = max(6, self.size // 5)
         self.panel_padding = self.size // 2
-
-        inner = self.panel_area.width - self.panel_padding * 2
-        fits = (inner - SHIP_SEGMENT_GAP * 2 - self.ship_gap * 2) // 6
-        self.ship_cell = max(10, min(self.size - self.ship_gap, fits))
 
         widest = max(count * ship_width(self.ship_cell, 5 - count) + self.ship_gap * (count - 1)
                      for count in range(1, 5))
