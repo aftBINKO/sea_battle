@@ -173,19 +173,25 @@ class Bot:
         return self.p, self.pos
 
     def xod_008(self):
-        if random.choice(self.list_as_xod) == 1:
+        # Клетки, по которым уже стреляли, из подсказки выбрасываем: в них
+        # мог попасть случайный выстрел. Раньше следующая строка брала
+        # board_player[0] у опустевшего списка и роняла игру по IndexError.
+        while self.board_player and self.board_player[0] in open_cell_bot:
+            del self.board_player[0]
+
+        if self.board_player and random.choice(self.list_as_xod) == 1:
             rect = self.board_player[0]
-            while rect in open_cell_bot:
-                del self.board_player[0]
-                rect = self.board_player[0]
-            open_cell_bot.append(rect)
-            return rect
         else:
-            rect = (random.randint(0, 9), random.randint(0, 9))
-            while rect in open_cell_bot:
-                rect = (random.randint(0, 9), random.randint(0, 9))
-            open_cell_bot.append(rect)
-            return rect
+            # Перебор наугад крутился бы вечно, когда свободных клеток нет
+            free = [(x, y) for x in range(10) for y in range(10)
+                    if (x, y) not in open_cell_bot]
+            if not free:
+                return None
+
+            rect = random.choice(free)
+
+        open_cell_bot.append(rect)
+        return rect
 
 
 class Image_popal(pg.sprite.Sprite):
@@ -453,9 +459,13 @@ class PlayWithBot:
 
             # Ход бота и проверка победы вне разбора событий: раньше они
             # стояли внутри, и без движений мыши игра просто замирала.
-            if num % 2 == 1 and pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY:
-                self.all_sprites_1.update(self.board, self.bot.xod_008(), 1)
-                self.all_sprites_1.update(self.board, test_bax(1), 20)
+            # Победу проверяем до хода, чтобы бот не стрелял по решённой партии.
+            if n_player < 20 and n_bot < 20 and num % 2 == 1 and (
+                    pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
+                shot = self.bot.xod_008()
+                if shot is not None:
+                    self.all_sprites_1.update(self.board, shot, 1)
+                    self.all_sprites_1.update(self.board, test_bax(1), 20)
                 self.last_shot = pg.time.get_ticks()
 
             if n_player == 20 or n_bot == 20:

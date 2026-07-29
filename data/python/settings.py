@@ -379,7 +379,7 @@ class Settings:
                 ("FPS: ", str(self.values_fps[self.value_fps]), white),
                 ("Сложность: ", self.label(self.values_difficulty[self.value_difficulty]), white),
                 ("Тема: ", self.label(self.values_theme[self.value_theme]), white),
-                ("Синхронизация: ", self.label(self.values_vsync[self.value_vsync]), white),
+                ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]), white),
                 ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]), white),
             ]
 
