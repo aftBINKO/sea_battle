@@ -292,8 +292,42 @@ WHERE id = ?""", (*texts, achievement_id))
     return updated
 
 
+#: Размер холста для каждого размера окна.
+#:
+#: Экраны свёрстаны координатами в пикселях под две высоты — 768 и 1080, и
+#: подложки лежат в файлах mat_*_768.png и mat_*_1080.png. Поэтому игра
+#: рисует на холсте одного из этих двух размеров, а в окно он попадает
+#: масштабированным. Так любое разрешение и любой размер окна получаются
+#: без переверстки сорока экранных координат и без новых подложек.
+DESIGN_SIZES = {
+    "1366x768": (1366, 768),
+    "1920x1080": (1920, 1080),
+    "2560x1440": (1920, 1080),
+}
+DEFAULT_DESIGN_SIZE = (1366, 768)
+
+#: Меньше этого окно не даёт сделать: дальше подписи уже нечитаемы
+MIN_WINDOW_SIZE = (960, 540)
+
+_window = None  # то, что видит система
+_canvas = None  # то, на чём рисует игра
+_smooth = True  # сглаживать ли при масштабировании
+
+#: Выше этого значения сглаживание не помещается в кадр. Замер на 2560x1440:
+#: smoothscale 8.2 мс против 5.6 мс у обычного scale, а весь бюджет
+#: кадра при 120 кадрах в секунду — 8.3 мс.
+SMOOTH_FPS_LIMIT = 60
+
+
+def design_size(path_config):
+    """Размер холста для текущей настройки экрана"""
+    return DESIGN_SIZES.get(get_values(path_config, "screensize")[0], DEFAULT_DESIGN_SIZE)
+
+
 def create_window(path):
     """Функция создаёт окно pygame"""
+    global _window, _canvas, _smooth
+
     path_config = os.path.join(path, "config.json")
     version, screensize, screenmode, fps = get_values(path_config, "version", "screensize",
                                                       "screenmode", "fps")
@@ -307,18 +341,86 @@ def create_window(path):
 
         set_values(path_config, old_values)
 
-    size, screen = tuple(map(int, screensize.split("x"))), None
+    size = tuple(map(int, screensize.split("x")))
 
-    if screenmode == "window":
-        screen = pygame.display.set_mode(size)  # создаём окно
-        pygame.display.set_caption("Sea Battle")  # ставим заголовок
-
-    elif screenmode == "noframe":
-        screen = pygame.display.set_mode(size, pygame.NOFRAME)
-
+    if screenmode == "noframe":
+        flags = pygame.NOFRAME
     elif screenmode == "fullscreen":
-        screen = pygame.display.set_mode(size, pygame.FULLSCREEN)
+        flags = pygame.FULLSCREEN
+    else:
+        flags = pygame.RESIZABLE  # окно можно тянуть мышью
 
+    _window = pygame.display.set_mode(size, flags)
+    pygame.display.set_caption("Sea Battle")
     pygame.display.set_icon(load_image("icon.png"))
 
-    return screen, int(fps)
+    _canvas = pygame.Surface(DESIGN_SIZES.get(screensize, DEFAULT_DESIGN_SIZE))
+    _smooth = int(fps) <= SMOOTH_FPS_LIMIT
+
+    return _canvas, int(fps)
+
+
+def canvas_rect():
+    """Куда холст ложится в окне.
+
+    Вписываем целиком, сохраняя пропорцию: при другом соотношении сторон
+    остаются поля, но картинка не растягивается овалом.
+    """
+    window_width, window_height = _window.get_size()
+    canvas_width, canvas_height = _canvas.get_size()
+
+    scale = min(window_width / canvas_width, window_height / canvas_height)
+    width, height = round(canvas_width * scale), round(canvas_height * scale)
+
+    return pygame.Rect((window_width - width) // 2, (window_height - height) // 2, width, height)
+
+
+def present():
+    """Показать нарисованный кадр"""
+    if _window.get_size() == _canvas.get_size():
+        _window.blit(_canvas, (0, 0))  # размер совпал — масштабировать нечего
+    else:
+        rect = canvas_rect()
+        scale = pygame.transform.smoothscale if _smooth else pygame.transform.scale
+        _window.fill((0, 0, 0))
+        _window.blit(scale(_canvas, rect.size), rect)
+
+    pygame.display.flip()
+
+
+def to_canvas(position):
+    """Точка окна в координатах холста"""
+    if _window.get_size() == _canvas.get_size():
+        return position
+
+    rect = canvas_rect()
+    canvas_width, canvas_height = _canvas.get_size()
+    x = (position[0] - rect.x) * canvas_width / rect.width
+    y = (position[1] - rect.y) * canvas_height / rect.height
+
+    return int(x), int(y)
+
+
+def get_events():
+    """События с координатами мыши, переведёнными на холст.
+
+    Без перевода все collidepoint промахивались бы ровно на величину
+    масштабирования: кнопки реагировали бы не там, где нарисованы.
+    """
+    global _window
+
+    events = []
+    for event in pygame.event.get():
+        if event.type == pygame.VIDEORESIZE:
+            width = max(event.w, MIN_WINDOW_SIZE[0])
+            height = max(event.h, MIN_WINDOW_SIZE[1])
+            if (width, height) != (event.w, event.h):
+                _window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+            continue
+
+        if hasattr(event, "pos"):
+            event = pygame.event.Event(event.type, {**event.__dict__,
+                                                    "pos": to_canvas(event.pos)})
+        events.append(event)
+
+    return events

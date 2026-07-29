@@ -4,7 +4,8 @@ import sqlite3
 import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
-    add_fon, set_values, get_values_sqlite, custom_font, get_font, scale_logo
+    add_fon, set_values, get_values_sqlite, custom_font, get_font, scale_logo, \
+    present, get_events, design_size
 
 import webbrowser
 import pygame
@@ -13,7 +14,7 @@ import os
 
 class Settings:
     """Настройки"""
-    values_screensize = ["1366x768", "1920x1080"]
+    values_screensize = ["1366x768", "1920x1080", "2560x1440"]
     values_screenmode = ["window", "noframe", "fullscreen"]
     values_fps = [30, 60, 90, 120]
     values_difficulty = ["easiest", "easy", "normal", "hard", "impossible"]
@@ -43,8 +44,7 @@ class Settings:
         self.path_config = os.path.join(path, "config.json")
         self.path_statistic = os.path.join(path, "statistic.json")
         self.path_achievements = os.path.join(path, "achievements.sqlite")
-        self.screen, self.fps, self.path, self.size = screen, fps, path, tuple(
-            map(int, (get_values(self.path_config, "screensize")[0].split("x"))))
+        self.screen, self.fps, self.path, self.size = screen, fps, path, design_size(self.path_config)
         self.value_screensize = self.values_screensize.index(
             get_values(self.path_config, "screensize")[0])
         self.value_screenmode = self.values_screenmode.index(
@@ -199,7 +199,7 @@ class Settings:
                       settings_sprites)
 
         while True:
-            for event in pygame.event.get():
+            for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
 
@@ -352,7 +352,7 @@ class Settings:
                 self.screen.blit(
                     get_font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
 
-            pygame.display.flip()
+            present()
             clock.tick(self.fps)
 
 
@@ -367,7 +367,7 @@ class About:
 
     def __init__(self, screen, fps, path_config):
         self.screen, self.fps, self.path_config = screen, fps, path_config
-        self.size = tuple(map(int, get_values(path_config, "screensize")[0].split("x")))
+        self.size = design_size(path_config)
 
     def menu(self):
         """Меню с информацией"""
@@ -411,7 +411,7 @@ class About:
         about_sprites.add(logo)
 
         while True:
-            for event in pygame.event.get():
+            for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
 
@@ -471,5 +471,5 @@ class About:
                 get_font(self.font_1, 50).render(
                     "Разработчики", True, (255, 255, 255)), (50, 50))
 
-            pygame.display.flip()
+            present()
             clock.tick(self.fps)

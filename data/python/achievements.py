@@ -5,7 +5,7 @@ import os
 from datetime import datetime, date
 
 from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
-    custom_font, get_font
+    custom_font, get_font, present, get_events, design_size
 
 
 def sort_achievements(cursor):
@@ -46,13 +46,17 @@ class Achievements:
         self.path_config, self.path_achievements, self.path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
-        self.screen, self.fps, self.path, self.size = screen, fps, path, tuple(
-            map(int, (get_values(self.path_config, "screensize")[0].split("x"))))
+        self.screen, self.fps, self.path = screen, fps, path
+        self.size = design_size(self.path_config)
 
         with sqlite3.connect(self.path_achievements) as con:
             cur = con.cursor()
 
             self.achievements = sort_achievements(cur.execute("""SELECT * FROM achievements"""))
+
+            # Названия титулов читаем один раз. Раньше запрос уходил в базу
+            # для каждого достижения на каждом кадре.
+            self.title_names = dict(cur.execute("""SELECT id, name FROM titles""").fetchall())
 
     def menu(self):
         """Меню достижений"""
@@ -91,7 +95,7 @@ class Achievements:
 
         a, f = 150, 0
         while True:
-            for event in pygame.event.get():
+            for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
                 elif event.type == pygame.MOUSEBUTTONDOWN:
@@ -156,12 +160,9 @@ class Achievements:
                                            1000 if self.size[1] == 768 else 1100,
                                            y + 100, 25, 2]])
                 if achievement[8] is not None:
-                    with sqlite3.connect(self.path_achievements) as con:
-                        cur = con.cursor()
-                        text_achievements.append([cur.execute(f"""SELECT name FROM titles
-WHERE id = {achievement[8]}""").fetchone()[0], (255, 255, 0),
-                                                  1150 if self.size[1] == 768 else 1500, y + 100, 25,
-                                                  1])
+                    text_achievements.append([self.title_names[achievement[8]], (255, 255, 0),
+                                              1150 if self.size[1] == 768 else 1500, y + 100, 25,
+                                              1])
                 y += 175
 
             achievement_sprites.draw(self.screen)
@@ -178,7 +179,7 @@ WHERE id = {achievement[8]}""").fetchone()[0], (255, 255, 0),
                     get_font(custom_font(j[5]), j[4]).render(
                         j[0], True, j[1]), (j[2], j[3]))
 
-            pygame.display.flip()
+            present()
             clock.tick(self.fps)
 
     def set_progress(self, number, i, add=False):
@@ -229,8 +230,7 @@ class Titles:
         self.path_config, self.path_achievements, self.path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
-        self.screen, self.fps, self.path, self.size = screen, fps, path, tuple(
-            map(int, (get_values(self.path_config, "screensize")[0].split("x"))))
+        self.screen, self.fps, self.path, self.size = screen, fps, path, design_size(self.path_config)
 
         with sqlite3.connect(self.path_achievements) as con:
             cur = con.cursor()
@@ -284,7 +284,7 @@ class Titles:
             else:
                 a, b = 100, self.size[1] - 325
         while True:
-            for event in pygame.event.get():
+            for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
                 elif event.type == pygame.MOUSEBUTTONDOWN:
@@ -316,5 +316,5 @@ class Titles:
                 self.screen.blit(
                     get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
-            pygame.display.flip()
+            present()
             clock.tick(self.fps)

@@ -5,7 +5,8 @@ import pygame
 from cv2 import VideoCapture  # для воспроизведения заставки по кадрам
 
 from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
-    get_values_sqlite, add_fon, load_image, extract_files, custom_font, get_font
+    get_values_sqlite, add_fon, load_image, extract_files, custom_font, get_font, \
+    present, get_events, design_size
 
 
 class Menu:
@@ -23,8 +24,7 @@ class Menu:
         self.path_config, self.path_achievements, self.path_statistic, self.path = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json"), path
-        self.screen, self.fps, self.size, self.n, self.push = screen, fps, tuple(
-            map(int, (get_values(self.path_config, "screensize")[0].split("x")))), 0, push
+        self.screen, self.fps, self.size, self.n, self.push = screen, fps, design_size(self.path_config), 0, push
         self.path_screensaver = os.path.join("data",
                                              os.path.join("video", f"screensaver{self.size[1]}.mp4"))
 
@@ -44,7 +44,7 @@ class Menu:
         while running:
             clock.tick(self.fps)
             running, img = cap.read()
-            for event in pygame.event.get():
+            for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_DELETE:
@@ -173,7 +173,7 @@ class Menu:
                 right_arrow.kill()
 
             try:
-                for event in pygame.event.get():
+                for event in get_events():
                     if event.type == pygame.QUIT:
                         terminate()
 
@@ -275,7 +275,7 @@ class Menu:
                                                                          (255, 255, 255))
                     self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[2])))
 
-            pygame.display.flip()
+            present()
             clock.tick(self.fps)
 
     def set_n(self, n):
@@ -296,8 +296,7 @@ class Statistic:
         self.path_config, self.path_achievements, self.path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
-        self.screen, self.fps, self.size = screen, fps, tuple(
-            map(int, (get_values(self.path_config, "screensize")[0].split("x"))))
+        self.screen, self.fps, self.size = screen, fps, design_size(self.path_config)
 
     def menu(self):
         """Меню статистики"""
@@ -315,7 +314,7 @@ class Statistic:
         create_sprite(mat, f"mat_6_{self.size[1]}.png", 50, 100, menu_sprites)
 
         while True:
-            for event in pygame.event.get():
+            for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
 
@@ -355,7 +354,7 @@ class Statistic:
                     get_font(custom_font(j[5]), j[4]).render(
                         j[0], True, j[1]), (j[2], j[3]))
 
-            pygame.display.flip()
+            present()
             clock.tick(self.fps)
 
 
@@ -370,8 +369,7 @@ class Instruction:
 
     def __init__(self, screen, fps, path):
         self.path_config = os.path.join(path, "config.json")
-        self.screen, self.fps, self.size = screen, fps, tuple(
-            map(int, (get_values(self.path_config, "screensize")[0].split("x"))))
+        self.screen, self.fps, self.size = screen, fps, design_size(self.path_config)
 
     def menu(self):
         """Меню обучения"""
@@ -396,7 +394,7 @@ class Instruction:
         create_sprite(mat, f"mat_6_{self.size[1]}.png", 50, 100, menu_sprites)
 
         while True:
-            for event in pygame.event.get():
+            for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
 
@@ -417,5 +415,5 @@ class Instruction:
                 self.screen.blit(
                     get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
-            pygame.display.flip()
+            present()
             clock.tick(self.fps)

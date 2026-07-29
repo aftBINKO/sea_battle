@@ -1,5 +1,5 @@
 from .main_functions import terminate, create_sprite, get_values, load_image, set_statistic, \
-    add_fon, custom_font, get_font
+    add_fon, custom_font, get_font, present, get_events, design_size
 from .custom_map import Customization
 import pygame as pg
 import os
@@ -263,8 +263,7 @@ class GameOver:
         self.path_config, path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "statistic.json")
 
-        self.size = tuple(
-            map(int, (get_values(self.path_config, "screensize")[0].split("x"))))
+        self.size = design_size(self.path_config)
         self.win = win
         self.score = score
         self.xp = xp
@@ -313,7 +312,7 @@ class GameOver:
 
         score, n = self.score * 5, 0
         while True:
-            for event in pg.event.get():
+            for event in get_events():
                 if event.type == pg.QUIT:
                     terminate()
                 elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
@@ -339,7 +338,7 @@ class GameOver:
             text = [text, text.get_rect(center=(self.size[0] // 2, line[1]))]
             self.screen.blit(text[0], text[1])
 
-            pg.display.flip()
+            present()
             clock.tick(self.fps)
 
 
@@ -370,9 +369,9 @@ class PlayWithBot:
         self.all_sprites_2 = pg.sprite.Group()
         self.all_sprite_gg = pg.sprite.Group()
 
-        sur = pg.display.get_surface()
-        display_width = sur.get_width()
-        display_height = sur.get_height()
+        # Размеры берём у холста, а не у окна: окно можно растянуть мышью,
+        # а поле должно оставаться свёрстанным под холст.
+        display_width, display_height = screen.get_size()
 
         self.sc = screen
         self.fps = fps
@@ -402,7 +401,7 @@ class PlayWithBot:
         while running:
             self.sc.fill(self.t[0])
 
-            for event in pg.event.get():
+            for event in get_events():
                 if event.type == pg.QUIT:
                     terminate()
 
@@ -450,7 +449,7 @@ class PlayWithBot:
             image_popal_bot_group.draw(self.sc)
 
             self.clock.tick(self.fps)
-            pg.display.flip()
+            present()
 
     def map_draw(self, x, y):
 
@@ -531,8 +530,7 @@ class Play:
     def __init__(self, screen, fps, path):
         path_config = os.path.join(path, "config.json")
 
-        self.screen, self.fps, self.size, self.path_statistic = screen, fps, tuple(
-            map(int, (get_values(path_config, "screensize")[0].split("x")))), os.path.join(
+        self.screen, self.fps, self.size, self.path_statistic = screen, fps, design_size(path_config), os.path.join(
             path, "statistic.json")
 
     def surrender(self):
@@ -613,7 +611,7 @@ class Play:
                     get_font(self.font_2, j[4]).render(j[0], True, j[1]),
                     (j[2], j[3]))
 
-            for event in pg.event.get():
+            for event in get_events():
                 if event.type == pg.QUIT:
                     terminate()
 
@@ -678,7 +676,7 @@ class Play:
                     get_values(mission_file, "name")[0], True, (255, 255, 255)),
                 (70 if self.size[1] == 768 else 80, 200 if self.size[1] == 768 else 300))
 
-            pg.display.flip()
+            present()
             clock.tick(self.fps)
 
 
@@ -688,9 +686,9 @@ class Board:
         self.sc = screen
         self.fps = fps
 
-        sur = pg.display.get_surface()
-        display_width = sur.get_width()
-        display_height = sur.get_height()
+        # Размеры берём у холста, а не у окна: окно можно растянуть мышью,
+        # а поле должно оставаться свёрстанным под холст.
+        display_width, display_height = screen.get_size()
 
         self.co = int(display_width * 0.02)
         self.size = int(display_width * 0.035)

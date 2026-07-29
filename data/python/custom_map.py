@@ -1,7 +1,8 @@
 import pygame as pg
 import os
 
-from .main_functions import create_sprite, get_values, terminate, get_font
+from .main_functions import create_sprite, get_values, terminate, get_font, \
+    present, get_events, design_size
 
 display_width = 0
 display_height = 0
@@ -237,9 +238,9 @@ class Customization:
 
         self.all_sprite_gg = pg.sprite.Group()
 
-        sur = pg.display.get_surface()
-        display_width = sur.get_width()
-        display_height = sur.get_height()
+        # Размеры берём у холста, а не у окна: окно можно растянуть мышью,
+        # а поле должно оставаться свёрстанным под холст.
+        display_width, display_height = screen.get_size()
         for i in all_sprites:
             i.kill()
         up_per()
@@ -310,7 +311,7 @@ class Customization:
 
         while running:
             self.sc.fill(self.t[0])
-            for event in pg.event.get():
+            for event in get_events():
                 if event.type == pg.QUIT:
                     terminate()
 
@@ -352,7 +353,7 @@ class Customization:
             all_sprites.draw(self.sc)
             self.all_sprite_gg.draw(self.sc)
             self.clock.tick(self.fps)
-            pg.display.flip()
+            present()
 
     def add_ship(self):
         x = int(display_width * 0.6)
