@@ -152,16 +152,34 @@ class Ship(pg.sprite.Sprite):
         self.flip = False
 
         self.installed_map = False
+        self.cells = None  # клетки поля, занятые кораблём, пока он стоит
+
+    def unplace(self):
+        """Снять корабль с поля, чтобы переставить его заново.
+
+        Раньше поставленный корабль трогать было нельзя, и ошибку в
+        расстановке приходилось исправлять сбросом всего поля.
+        """
+        global test_007
+
+        for column, row in self.cells:
+            board[row][column] = 0
+
+        pos_all.remove(self.cells)
+        self.cells = None
+        self.installed_map = False
+        test_007 -= 1
 
     def update(self, screen, event):
-        if self.installed_map:
-            pass
-        else:
-            if event.type == pg.MOUSEBUTTONDOWN and self.rect.collidepoint(event.pos):
-                self.hover = True
-                self.hover_x = self.rect.x - event.pos[0]
-                self.hover_y = self.rect.y - event.pos[1]
+        if event.type == pg.MOUSEBUTTONDOWN and self.rect.collidepoint(event.pos):
+            if self.installed_map:
+                self.unplace()
 
+            self.hover = True
+            self.hover_x = self.rect.x - event.pos[0]
+            self.hover_y = self.rect.y - event.pos[1]
+
+        if not self.installed_map:
             if event.type == pg.MOUSEBUTTONUP and self.hover:
                 all_sprites_cell.update(0, self.return_pos(), 1)
                 del list_pos_if_yes[:]
@@ -172,6 +190,7 @@ class Ship(pg.sprite.Sprite):
                     test_007 += 1
 
                     self.installed_map = True
+                    self.cells = pos_all[-1]  # чтобы потом снять корабль с поля
                     self.rect.x = if_yes_rect_map[0]
                     self.rect.y = if_yes_rect_map[1]
 

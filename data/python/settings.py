@@ -4,7 +4,7 @@ import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
-    present, get_events, design_size, draw_panel, get_setting
+    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES
 
 import webbrowser
 import pygame
@@ -33,11 +33,6 @@ class Settings:
         "window": "Окно",
         "noframe": "Без рамки",
         "fullscreen": "Полный экран",
-        "easiest": "Легчайшая",
-        "easy": "Лёгкая",
-        "normal": "Обычная",
-        "hard": "Сложная",
-        "impossible": "Невозможная",
         "day": "День",
         "night": "Ночь",
         "by_time_of_day": "Смена дня и ночи",
@@ -84,6 +79,15 @@ class Settings:
     def label(self, value):
         """Русская подпись значения; незнакомое показываем как есть"""
         return self.labels.get(value, value)
+
+    @property
+    def difficulty(self):
+        """Подпись и цвет выбранной сложности — те же, что в миссиях.
+
+        Настройки перечисляют пять уровней, а нулевой в общем списке —
+        обучение, оно доступно только в сюжете, отсюда сдвиг на единицу.
+        """
+        return DIFFICULTIES[self.value_difficulty + 1]
 
     def apply(self):
         """Действие "Применить\""""
@@ -371,25 +375,30 @@ class Settings:
             white, grey = (255, 255, 255), (128, 128, 128)
             screen_color = white if self.resizable_window else grey
 
+            difficulty_name, difficulty_color = self.difficulty
+
+            # подпись, значение, цвет подписи, цвет значения
             rows = [
                 ("Размер экрана: ",
                  self.values_screensize[self.value_screensize] if self.resizable_window
-                 else "тянется за край окна", screen_color),
-                ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]), white),
-                ("FPS: ", str(self.values_fps[self.value_fps]), white),
-                ("Сложность: ", self.label(self.values_difficulty[self.value_difficulty]), white),
-                ("Тема: ", self.label(self.values_theme[self.value_theme]), white),
-                ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]), white),
-                ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]), white),
+                 else "тянется за край окна", screen_color, screen_color),
+                ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]),
+                 white, white),
+                ("FPS: ", str(self.values_fps[self.value_fps]), white, white),
+                ("Сложность: ", difficulty_name, white, difficulty_color),
+                ("Тема: ", self.label(self.values_theme[self.value_theme]), white, white),
+                ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]), white, white),
+                ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]),
+                 white, white),
             ]
 
             text = [["Настройки", white, 50, 50, 50, 1],
                     [f"Версия конфигурационного файла: \
 {get_values(self.path_config, 'version')[0]}", grey, 100, panel.y + 10, 25, 2]]
 
-            for index, (caption, value, color) in enumerate(rows):
-                text.append([caption, color, 100, self.row(index), 50, 1])
-                text.append([value, color, 500, self.row(index), 50, 2])
+            for index, (caption, value, caption_color, value_color) in enumerate(rows):
+                text.append([caption, caption_color, 100, self.row(index), 50, 1])
+                text.append([value, value_color, 500, self.row(index), 50, 2])
 
             for i in text:
                 self.screen.blit(

@@ -1,5 +1,5 @@
 from .main_functions import terminate, create_sprite, get_values, load_image, set_statistic, \
-    add_fon, custom_font, get_font, present, get_events, design_size, BoardLayout
+    add_fon, custom_font, get_font, present, get_events, design_size, BoardLayout, DIFFICULTIES
 from .custom_map import Customization
 import pygame as pg
 import os
@@ -569,13 +569,8 @@ class Play:
               self.size[0] - 215,
               self.size[1] - 130, 25, 1],
              ["Сложность:", (255, 255, 255), self.size[0] - 300, self.size[1] - 155, 25, 1],
-             (["Обучение", (255, 255, 255), self.size[0] - 190, self.size[1] - 155, 25, 1],
-              ["Самый лёгкий", (66, 170, 255), self.size[0] - 190, self.size[1] - 155, 25, 1],
-              ["Лёгкий", (0, 255, 0), self.size[0] - 190, self.size[1] - 155, 25, 1],
-              ["Нормальный", (255, 255, 0), self.size[0] - 190, self.size[1] - 155, 25, 1],
-              ["Сложный", (255, 165, 0), self.size[0] - 190, self.size[1] - 155, 25, 1],
-              ["Невозможный", (255, 0, 0), self.size[0] - 190, self.size[1] - 155, 25, 1])[
-                 int(get_values(mission_file, "difficulty")[0])]]
+             [*DIFFICULTIES[int(get_values(mission_file, "difficulty")[0])],
+              self.size[0] - 190, self.size[1] - 155, 25, 1]]
         while True:
             self.screen.fill((0, 0, 0))
 
