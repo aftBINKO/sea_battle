@@ -8,6 +8,16 @@ from .main_functions import terminate, load_image, create_sprite, set_statistic,
     custom_font, get_font, present, get_events, design_size, put_sprite, draw_panel, \
     ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
 
+#: Карточка титула — картинка square_*.png, отсюда и её размер
+CARD_WIDTH = 500
+CARD_GAP = 60
+
+#: Колонки «Прогресс» и «Награда» в строке достижения отсчитываются от
+#: правого края: при фиксированных координатах они жались к левой половине
+#: широкой строки, а на узкой уезжали за край.
+PROGRESS_OFFSET = 380
+REWARD_OFFSET = 220
+
 
 def sort_achievements(rows, columns):
     """Порядок достижений на экране: выполненные наверху.
@@ -156,26 +166,23 @@ class Achievements:
                 except TypeError:
                     pass
 
+                progress_x = self.size[0] - PROGRESS_OFFSET
+                reward_x = self.size[0] - REWARD_OFFSET
+
                 text_achievements.extend([[str(i), (255, 255, 255), 75, y + 25, 50, 1],
                                           [achievement[1], (255, 255, 255), 400, y + 25, 50, 1],
                                           [achievement[2], (192, 192, 192), 400, y + 100, 20, 2],
-                                          ["Прогресс", (192, 192, 192),
-                                           1000 if self.size[1] == 768 else 1100,
-                                           y + 10, 25, 2],
+                                          ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
                                           [f"{int(achievement[4] * 100)}%", (255, 255, 255),
-                                           1000 if self.size[1] == 768 else 1100, y + 45, 40, 1],
-                                          ["Награда", (192, 192, 192),
-                                           1150 if self.size[1] == 768 else 1500,
-                                           y + 10, 25, 2], [f"{achievement[6]} XP", (255, 255, 255),
-                                                            1150 if self.size[1] == 768 else 1500,
-                                                            y + 45, 40, 1],
+                                           progress_x, y + 45, 40, 1],
+                                          ["Награда", (192, 192, 192), reward_x, y + 10, 25, 2],
+                                          [f"{achievement[6]} XP", (255, 255, 255),
+                                           reward_x, y + 45, 40, 1],
                                           [achievement[5], (255, 255, 255),
-                                           1000 if self.size[1] == 768 else 1100,
-                                           y + 100, 25, 2]])
+                                           progress_x, y + 100, 25, 2]])
                 if achievement[8] is not None:
                     text_achievements.append([self.title_names[achievement[8]], (255, 255, 0),
-                                              1150 if self.size[1] == 768 else 1500, y + 100, 25,
-                                              1])
+                                              reward_x, y + 100, 25, 1])
                 y += 175
 
             for rect, color in rows:
@@ -273,7 +280,14 @@ class Titles:
             p.clear()
             n.clear()
 
-            a, b = 100, 150
+            # Две карточки по 500 пикселей ставим по центру, а не от краёв:
+            # у краёв они на узком экране налезали друг на друга, а на
+            # широком разъезжались в разные концы.
+            gap = max(0, min(CARD_GAP, self.size[0] - CARD_WIDTH * 2 - 24))
+            columns = ((self.size[0] - CARD_WIDTH * 2 - gap) // 2,)
+            columns += (columns[0] + CARD_WIDTH + gap,)
+
+            a, b = columns[0], 150
             for title in self.titles:
                 square = pygame.sprite.Sprite()
                 create_sprite(square, f"square_{title[3]}.png", a, b, title_sprites)
@@ -295,10 +309,10 @@ class Titles:
                 text.extend([[title[1], (255, 255, 255), a + 150, b + 25, 50, 1],
                              [title[2], (192, 192, 192), a + 150, b + 100, 15, 2]])
 
-                if a == 100:
-                    a = self.size[0] - 600
+                if a == columns[0]:
+                    a = columns[1]
                 else:
-                    a, b = 100, self.size[1] - 325
+                    a, b = columns[0], self.size[1] - 325
 
         relayout()
 
