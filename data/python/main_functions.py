@@ -1,6 +1,7 @@
 from datetime import datetime
 from zipfile import ZipFile
 
+import subprocess
 import tempfile
 import pygame
 import json
@@ -26,12 +27,18 @@ def restart():
     Кнопки опасной зоны переписывают файлы сохранения, а игра держит их
     прочитанными в памяти. Раньше она просто закрывалась и игроку
     приходилось запускать её руками.
-    """
-    pygame.quit()
 
+    Запускаем новый процесс и выходим из текущего: os.execv на Windows
+    только притворяется заменой процесса и в собранной игре срабатывает
+    не всегда.
+    """
     # У собранного exe свои аргументы не нужны: он сам себе точка входа
     command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
-    os.execv(command[0], command)
+
+    subprocess.Popen(command, cwd=os.getcwd(), close_fds=True)
+
+    pygame.quit()
+    sys.exit()
 
 
 #: Кэши. Экраны перерисовываются целиком каждый кадр, и без них экран
@@ -393,6 +400,12 @@ DEFAULT_DESIGN_SIZE = (1366, 768)
 #: Меньше этого окно не даёт сделать: дальше подписи уже нечитаемы
 MIN_WINDOW_SIZE = (960, 540)
 
+#: С какого размера открывается окно. Настройка размера в оконном режиме
+#: скрыта — там он задаётся мышью, — поэтому в config.json остаётся
+#: значение от полноэкранного режима, и брать его нельзя. 1366x768 влезает
+#: в любой современный монитор.
+DEFAULT_WINDOW_SIZE = (1366, 768)
+
 #: Пределы, в которых ширина холста следует за окном. За ними остаются
 #: чёрные поля: вёрстка рассчитана на диапазон от 4:3 до 32:9, а дальше
 #: подписи начали бы наезжать друг на друга.
@@ -463,9 +476,11 @@ def create_window(path):
         flags = pygame.RESIZABLE  # окно можно тянуть мышью
 
         # Размер окна игрок задаёт мышью, а не настройкой, поэтому «Применить»
-        # его не трогает. Сбрасываем только при возврате из другого режима.
-        if _window is not None and _screenmode == "window":
-            size = _window.get_size()
+        # его не трогает. При возврате из другого режима берём свой размер, а
+        # не оставшееся от него разрешение: настройка размера в оконном режиме
+        # скрыта, и там мог остаться хоть 2560x1440.
+        size = _window.get_size() if _window is not None and _screenmode == "window" \
+            else DEFAULT_WINDOW_SIZE
 
     _screenmode = screenmode
 
@@ -483,7 +498,11 @@ def create_window(path):
     # Холст сразу самой большой ширины: поверхность не пересоздаётся при
     # растягивании окна, поэтому ссылки экранов на неё не протухают —
     # меняется только используемая часть.
-    height = DESIGN_SIZES.get(screensize, DEFAULT_DESIGN_SIZE)[1]
+    if screenmode == "window":
+        # В оконном режиме высота настройкой не задаётся, берём под окно
+        height = 1080 if _window.get_height() >= 900 else 768
+    else:
+        height = DESIGN_SIZES.get(screensize, DEFAULT_DESIGN_SIZE)[1]
     _canvas = pygame.Surface((round(height * MAX_ASPECT), height))
     _smooth = get_setting(path_config, "smoothing", True)
     _fit_view()
