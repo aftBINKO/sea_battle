@@ -4,7 +4,7 @@ import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
-    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite, restart
+    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite
 
 import webbrowser
 import pygame
@@ -381,7 +381,7 @@ class Settings:
 
                         if result:
                             extract_files(self.package, self.path, *values)
-                            restart()  # сохранения переписаны, читаем их заново
+                            terminate()  # сохранения переписаны, читать их заново
 
                 elif event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
@@ -402,7 +402,7 @@ class Settings:
 
             warning = get_font(custom_font(2), 15).render(
                 "Если вы уверены, нажмите ПКМ на нужную кнопку. "
-                "Игра перезапустится", True, red)
+                "Игра закроется — запустите её заново", True, red)
             self.screen.blit(warning, warning.get_rect(midtop=(danger.centerx, danger.y + 55)))
 
             # Стрелки выбора разрешения прячем вместе с самой настройкой

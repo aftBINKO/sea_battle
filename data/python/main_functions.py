@@ -1,7 +1,6 @@
 from datetime import datetime
 from zipfile import ZipFile
 
-import subprocess
 import tempfile
 import pygame
 import json
@@ -17,26 +16,6 @@ VERSION = "1.4"
 
 def terminate():
     """Стандартная функция для безопасного выхода"""
-    pygame.quit()
-    sys.exit()
-
-
-def restart():
-    """Перезапустить игру заново.
-
-    Кнопки опасной зоны переписывают файлы сохранения, а игра держит их
-    прочитанными в памяти. Раньше она просто закрывалась и игроку
-    приходилось запускать её руками.
-
-    Запускаем новый процесс и выходим из текущего: os.execv на Windows
-    только притворяется заменой процесса и в собранной игре срабатывает
-    не всегда.
-    """
-    # У собранного exe свои аргументы не нужны: он сам себе точка входа
-    command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
-
-    subprocess.Popen(command, cwd=os.getcwd(), close_fds=True)
-
     pygame.quit()
     sys.exit()
 
