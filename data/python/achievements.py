@@ -10,13 +10,24 @@ from .main_functions import terminate, load_image, create_sprite, set_statistic,
 
 #: Карточка титула — картинка square_*.png, отсюда и её размер
 CARD_WIDTH = 500
-CARD_GAP = 60
+CARD_HEIGHT = 225
 
-#: Колонки «Прогресс» и «Награда» в строке достижения отсчитываются от
-#: правого края: при фиксированных координатах они жались к левой половине
-#: широкой строки, а на узкой уезжали за край.
-PROGRESS_OFFSET = 380
-REWARD_OFFSET = 220
+#: Полосы сверху и снизу экрана титулов, между ними стоит сетка карточек
+TITLES_HEADER = 100
+TITLES_FOOTER = 50
+
+#: Ширина строки достижения. Строка не тянется за экраном: внутри неё
+#: расстояния должны оставаться прежними, а расти должны поля по краям.
+ROW_MAX_WIDTH = {768: 1266, 1080: 1820}
+
+#: Отступы внутри строки: от её левого края к номеру, рамке и названию,
+#: от правого — к колонкам «Прогресс» и «Награда»
+ROW_NUMBER = 25
+ROW_FRAME = 95
+ROW_IMAGE = 100
+ROW_NAME = 350
+ROW_PROGRESS = 330
+ROW_REWARD = 170
 
 
 def sort_achievements(rows, columns):
@@ -150,28 +161,38 @@ class Achievements:
                 ["Достижения", (255, 255, 255), 50, 50, 50, 1],
                 [f"{completed}%", (0, 0, 0), 625,
                  self.size[1] - 100, 25, 1]], []
+            # Строка не тянется во всю ширину: внутри неё расстояния должны
+            # оставаться прежними, поэтому она фиксированной ширины и стоит
+            # по центру, а от экрана её отделяют растущие поля.
+            row_width = min(self.size[0] - 100, ROW_MAX_WIDTH.get(self.size[1], 1266))
+            row_x = (self.size[0] - row_width) // 2
+
             rows = []
             for i, achievement in enumerate(self.achievements, start=1):
                 # Подложку строки рисуем: раньше это была картинка под
                 # конкретную высоту экрана и одной фиксированной ширины
-                rows.append((pygame.Rect(50, y, self.size[0] - 100, ROW_HEIGHT),
+                rows.append((pygame.Rect(row_x, y, row_width, ROW_HEIGHT),
                              ROW_COLORS[str(achievement[4]).split(".")[0]]))
 
                 frame = pygame.sprite.Sprite()
-                create_sprite(frame, f"frame_{achievement[3]}.png", 145, y + 25, achievement_sprites)
+                create_sprite(frame, f"frame_{achievement[3]}.png", row_x + ROW_FRAME, y + 25,
+                              achievement_sprites)
 
                 try:
                     image = pygame.sprite.Sprite()
-                    create_sprite(image, achievement[7], 150, y + 30, achievement_sprites)
+                    create_sprite(image, achievement[7], row_x + ROW_IMAGE, y + 30,
+                                  achievement_sprites)
                 except TypeError:
                     pass
 
-                progress_x = self.size[0] - PROGRESS_OFFSET
-                reward_x = self.size[0] - REWARD_OFFSET
+                progress_x = row_x + row_width - ROW_PROGRESS
+                reward_x = row_x + row_width - ROW_REWARD
+                name_x = row_x + ROW_NAME
 
-                text_achievements.extend([[str(i), (255, 255, 255), 75, y + 25, 50, 1],
-                                          [achievement[1], (255, 255, 255), 400, y + 25, 50, 1],
-                                          [achievement[2], (192, 192, 192), 400, y + 100, 20, 2],
+                text_achievements.extend([[str(i), (255, 255, 255), row_x + ROW_NUMBER,
+                                           y + 25, 50, 1],
+                                          [achievement[1], (255, 255, 255), name_x, y + 25, 50, 1],
+                                          [achievement[2], (192, 192, 192), name_x, y + 100, 20, 2],
                                           ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
                                           [f"{int(achievement[4] * 100)}%", (255, 255, 255),
                                            progress_x, y + 45, 40, 1],
@@ -280,14 +301,19 @@ class Titles:
             p.clear()
             n.clear()
 
-            # Две карточки по 500 пикселей ставим по центру, а не от краёв:
-            # у краёв они на узком экране налезали друг на друга, а на
-            # широком разъезжались в разные концы.
-            gap = max(0, min(CARD_GAP, self.size[0] - CARD_WIDTH * 2 - 24))
+            # Сетка два на два по центру экрана. Зазор между карточками
+            # одинаков по обеим осям — берём меньший из того, что позволяют
+            # ширина и высота, иначе по узкой стороне карточки не влезут.
+            field = pygame.Rect(0, TITLES_HEADER, self.size[0],
+                                self.size[1] - TITLES_HEADER - TITLES_FOOTER)
+            gap = max(0, min((field.width - CARD_WIDTH * 2) // 3,
+                             (field.height - CARD_HEIGHT * 2) // 3))
+
             columns = ((self.size[0] - CARD_WIDTH * 2 - gap) // 2,)
             columns += (columns[0] + CARD_WIDTH + gap,)
+            top = field.y + (field.height - CARD_HEIGHT * 2 - gap) // 2
 
-            a, b = columns[0], 150
+            a, b = columns[0], top
             for title in self.titles:
                 square = pygame.sprite.Sprite()
                 create_sprite(square, f"square_{title[3]}.png", a, b, title_sprites)
@@ -312,7 +338,7 @@ class Titles:
                 if a == columns[0]:
                     a = columns[1]
                 else:
-                    a, b = columns[0], self.size[1] - 325
+                    a, b = columns[0], top + CARD_HEIGHT + gap
 
         relayout()
 
