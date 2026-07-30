@@ -4,7 +4,7 @@ import requests
 
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
-    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES
+    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite
 
 import webbrowser
 import pygame
@@ -210,8 +210,9 @@ class Settings:
                       settings_sprites)
 
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
-        # при узком окне та налезала на кнопки справа.
-        danger = pygame.Rect(100, self.size[1] - 260, developers.rect.left - 120, 200)
+        # при узком окне та налезала на кнопки справа. Шире восьмисот не
+        # растягиваем — иначе две кнопки разъезжаются по краям пустой рамки.
+        danger = pygame.Rect(100, self.size[1] - 260, min(developers.rect.left - 120, 800), 200)
 
         recovery_settings = pygame.sprite.Sprite()
         create_sprite(recovery_settings, "recovery_settings.png", 0, 0, settings_sprites)
@@ -219,16 +220,37 @@ class Settings:
         new_game = pygame.sprite.Sprite()
         create_sprite(new_game, "new_game.png", 0, 0, settings_sprites)
 
-        # Рядом, если помещаются, иначе одна под другой
-        side_by_side = danger.width >= recovery_settings.rect.width * 2 + 40
-        if side_by_side:
-            recovery_settings.rect.midleft = (danger.x + 15, danger.bottom - 45)
-            new_game.rect.midright = (danger.right - 15, danger.bottom - 45)
-        else:
-            recovery_settings.rect.center = (danger.centerx, danger.bottom - 85)
-            new_game.rect.center = (danger.centerx, danger.bottom - 30)
+        def relayout():
+            """Расставить всё, что привязано к краям, под текущую ширину"""
+            nonlocal fon, panel, danger
+
+            fon = pygame.transform.scale(load_image("fon_3.png"), self.size)
+            panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+
+            put_sprite(x, self.size[0] - 100, 50)
+            put_sprite(apply, self.size[0] - 350, self.size[1] - 150)
+            put_sprite(developers, self.size[0] - 350, self.size[1] - 250)
+
+            danger = pygame.Rect(100, self.size[1] - 260,
+                                 min(developers.rect.left - 120, 800), 200)
+
+            # Рядом, если помещаются, иначе одна под другой
+            if danger.width >= recovery_settings.rect.width * 2 + 40:
+                recovery_settings.rect.midleft = (danger.x + 15, danger.bottom - 45)
+                new_game.rect.midright = (danger.right - 15, danger.bottom - 45)
+            else:
+                recovery_settings.rect.center = (danger.centerx, danger.bottom - 85)
+                new_game.rect.center = (danger.centerx, danger.bottom - 30)
+
+        relayout()
 
         while True:
+            # Ширина холста идёт за окном, поэтому при растягивании
+            # пересобираем всё, что отсчитывается от правого края
+            if self.size != design_size():
+                self.size = design_size()
+                relayout()
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
@@ -379,7 +401,8 @@ class Settings:
             self.screen.blit(title, title.get_rect(midtop=(danger.centerx, danger.y + 10)))
 
             warning = get_font(custom_font(2), 15).render(
-                "Кнопки ниже необратимы. Игра закроется, запустите её заново", True, red)
+                "Если вы уверены, нажмите ПКМ на нужную кнопку. "
+                "Игра закроется, запустите её заново", True, red)
             self.screen.blit(warning, warning.get_rect(midtop=(danger.centerx, danger.y + 55)))
 
             # Стрелки выбора разрешения прячем вместе с самой настройкой

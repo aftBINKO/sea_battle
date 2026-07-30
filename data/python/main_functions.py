@@ -525,6 +525,14 @@ def get_events():
         if event.type == pygame.VIDEORESIZE:
             width = max(event.w, MIN_WINDOW_SIZE[0])
             height = max(event.h, MIN_WINDOW_SIZE[1])
+
+            # Не даём вытянуть окно за пределы, которые держит вёрстка:
+            # тогда холст всегда той же формы, что окно, и полей не бывает
+            if width / height > MAX_ASPECT:
+                width = round(height * MAX_ASPECT)
+            elif width / height < MIN_ASPECT:
+                height = round(width / MIN_ASPECT)
+
             if (width, height) != (event.w, event.h):
                 _window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
 
