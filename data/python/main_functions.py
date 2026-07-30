@@ -20,6 +20,20 @@ def terminate():
     sys.exit()
 
 
+def restart():
+    """Перезапустить игру заново.
+
+    Кнопки опасной зоны переписывают файлы сохранения, а игра держит их
+    прочитанными в памяти. Раньше она просто закрывалась и игроку
+    приходилось запускать её руками.
+    """
+    pygame.quit()
+
+    # У собранного exe свои аргументы не нужны: он сам себе точка входа
+    command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
+    os.execv(command[0], command)
+
+
 #: Кэши. Экраны перерисовываются целиком каждый кадр, и без них экран
 #: достижений успевал за кадр прочитать с диска 90 картинок и разобрать
 #: заново больше двухсот ttf — отсюда просадка до 36 кадров в секунду.
@@ -388,6 +402,7 @@ MAX_ASPECT = 32 / 9
 _window = None  # то, что видит система
 _canvas = None  # то, на чём рисует игра, размером сразу под самое широкое окно
 _view = None  # часть холста, которая сейчас используется
+_screenmode = None  # режим прошлого окна, чтобы не сбрасывать растянутое
 
 #: Сглаживать ли при масштабировании. Стоит денег: замер на 2560x1440 —
 #: smoothscale 8.2 мс на кадр против 5.6 мс у обычного scale, а весь
@@ -423,7 +438,7 @@ def _fit_view():
 
 def create_window(path):
     """Функция создаёт окно pygame"""
-    global _window, _canvas, _smooth
+    global _window, _canvas, _smooth, _screenmode
 
     path_config = os.path.join(path, "config.json")
     version, screensize, screenmode, fps = get_values(path_config, "version", "screensize",
@@ -446,6 +461,13 @@ def create_window(path):
         flags = pygame.FULLSCREEN
     else:
         flags = pygame.RESIZABLE  # окно можно тянуть мышью
+
+        # Размер окна игрок задаёт мышью, а не настройкой, поэтому «Применить»
+        # его не трогает. Сбрасываем только при возврате из другого режима.
+        if _window is not None and _screenmode == "window":
+            size = _window.get_size()
+
+    _screenmode = screenmode
 
     # Вертикальная синхронизация поддерживается не всяким драйвером —
     # если не вышло, открываем окно без неё, а не падаем.
