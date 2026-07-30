@@ -179,7 +179,7 @@ class Achievements:
 
             achievement_sprites, y, text, text_achievements = pygame.sprite.Group(), a, [
                 ["Достижения", (255, 255, 255), 50, 50, 50, 1],
-                [f"{completed}%", (255, 255, 255), progress_line.rect.right + 25,
+                [f"{completed}%", (0, 0, 0), progress_line.rect.right + 25,
                  self.size[1] - 100, 25, 1]], []
             rows = []
             for i, achievement in enumerate(self.achievements, start=1):

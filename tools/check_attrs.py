@@ -1,6 +1,10 @@
-"""Ищет self.X, которые читаются, но нигде в классе не присваиваются.
+"""Две проверки исходников игры.
 
-Ровно этот класс ошибок дал AttributeError на self.co в PlayWithBot.
+Первая ищет self.X, которые читаются, но нигде в классе не присваиваются —
+ровно этот класс ошибок дал AttributeError на self.co в PlayWithBot.
+
+Вторая ищет while True без выхода: такой цикл не разбирает события и не
+рисует, игра встаёт намертво. Один такой уже уехал в экран титулов.
 """
 import ast
 import sys
@@ -36,12 +40,28 @@ def check(path):
     return problems
 
 
+def endless_loops(tree):
+    """while True, из которого невозможно выйти"""
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.While) and isinstance(node.test, ast.Constant)
+                and node.test.value is True):
+            continue
+
+        if not any(isinstance(inner, (ast.Break, ast.Return, ast.Raise))
+                   for inner in ast.walk(node)):
+            yield node.lineno
+
+
 total = 0
 for path in sorted(Path(sys.argv[1]).rglob("*.py")):
     if "__pycache__" in str(path) or "modules" in path.parts:
         continue
     for cls, attr, line in check(path):
         print(f"  {path.name}:{line}  {cls}.{attr} читается, но не присваивается")
+        total += 1
+
+    for line in endless_loops(ast.parse(path.read_text(encoding="utf-8"))):
+        print(f"  {path.name}:{line}  while True без выхода — игра здесь зависнет")
         total += 1
 
 print(f"найдено: {total}" if total else "  чисто")
