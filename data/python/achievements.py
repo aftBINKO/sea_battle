@@ -90,9 +90,23 @@ class Achievements:
         m2 = pygame.sprite.Sprite()
         title_page = pygame.sprite.Sprite()
         progress_line = pygame.sprite.Sprite()
+        progress_sprites = pygame.sprite.Group()
+
+        completed = int(
+            len(list(filter(lambda q: q[4] == 1, self.achievements))) / len(self.achievements) * 100)
+
+        row_x, row_width = 50, self.size[0] - 100
 
         def relayout():
             """Расставить всё, что зависит от ширины"""
+            nonlocal row_x, row_width
+
+            # Строка не тянется во всю ширину: внутри неё расстояния должны
+            # оставаться прежними, поэтому она фиксированной ширины и стоит
+            # по центру, а от экрана её отделяют растущие поля.
+            row_width = min(self.size[0] - 100, ROW_MAX_WIDTH.get(self.size[1], 1266))
+            row_x = (self.size[0] - row_width) // 2
+
             top = f"mat_2_{self.size[1]}.png"
             bottom = f"mat_3_{self.size[1]}.png"
             create_sprite(m1, top, 0, 0, menu_sprites,
@@ -102,18 +116,21 @@ class Achievements:
                           (self.size[0], load_image(bottom).get_height()))
             create_sprite(title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
                           menu_sprites)
-            create_sprite(progress_line, "progress_line.png", 100, self.size[1] - 100, menu_sprites)
+
+            # Полоса выполнения стоит под строками и по их левому краю
+            create_sprite(progress_line, "progress_line.png", row_x, self.size[1] - 100,
+                          menu_sprites)
+
+            for sprite in list(progress_sprites):
+                sprite.kill()
+            if completed - 4 > 0:  # Учитываем погрешность из-за закруглённых краёв
+                a = row_x + 10
+                for _ in range(completed - 4):
+                    progress = pygame.sprite.Sprite()
+                    create_sprite(progress, "progress.png", a, self.size[1] - 100, progress_sprites)
+                    a += 5
 
         relayout()
-        a = 110
-
-        completed = int(
-            len(list(filter(lambda q: q[4] == 1, self.achievements))) / len(self.achievements) * 100)
-        if completed - 4 > 0:  # Учитываем погрешность из-за закруглённых краёв
-            for _ in range(completed - 4):
-                progress = pygame.sprite.Sprite()
-                create_sprite(progress, "progress.png", a, self.size[1] - 100, menu_sprites)
-                a += 5
 
         x = pygame.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
@@ -159,14 +176,8 @@ class Achievements:
 
             achievement_sprites, y, text, text_achievements = pygame.sprite.Group(), a, [
                 ["Достижения", (255, 255, 255), 50, 50, 50, 1],
-                [f"{completed}%", (0, 0, 0), 625,
+                [f"{completed}%", (0, 0, 0), progress_line.rect.right + 25,
                  self.size[1] - 100, 25, 1]], []
-            # Строка не тянется во всю ширину: внутри неё расстояния должны
-            # оставаться прежними, поэтому она фиксированной ширины и стоит
-            # по центру, а от экрана её отделяют растущие поля.
-            row_width = min(self.size[0] - 100, ROW_MAX_WIDTH.get(self.size[1], 1266))
-            row_x = (self.size[0] - row_width) // 2
-
             rows = []
             for i, achievement in enumerate(self.achievements, start=1):
                 # Подложку строки рисуем: раньше это была картинка под
@@ -217,6 +228,7 @@ class Achievements:
                         j[0], True, j[1]), (j[2], j[3]))
 
             menu_sprites.draw(self.screen)
+            progress_sprites.draw(self.screen)
 
             for j in text:
                 self.screen.blit(
