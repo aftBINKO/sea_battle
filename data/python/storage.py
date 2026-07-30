@@ -187,12 +187,23 @@ WHERE id = ?""", (*new, achievement_id))
     return updated
 
 
+#: Колонки, без которых база достижений не годится этой сборке.
+#:
+#: Версии для GitHub и для GameJolt хранят достижения по-разному, и база
+#: от другой сборки читается, но означает не то: под номером колонки
+#: лежит соседнее поле. Поэтому сверяем набор колонок, а не только то,
+#: что файл открывается.
+REQUIRED_COLUMNS = ("id", "name", "description", "difficulty", "progress",
+                    "date_of_completion", "experience", "image", "title")
+
+
 def is_readable(path):
-    """Читается ли база — так проверяем целость файла сохранения"""
+    """Годится ли база этой сборке — так проверяем файл сохранения"""
     try:
         with connect(path) as con:
-            con.execute("""SELECT id FROM achievements LIMIT 1""").fetchone()
+            cursor = con.execute("""SELECT * FROM achievements LIMIT 1""")
+            columns = {description[0] for description in cursor.description}
     except Exception:
         return False
 
-    return True
+    return set(REQUIRED_COLUMNS).issubset(columns)

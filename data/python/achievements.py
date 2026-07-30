@@ -69,7 +69,10 @@ class Achievements:
         self.screen, self.fps, self.path = screen, fps, path
         self.size = design_size(self.path_config)
 
-        self.achievements = sort_achievements(*storage.fetch_achievements(self.path_achievements))
+        # Колонки держим при себе и обращаемся к ним по именам: номера уже
+        # дважды разъезжались при изменении схемы базы
+        self.achievements, self.columns = storage.fetch_achievements(self.path_achievements)
+        self.achievements = sort_achievements(self.achievements, self.columns)
 
         # Названия титулов читаем один раз. Раньше запрос уходил в базу
         # для каждого достижения на каждом кадре.
@@ -93,7 +96,7 @@ class Achievements:
         progress_sprites = pygame.sprite.Group()
 
         completed = int(
-            len(list(filter(lambda q: q[4] == 1, self.achievements))) / len(self.achievements) * 100)
+            len(list(filter(lambda q: q[self.columns["progress"]] == 1, self.achievements))) / len(self.achievements) * 100)
 
         row_x, row_width = 50, self.size[0] - 100
 
@@ -176,22 +179,26 @@ class Achievements:
 
             achievement_sprites, y, text, text_achievements = pygame.sprite.Group(), a, [
                 ["Достижения", (255, 255, 255), 50, 50, 50, 1],
-                [f"{completed}%", (0, 0, 0), progress_line.rect.right + 25,
+                [f"{completed}%", (255, 255, 255), progress_line.rect.right + 25,
                  self.size[1] - 100, 25, 1]], []
             rows = []
             for i, achievement in enumerate(self.achievements, start=1):
+                progress = achievement[self.columns["progress"]]
+                name = achievement[self.columns["name"]]
+                note = achievement[self.columns["description"]]
+
                 # Подложку строки рисуем: раньше это была картинка под
                 # конкретную высоту экрана и одной фиксированной ширины
                 rows.append((pygame.Rect(row_x, y, row_width, ROW_HEIGHT),
-                             ROW_COLORS[str(achievement[4]).split(".")[0]]))
+                             ROW_COLORS[str(progress).split(".")[0]]))
 
                 frame = pygame.sprite.Sprite()
-                create_sprite(frame, f"frame_{achievement[3]}.png", row_x + ROW_FRAME, y + 25,
+                create_sprite(frame, f"frame_{achievement[self.columns['difficulty']]}.png", row_x + ROW_FRAME, y + 25,
                               achievement_sprites)
 
                 try:
                     image = pygame.sprite.Sprite()
-                    create_sprite(image, achievement[7], row_x + ROW_IMAGE, y + 30,
+                    create_sprite(image, achievement[self.columns["image"]], row_x + ROW_IMAGE, y + 30,
                                   achievement_sprites)
                 except TypeError:
                     pass
@@ -203,25 +210,25 @@ class Achievements:
                 # Место под название зависит от ширины окна, поэтому шрифт
                 # подбираем: иначе длинные названия наезжали на «Прогресс»
                 space = progress_x - name_x - 20
-                name_size = fit_size(achievement[1], custom_font(1), 50, space)
-                note_size = fit_size(achievement[2], custom_font(2), 20, space)
+                name_size = fit_size(name, custom_font(1), 50, space)
+                note_size = fit_size(note, custom_font(2), 20, space)
 
                 text_achievements.extend([[str(i), (255, 255, 255), row_x + ROW_NUMBER,
                                            y + 25, 50, 1],
-                                          [achievement[1], (255, 255, 255), name_x, y + 25,
+                                          [name, (255, 255, 255), name_x, y + 25,
                                            name_size, 1],
-                                          [achievement[2], (192, 192, 192), name_x, y + 100,
+                                          [note, (192, 192, 192), name_x, y + 100,
                                            note_size, 2],
                                           ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
-                                          [f"{int(achievement[4] * 100)}%", (255, 255, 255),
+                                          [f"{int(progress * 100)}%", (255, 255, 255),
                                            progress_x, y + 45, 40, 1],
                                           ["Награда", (192, 192, 192), reward_x, y + 10, 25, 2],
-                                          [f"{achievement[6]} XP", (255, 255, 255),
+                                          [f"{achievement[self.columns['experience']]} XP", (255, 255, 255),
                                            reward_x, y + 45, 40, 1],
-                                          [achievement[5], (255, 255, 255),
+                                          [achievement[self.columns['date_of_completion']], (255, 255, 255),
                                            progress_x, y + 100, 25, 2]])
-                if achievement[8] is not None:
-                    text_achievements.append([self.title_names[achievement[8]], (255, 255, 0),
+                if achievement[self.columns["title"]] is not None:
+                    text_achievements.append([self.title_names[achievement[self.columns["title"]]], (255, 255, 0),
                                               reward_x, y + 100, 25, 1])
                 y += 175
 
