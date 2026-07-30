@@ -6,7 +6,7 @@ from datetime import datetime, date
 from . import storage
 from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
     custom_font, get_font, present, get_events, design_size, put_sprite, draw_panel, \
-    ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
+    ROW_COLORS, ROW_RADIUS, ROW_HEIGHT, fit_size
 
 #: Карточка титула — картинка square_*.png, отсюда и её размер
 CARD_WIDTH = 500
@@ -200,10 +200,18 @@ class Achievements:
                 reward_x = row_x + row_width - ROW_REWARD
                 name_x = row_x + ROW_NAME
 
+                # Место под название зависит от ширины окна, поэтому шрифт
+                # подбираем: иначе длинные названия наезжали на «Прогресс»
+                space = progress_x - name_x - 20
+                name_size = fit_size(achievement[1], custom_font(1), 50, space)
+                note_size = fit_size(achievement[2], custom_font(2), 20, space)
+
                 text_achievements.extend([[str(i), (255, 255, 255), row_x + ROW_NUMBER,
                                            y + 25, 50, 1],
-                                          [achievement[1], (255, 255, 255), name_x, y + 25, 50, 1],
-                                          [achievement[2], (192, 192, 192), name_x, y + 100, 20, 2],
+                                          [achievement[1], (255, 255, 255), name_x, y + 25,
+                                           name_size, 1],
+                                          [achievement[2], (192, 192, 192), name_x, y + 100,
+                                           note_size, 2],
                                           ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
                                           [f"{int(achievement[4] * 100)}%", (255, 255, 255),
                                            progress_x, y + 45, 40, 1],

@@ -54,6 +54,18 @@ def get_font(path, size):
     return font
 
 
+def fit_size(text, path, size, width, minimum=14):
+    """Размер шрифта, при котором надпись влезает в заданную ширину.
+
+    Длинные названия иначе наезжают на соседнюю колонку: место под них
+    зависит от ширины окна, а размер шрифта был задан числом.
+    """
+    while size > minimum and get_font(path, size).size(text)[0] > width:
+        size -= 2
+
+    return size
+
+
 def scale_logo(name, width):
     """Логотип заданной ширины с сохранением пропорции.
 
