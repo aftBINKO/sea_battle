@@ -149,6 +149,17 @@ class Menu:
                 ['Чтобы открыть все режимы, пройди "Пролог"', (255, 255, 255), 0, self.size[1] - 25,
                  25, 2])
         while True:
+            # Ширина холста идёт за пропорцией окна, поэтому всё, что
+            # привязано к краям, пересобираем, когда окно потянули
+            if self.size != design_size():
+                self.size = design_size()
+                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
+                mat.image = band_surface(self.size[0])
+                mat.rect = mat.image.get_rect(topleft=(0, mat.rect.y))
+                put_sprite(frame, self.size[0] / 2 - 125, frame.rect.y)
+                if title != "not":
+                    put_sprite(t, self.size[0] - 100, self.size[1] - 100)
+
             if right:
                 if x < (300 * self.n) - 1:
                     x += 150

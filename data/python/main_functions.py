@@ -379,17 +379,46 @@ DEFAULT_DESIGN_SIZE = (1366, 768)
 #: Меньше этого окно не даёт сделать: дальше подписи уже нечитаемы
 MIN_WINDOW_SIZE = (960, 540)
 
+#: Во сколько раз ширина холста может отличаться от высоты. Ниже нижней
+#: границы подписи начинают наезжать друг на друга, выше верхней — экран
+#: расплывается пустотой по бокам.
+MIN_ASPECT = 4 / 3
+MAX_ASPECT = 21 / 9
+
 _window = None  # то, что видит система
-_canvas = None  # то, на чём рисует игра
+_canvas = None  # то, на чём рисует игра, размером сразу под самое широкое окно
+_view = None  # часть холста, которая сейчас используется
+
 #: Сглаживать ли при масштабировании. Стоит денег: замер на 2560x1440 —
 #: smoothscale 8.2 мс на кадр против 5.6 мс у обычного scale, а весь
 #: бюджет кадра при 120 кадрах в секунду 8.3 мс. Поэтому настройка.
 _smooth = True
 
 
-def design_size(path_config):
-    """Размер холста для текущей настройки экрана"""
-    return DESIGN_SIZES.get(get_values(path_config, "screensize")[0], DEFAULT_DESIGN_SIZE)
+def design_size(path_config=None):
+    """Размер, под который экраны верстают содержимое.
+
+    Высота фиксирована — под неё нарисованы подложки и подобраны
+    координаты. Ширина следует за пропорцией окна: тогда холст и окно
+    одинаковой формы, и по краям не остаётся чёрных полей.
+    """
+    return _view
+
+
+def _fit_view():
+    """Пересчитать используемую ширину холста под текущее окно"""
+    global _view
+
+    height = _canvas.get_height()
+    window_width, window_height = _window.get_size()
+    aspect = min(max(window_width / window_height, MIN_ASPECT), MAX_ASPECT)
+
+    width = min(round(height * aspect), _canvas.get_width())
+    if _view != (width, height):
+        _view = (width, height)
+        _canvas.fill((0, 0, 0))  # чтобы с боков не осталось старой картинки
+
+    return _view
 
 
 def create_window(path):
@@ -429,49 +458,56 @@ def create_window(path):
     pygame.display.set_caption("Sea Battle")
     pygame.display.set_icon(load_image("icon.png"))
 
-    _canvas = pygame.Surface(DESIGN_SIZES.get(screensize, DEFAULT_DESIGN_SIZE))
+    # Холст сразу самой большой ширины: поверхность не пересоздаётся при
+    # растягивании окна, поэтому ссылки экранов на неё не протухают —
+    # меняется только используемая часть.
+    height = DESIGN_SIZES.get(screensize, DEFAULT_DESIGN_SIZE)[1]
+    _canvas = pygame.Surface((round(height * MAX_ASPECT), height))
     _smooth = get_setting(path_config, "smoothing", True)
+    _fit_view()
 
     return _canvas, int(fps)
 
 
 def canvas_rect():
-    """Куда холст ложится в окне.
+    """Куда используемая часть холста ложится в окне.
 
-    Вписываем целиком, сохраняя пропорцию: при другом соотношении сторон
-    остаются поля, но картинка не растягивается овалом.
+    Пропорции совпадают с окном, поэтому обычно она занимает его целиком.
+    Поля остаются, только если окно вытянуто сильнее допустимого.
     """
     window_width, window_height = _window.get_size()
-    canvas_width, canvas_height = _canvas.get_size()
+    view_width, view_height = _view
 
-    scale = min(window_width / canvas_width, window_height / canvas_height)
-    width, height = round(canvas_width * scale), round(canvas_height * scale)
+    scale = min(window_width / view_width, window_height / view_height)
+    width, height = round(view_width * scale), round(view_height * scale)
 
     return pygame.Rect((window_width - width) // 2, (window_height - height) // 2, width, height)
 
 
 def present():
     """Показать нарисованный кадр"""
-    if _window.get_size() == _canvas.get_size():
-        _window.blit(_canvas, (0, 0))  # размер совпал — масштабировать нечего
+    view = _canvas.subsurface((0, 0, *_view))
+
+    if _window.get_size() == _view:
+        _window.blit(view, (0, 0))  # размер совпал — масштабировать нечего
     else:
         rect = canvas_rect()
         scale = pygame.transform.smoothscale if _smooth else pygame.transform.scale
         _window.fill((0, 0, 0))
-        _window.blit(scale(_canvas, rect.size), rect)
+        _window.blit(scale(view, rect.size), rect)
 
     pygame.display.flip()
 
 
 def to_canvas(position):
     """Точка окна в координатах холста"""
-    if _window.get_size() == _canvas.get_size():
+    if _window.get_size() == _view:
         return position
 
     rect = canvas_rect()
-    canvas_width, canvas_height = _canvas.get_size()
-    x = (position[0] - rect.x) * canvas_width / rect.width
-    y = (position[1] - rect.y) * canvas_height / rect.height
+    view_width, view_height = _view
+    x = (position[0] - rect.x) * view_width / rect.width
+    y = (position[1] - rect.y) * view_height / rect.height
 
     return int(x), int(y)
 
@@ -491,6 +527,8 @@ def get_events():
             height = max(event.h, MIN_WINDOW_SIZE[1])
             if (width, height) != (event.w, event.h):
                 _window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+
+            _fit_view()  # ширина холста идёт за пропорцией окна
             continue
 
         if hasattr(event, "pos"):
