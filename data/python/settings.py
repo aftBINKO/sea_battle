@@ -209,16 +209,24 @@ class Settings:
         create_sprite(developers, "developers.png", self.size[0] - 350, self.size[1] - 250,
                       settings_sprites)
 
-        danger_zone = pygame.sprite.Sprite()
-        create_sprite(danger_zone, "danger_zone.png", 100, self.size[1] - 260, settings_sprites)
+        # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
+        # при узком окне та налезала на кнопки справа.
+        danger = pygame.Rect(100, self.size[1] - 260, developers.rect.left - 120, 200)
 
         recovery_settings = pygame.sprite.Sprite()
-        create_sprite(recovery_settings, "recovery_settings.png", 225, self.size[1] - 135,
-                      settings_sprites)
+        create_sprite(recovery_settings, "recovery_settings.png", 0, 0, settings_sprites)
 
         new_game = pygame.sprite.Sprite()
-        create_sprite(new_game, "new_game.png", 525, self.size[1] - 135,
-                      settings_sprites)
+        create_sprite(new_game, "new_game.png", 0, 0, settings_sprites)
+
+        # Рядом, если помещаются, иначе одна под другой
+        side_by_side = danger.width >= recovery_settings.rect.width * 2 + 40
+        if side_by_side:
+            recovery_settings.rect.midleft = (danger.x + 15, danger.bottom - 45)
+            new_game.rect.midright = (danger.right - 15, danger.bottom - 45)
+        else:
+            recovery_settings.rect.center = (danger.centerx, danger.bottom - 85)
+            new_game.rect.center = (danger.centerx, danger.bottom - 30)
 
         while True:
             for event in get_events():
@@ -364,6 +372,15 @@ class Settings:
 
             self.screen.blit(fon, (0, 0))
             draw_panel(self.screen, panel)
+
+            red = (255, 0, 0)
+            pygame.draw.rect(self.screen, red, danger, 4, border_radius=30)
+            title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
+            self.screen.blit(title, title.get_rect(midtop=(danger.centerx, danger.y + 10)))
+
+            warning = get_font(custom_font(2), 15).render(
+                "Кнопки ниже необратимы. Игра закроется, запустите её заново", True, red)
+            self.screen.blit(warning, warning.get_rect(midtop=(danger.centerx, danger.y + 55)))
 
             # Стрелки выбора разрешения прячем вместе с самой настройкой
             for arrow in (left_screensize, right_screensize):

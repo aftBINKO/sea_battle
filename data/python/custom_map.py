@@ -317,9 +317,9 @@ class Customization:
 
         self.all_sprite_gg = pg.sprite.Group()
 
-        # Размеры берём у холста, а не у окна: окно можно растянуть мышью,
-        # а поле должно оставаться свёрстанным под холст.
-        display_width, display_height = screen.get_size()
+        # Берём используемую часть холста, а не всю поверхность: она шире
+        # видимой области, и вёрстка по ней уезжала за край экрана.
+        display_width, display_height = design_size()
         for i in all_sprites:
             i.kill()
         up_per()

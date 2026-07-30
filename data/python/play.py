@@ -380,9 +380,9 @@ class PlayWithBot:
         self.all_sprites_2 = pg.sprite.Group()
         self.all_sprite_gg = pg.sprite.Group()
 
-        # Размеры берём у холста, а не у окна: окно можно растянуть мышью,
-        # а поле должно оставаться свёрстанным под холст.
-        display_width, display_height = screen.get_size()
+        # Берём используемую часть холста, а не всю поверхность: она шире
+        # видимой области, и вёрстка по ней уезжала за край экрана.
+        display_width, display_height = design_size()
 
         self.sc = screen
         self.fps = fps
@@ -673,9 +673,9 @@ class Board:
         self.sc = screen
         self.fps = fps
 
-        # Размеры берём у холста, а не у окна: окно можно растянуть мышью,
-        # а поле должно оставаться свёрстанным под холст.
-        display_width, display_height = screen.get_size()
+        # Берём используемую часть холста, а не всю поверхность: она шире
+        # видимой области, и вёрстка по ней уезжала за край экрана.
+        display_width, display_height = design_size()
 
         self.co = int(display_width * 0.02)
         self.size = int(display_width * 0.035)
