@@ -5,7 +5,8 @@ from datetime import datetime, date
 
 from . import storage
 from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
-    custom_font, get_font, present, get_events, design_size
+    custom_font, get_font, present, get_events, design_size, put_sprite, draw_panel, \
+    ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
 
 
 def sort_achievements(rows, columns):
@@ -61,21 +62,29 @@ class Achievements:
 
         menu_sprites = pygame.sprite.Group()
 
+        # Полосы сверху и снизу — рисованные картинки, их тянем по ширине:
+        # родной размер у них ровно под 1366 или 1920, и при другой ширине
+        # справа оставалась дыра.
         m1 = pygame.sprite.Sprite()
-        create_sprite(m1, f"mat_2_{self.size[1]}.png", 0, 0, menu_sprites)
-
         m2 = pygame.sprite.Sprite()
-        create_sprite(m2, f"mat_3_{self.size[1]}.png", 0,
-                      self.size[1] - (100 if self.size[1] == 768 else 250), menu_sprites)
-
         title_page = pygame.sprite.Sprite()
-        create_sprite(title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
-                      menu_sprites)
-
-        a = 100
         progress_line = pygame.sprite.Sprite()
-        create_sprite(progress_line, "progress_line.png", a, self.size[1] - 100, menu_sprites)
-        a += 10
+
+        def relayout():
+            """Расставить всё, что зависит от ширины"""
+            top = f"mat_2_{self.size[1]}.png"
+            bottom = f"mat_3_{self.size[1]}.png"
+            create_sprite(m1, top, 0, 0, menu_sprites,
+                          (self.size[0], load_image(top).get_height()))
+            create_sprite(m2, bottom, 0,
+                          self.size[1] - (100 if self.size[1] == 768 else 250), menu_sprites,
+                          (self.size[0], load_image(bottom).get_height()))
+            create_sprite(title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
+                          menu_sprites)
+            create_sprite(progress_line, "progress_line.png", 100, self.size[1] - 100, menu_sprites)
+
+        relayout()
+        a = 110
 
         completed = int(
             len(list(filter(lambda q: q[4] == 1, self.achievements))) / len(self.achievements) * 100)
@@ -90,6 +99,13 @@ class Achievements:
 
         a, f = 150, 0
         while True:
+            # Ширина холста идёт за окном — пересобираем привязанное к краям
+            if self.size != design_size():
+                self.size = design_size()
+                fon = pygame.transform.scale(load_image("fon_4.png"), self.size)
+                relayout()
+                put_sprite(x, self.size[0] - 100, 50)
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
@@ -124,10 +140,12 @@ class Achievements:
                 ["Достижения", (255, 255, 255), 50, 50, 50, 1],
                 [f"{completed}%", (0, 0, 0), 625,
                  self.size[1] - 100, 25, 1]], []
+            rows = []
             for i, achievement in enumerate(self.achievements, start=1):
-                mat = pygame.sprite.Sprite()
-                create_sprite(mat, f"mat_{str(achievement[4]).split('.')[0]}_{self.size[1]}.png", 50,
-                              y, achievement_sprites)
+                # Подложку строки рисуем: раньше это была картинка под
+                # конкретную высоту экрана и одной фиксированной ширины
+                rows.append((pygame.Rect(50, y, self.size[0] - 100, ROW_HEIGHT),
+                             ROW_COLORS[str(achievement[4]).split(".")[0]]))
 
                 frame = pygame.sprite.Sprite()
                 create_sprite(frame, f"frame_{achievement[3]}.png", 145, y + 25, achievement_sprites)
@@ -159,6 +177,9 @@ class Achievements:
                                               1150 if self.size[1] == 768 else 1500, y + 100, 25,
                                               1])
                 y += 175
+
+            for rect, color in rows:
+                draw_panel(self.screen, rect, color, ROW_RADIUS)
 
             achievement_sprites.draw(self.screen)
 
@@ -229,40 +250,63 @@ class Titles:
 
         menu_sprites = pygame.sprite.Group()
 
-        mat = pygame.sprite.Sprite()
-        create_sprite(mat, f"mat_6_{self.size[1]}.png", 50, 100, menu_sprites)
+        # Подложка рисуется, а не берётся картинкой под конкретную высоту
+        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         x = pygame.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
 
-        title_sprites, a, b, text, p, n = pygame.sprite.Group(), 100, 150, [
-            ["Титульная", (255, 255, 255), 50, 50, 50, 1]], {}, {}  # p и n — словари кнопок
-        for title in self.titles:
-            square = pygame.sprite.Sprite()
-            create_sprite(square, f"square_{title[3]}.png", a, b, title_sprites)
+        title_sprites, text, p, n = pygame.sprite.Group(), [], {}, {}  # p и n — словари кнопок
 
-            image = pygame.sprite.Sprite()
-            create_sprite(image, title[4], a + 25, b + 25, title_sprites)
+        def relayout():
+            """Разложить карточки титулов под текущую ширину"""
+            nonlocal fon, panel
 
-            if title[3] == 1:
-                if get_values(self.path_statistic, "title")[0] != str(title[0]):
-                    apply = pygame.sprite.Sprite()
-                    create_sprite(apply, "apply_white.png", a + 125, b + 150, title_sprites)
-                    # добавляем в список кнопку и id титула, к которому она принадлежит
-                    p[apply] = title[0]
+            fon = pygame.transform.scale(load_image("fon_5.png"), self.size)
+            panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+            put_sprite(x, self.size[0] - 100, 50)
+
+            for sprite in list(title_sprites):
+                sprite.kill()
+            text.clear()
+            text.append(["Титульная", (255, 255, 255), 50, 50, 50, 1])
+            p.clear()
+            n.clear()
+
+            a, b = 100, 150
+            for title in self.titles:
+                square = pygame.sprite.Sprite()
+                create_sprite(square, f"square_{title[3]}.png", a, b, title_sprites)
+
+                image = pygame.sprite.Sprite()
+                create_sprite(image, title[4], a + 25, b + 25, title_sprites)
+
+                if title[3] == 1:
+                    if get_values(self.path_statistic, "title")[0] != str(title[0]):
+                        apply = pygame.sprite.Sprite()
+                        create_sprite(apply, "apply_white.png", a + 125, b + 150, title_sprites)
+                        # добавляем в список кнопку и id титула, к которому она принадлежит
+                        p[apply] = title[0]
+                    else:
+                        remove = pygame.sprite.Sprite()
+                        create_sprite(remove, "remove.png", a + 125, b + 150, title_sprites)
+                        n[remove] = title[0]
+
+                text.extend([[title[1], (255, 255, 255), a + 150, b + 25, 50, 1],
+                             [title[2], (192, 192, 192), a + 150, b + 100, 15, 2]])
+
+                if a == 100:
+                    a = self.size[0] - 600
                 else:
-                    remove = pygame.sprite.Sprite()
-                    create_sprite(remove, "remove.png", a + 125, b + 150, title_sprites)
-                    n[remove] = title[0]
+                    a, b = 100, self.size[1] - 325
 
-            text.extend([[title[1], (255, 255, 255), a + 150, b + 25, 50, 1],
-                         [title[2], (192, 192, 192), a + 150, b + 100, 15, 2]])
+        relayout()
 
-            if a == 100:
-                a = self.size[0] - 600
-            else:
-                a, b = 100, self.size[1] - 325
         while True:
+            if self.size != design_size():
+                self.size = design_size()
+                relayout()
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
@@ -287,6 +331,7 @@ class Titles:
                     return
 
             self.screen.blit(fon, (0, 0))
+            draw_panel(self.screen, panel)
 
             menu_sprites.draw(self.screen)
             title_sprites.draw(self.screen)
