@@ -123,4 +123,91 @@ print(f"  прогресс наполовину: {'молчит' if half else '�
 if not half or not done:
     problems.append("плашка от достижения")
 
+# Клик по плашке ведёт на экран достижений, и до экрана под ней не доходит
+opened = []
+mf.on_achievements(opened.append)
+mf._push, mf._push_tick = None, None
+notify("Первый раз...", "achievement_1.png", number=1)
+mf._draw_push(canvas)
+mf._push["offset"], mf._push["stage"] = 0.0, "hold"
+
+plate = mf.push_rect()
+pygame.event.clear()  # в очереди лежит всё, что накопили прошлые экраны
+pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=plate.center))
+pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                     pos=(plate.centerx, plate.bottom + 200)))
+passed = mf.get_events()
+
+print(f"  клик по плашке: {'открыл достижения ' + str(opened) if opened else 'НИЧЕГО НЕ ОТКРЫЛ'}, "
+      f"до экрана дошло событий {len(passed)} из 2")
+if opened != [1] or len(passed) != 1:
+    problems.append("клик по плашке")
+if mf.push_rect() is not None:
+    problems.append("плашка осталась после клика")
+
+# И список открывается на том достижении, которое получено
+achievements = Achievements(canvas, fps, path)
+number = achievements.achievements[3][achievements.columns["id"]]
+row = achievements.row_of(number)
+print(f"  достижение {number} — строка {row} из {len(achievements.achievements)}")
+if row != min(3, achievements.rows_below()):
+    problems.append("список открывается не на том достижении")
+
+
+# Заход в достижения прямо с игрового экрана и возврат обратно. Здесь
+# нужен настоящий get_events — перехват клика живёт в нём.
+from data.python import play as play_module
+from harness import SCREENS
+
+for module_name in SCREENS:  # и вложенному экрану достижений тоже
+    __import__(f"data.python.{module_name}", fromlist=["x"]).get_events = mf.get_events
+frames = [0]
+_present = mf.present
+
+
+def counted_present():
+    """Страховка от зависания, если экран не закроется"""
+    frames[0] += 1
+    if frames[0] > 300:
+        raise Done
+
+    _present()
+
+
+play_module.present = counted_present
+visited = []
+
+
+def escape():
+    return pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE)
+
+
+def open_and_return(number):
+    visited.append(number)
+    pygame.event.post(escape())  # закрыть вложенный экран
+    Achievements(canvas, fps, path).menu(focus=number)
+    pygame.event.post(escape())  # и вернуться из внешнего
+
+
+mf.on_achievements(open_and_return)
+mf._push, mf._push_tick = None, None
+notify("Первый раз...", "achievement_1.png", number=1)
+mf._draw_push(canvas)
+mf._push["offset"], mf._push["stage"] = 0.0, "hold"
+
+pygame.event.clear()
+pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                     pos=mf.push_rect().center))
+returned = False
+try:
+    Play(canvas, fps, path).menu()
+    returned = True
+except Done:
+    pass
+
+print(f"  с экрана заданий: {'зашли в достижения ' + str(visited) if visited else 'НЕ ЗАШЛИ'}, "
+      f"{'вернулись обратно' if returned else 'НЕ ВЕРНУЛИСЬ'}")
+if visited != [1] or not returned:
+    problems.append("заход с игрового экрана")
+
 sys.exit(report("плашка с наградой", problems))

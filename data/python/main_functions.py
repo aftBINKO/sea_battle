@@ -636,21 +636,66 @@ PUSH_MAX_STEP = 0.05
 
 _push = None
 _push_tick = None
+_open_achievements = None
+_inside_achievements = False
 
 
-def notify(name, image=None, subtitle="Достижение получено"):
+def notify(name, image=None, number=None, subtitle="Достижение получено"):
     """Показать плашку с наградой поверх текущего экрана"""
     global _push, _push_tick
 
     _push_tick = None  # время меряем с этого кадра, а не с прошлого экрана
     if _push is not None and _push["stage"] == "hold":
         # плашка уже висит — меняем надпись, а не начинаем выезд заново
-        _push.update(name=name, image=image, subtitle=subtitle,
+        _push.update(name=name, image=image, number=number, subtitle=subtitle,
                      until=pygame.time.get_ticks() + PUSH_HOLD)
         return
 
-    _push = {"name": name, "image": image, "subtitle": subtitle,
+    _push = {"name": name, "image": image, "number": number, "subtitle": subtitle,
              "offset": float(-PUSH_SIZE[1]), "stage": "in", "until": 0}
+
+
+def push_rect():
+    """Где сейчас лежит плашка; None, если её на экране нет"""
+    if _push is None:
+        return None
+
+    plate = pygame.Rect(0, 0, *PUSH_SIZE)
+    plate.midtop = (_view[0] // 2, round(_push["offset"]))
+
+    return plate
+
+
+def on_achievements(callback):
+    """Кому открывать экран достижений по клику на плашку.
+
+    main_functions не может импортировать экраны — они сами импортируют его,
+    поэтому открывающего передают снаружи.
+    """
+    global _open_achievements
+
+    _open_achievements = callback
+
+
+def _click_push(position):
+    """Клик пришёлся на плашку? Тогда открываем достижения на нужном"""
+    global _push, _inside_achievements
+
+    plate = push_rect()
+    if plate is None or not plate.collidepoint(position) or _inside_achievements:
+        return False
+
+    number = _push["number"]
+    _push = None  # плашка своё отслужила
+
+    if _open_achievements is not None:
+        _inside_achievements = True
+        try:
+            _open_achievements(number)
+        finally:
+            _inside_achievements = False
+
+    return True
 
 
 def _draw_push(surface):
@@ -780,6 +825,13 @@ def get_events():
         if hasattr(event, "pos"):
             event = pygame.event.Event(event.type, {**event.__dict__,
                                                     "pos": to_canvas(event.pos)})
+
+        # Клик по плашке ведёт на экран достижений. Событие до экрана не
+        # доходит: под плашкой могла оказаться кнопка или клетка поля.
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 \
+                and _click_push(event.pos):
+            continue
+
         events.append(event)
 
     return events

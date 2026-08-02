@@ -9,7 +9,7 @@ from sys import exit
 
 from data.python import storage
 from data.python.main_functions import create_window, format_xp, extract_files, get_values, \
-    set_statistic, repair_saves, sync_achievement_texts
+    set_statistic, repair_saves, sync_achievement_texts, on_achievements
 from data.python.achievements import Achievements, Titles
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -73,6 +73,17 @@ def run():
     menu.screensaver()  # заставка
     pygame.mouse.set_visible(True)  # показываем мышь
 
+    def show_achievements(number=None):
+        """Открыть достижения поверх текущего экрана — по клику на плашку.
+
+        Список читается заново: свежее достижение уже выполнено, и в старом
+        объекте оно висело бы невыполненным да и не наверху списка.
+        """
+        while Achievements(screen, fps, path).menu(focus=number) == "titles":
+            while Titles(screen, fps, path).menu() is not None:
+                pass
+
+    on_achievements(show_achievements)
     achievements.set_progress(1, 1, True)  # достижение за вход в игру
 
     while True:

@@ -78,8 +78,20 @@ class Achievements:
         # для каждого достижения на каждом кадре.
         self.title_names = storage.title_names(self.path_achievements)
 
-    def menu(self):
-        """Меню достижений"""
+    def rows_below(self):
+        """Докуда доходит прокрутка списка"""
+        return max(0, len(self.achievements) - (2 if self.size[1] == 768 else 3))
+
+    def row_of(self, number):
+        """Номер строки достижения — чтобы открыть список сразу на нём"""
+        for index, achievement in enumerate(self.achievements):
+            if achievement[self.columns["id"]] == number:
+                return min(index, self.rows_below())
+
+        return 0
+
+    def menu(self, focus=None):
+        """Меню достижений; focus — с какого достижения открыть список"""
         fon = pygame.transform.scale(load_image("fon_4.png"), self.size)
 
         clock = pygame.time.Clock()
@@ -138,7 +150,8 @@ class Achievements:
         x = pygame.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
 
-        a, f = 150, 0
+        f = self.row_of(focus) if focus is not None else 0
+        a = 150 - 175 * f
         while True:
             # Ширина холста идёт за окном — пересобираем привязанное к краям
             if self.size != design_size():
@@ -162,14 +175,14 @@ class Achievements:
                         if f - 1 >= 0:
                             a, f = a + 175, f - 1
                     elif event.button == 5:
-                        if f + 1 < len(self.achievements) - (2 if self.size[1] == 768 else 3):
+                        if f + 1 <= self.rows_below():
                             a, f = a - 175, f + 1
                 elif event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_UP:
                         if f - 1 >= 0:
                             a, f = a + 175, f - 1
                     elif event.key == pygame.K_DOWN:
-                        if f + 1 < len(self.achievements) - (2 if self.size[1] == 768 else 3):
+                        if f + 1 <= self.rows_below():
                             a, f = a - 175, f + 1
                     elif event.key == pygame.K_ESCAPE:
                         pygame.mixer.Sound(self.click).play()
@@ -274,7 +287,7 @@ class Achievements:
 
         # Плашку показываем отсюда: тогда её видно на том экране, где
         # достижение и получено, а не только по возвращении в меню
-        notify(*storage.achievement(self.path_achievements, i, "name", "image"))
+        notify(*storage.achievement(self.path_achievements, i, "name", "image"), number=i)
 
         return True
 
