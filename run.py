@@ -57,7 +57,10 @@ def run():
     screen, fps = create_window(path)  # создаём окно
 
     player = gamejolt.sign_in() if gamejolt else None
-    nickname = player.username if player else None
+
+    # В сборке для GameJolt ник в меню есть всегда: пока не вошли — «Игрок».
+    # В сборке для GitHub игрок игре по имени не известен, и угла с ником нет.
+    nickname = player.username if player else ("Игрок" if gamejolt else None)
 
     def main_menu():
         """Метку offline показываем, только если этой сборке есть куда входить"""

@@ -36,12 +36,13 @@ from data.python.menu import Menu
 
 achievements = Achievements(canvas, 60, path)
 player = gamejolt.sign_in() if gamejolt else None
-menu = Menu(canvas, 60, path, player.username if player else None,
-            offline=gamejolt is not None and player is None)
+nickname = player.username if player else ("Игрок" if gamejolt else None)
+menu = Menu(canvas, 60, path, nickname, offline=gamejolt is not None and player is None)
 
 print("модуль:", "есть" if gamejolt else "нет")
 print("вход:", "выполнен" if player else "офлайн")
 print("метка offline:", "показана" if menu.offline else "скрыта")
+print("ник в меню:", menu.nickname or "нет")
 print("колонок в проверке базы:", len(storage.REQUIRED_COLUMNS))
 print("достижений:", len(achievements.achievements))
 print("выдача:", achievements.set_progress(1, 15, True, user=player))
@@ -97,9 +98,12 @@ try:
 finally:
     shutil.move(hidden, MODULE)
 
-for label, output, expect in (("с модулем", with_module, ("модуль: есть", "колонок в проверке базы: 11")),
-                              ("без модуля", without, ("модуль: нет", "колонок в проверке базы: 9",
-                                                       "метка offline: скрыта"))):
+for label, output, expect in (("с модулем", with_module,
+                               ("модуль: есть", "колонок в проверке базы: 11",
+                                "метка offline: показана", "ник в меню: Игрок")),
+                              ("без модуля", without,
+                               ("модуль: нет", "колонок в проверке базы: 9",
+                                "метка offline: скрыта", "ник в меню: нет"))):
     for line in expect:
         if line not in output:
             problems.append(f"{label}: нет строки «{line}»")
