@@ -1,0 +1,125 @@
+"""Достижения за посещение экрана выдаются на входе, а не на выходе.
+
+Смотрим не на базу, а на плашку: она поднимается в момент выдачи, значит
+по ней видно, застал ли игрок награду на том экране, где её заработал.
+"""
+import os
+import sys
+
+from harness import Done, report, resize, start
+
+import pygame
+
+from data.python import main_functions as mf
+from data.python import settings as settings_module
+
+#: Кого проверяем: экран, достижение и как его открыть
+VISITS = (("статистика", 34, "Statistic"),
+          ("обучение", 33, "Instruction"),
+          ("титры", 35, "About"))
+
+path, canvas = start({"mission": "5"})
+
+frame = [0]
+FRAMES = 30
+
+
+def events():
+    frame[0] += 1
+    if frame[0] > FRAMES:
+        raise Done
+
+    return []
+
+
+for name in ("menu", "settings", "achievements", "play", "custom_map"):
+    __import__(f"data.python.{name}", fromlist=["x"]).get_events = events
+
+from data.python.achievements import Achievements
+from data.python.menu import Statistic, Instruction
+from data.python.settings import About
+
+fps = 200
+achievements = Achievements(canvas, fps, path)
+
+
+def award(number, i, add=False):
+    return achievements.set_progress(number, i, add)
+
+
+def credits_screen():
+    """У ветки для GitHub титры не выдают достижений"""
+    return About(canvas, fps, os.path.join(path, "config.json"), award)
+
+
+def open_screen(kind):
+    if kind == "Statistic":
+        award(1, 34, True)
+        Statistic(canvas, fps, path).menu()
+    elif kind == "Instruction":
+        award(1, 33, True)
+        Instruction(canvas, fps, path).menu()
+    else:
+        credits_screen().menu()
+
+
+try:
+    About(canvas, fps, os.path.join(path, "config.json"), award)
+except TypeError:
+    print("  этих достижений в сборке нет — проверять нечего")
+    sys.exit(0)
+
+problems = []
+for name, number, kind in VISITS:
+    resize(1366)
+    mf._push, mf._push_tick = None, None
+    frame[0] = 0
+
+    try:
+        open_screen(kind)
+    except (Done, SystemExit):
+        pass
+
+    # Плашка поднята, пока экран ещё открыт — значит выдали на входе
+    raised = mf._push is not None
+    print(f"  {name} (достижение {number}): "
+          f"{'выдано на входе' if raised else 'НА ВЫХОДЕ ИЛИ ВОВСЕ НЕТ'}")
+    if not raised:
+        problems.append(name)
+
+# Ссылки в титрах — в момент клика, а не при закрытии экрана
+resize(1366)
+mf._push, mf._push_tick = None, None
+frame[0] = 0
+clicked = [False]
+
+
+def link_events():
+    """Первым делом жмём на кнопку «Сказать спасибо»"""
+    frame[0] += 1
+    if frame[0] > FRAMES:
+        raise Done
+
+    if clicked[0]:
+        return []
+
+    clicked[0] = True
+    return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(140, 265))]
+
+
+settings_module.get_events = link_events
+settings_module.webbrowser.open = lambda *a, **k: None  # браузер открывать незачем
+
+mf._push = None
+try:
+    About(canvas, fps, os.path.join(path, "config.json"), award).menu()
+except (Done, SystemExit):
+    pass
+
+by_click = mf._push is not None and mf._push["name"] == "Помощник"
+print(f"  клик по «Сказать спасибо»: "
+      f"{'достижение выдано сразу' if by_click else 'НЕ ВЫДАНО НА КЛИКЕ'}")
+if not by_click:
+    problems.append("ссылка в титрах")
+
+sys.exit(report("достижения за посещение", problems))

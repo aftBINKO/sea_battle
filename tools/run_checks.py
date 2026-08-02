@@ -14,6 +14,7 @@ CHECKS = (
     ("геометрия расстановки", ["check_place.py"]),
     ("прокрутка задания", ["check_scroll.py"]),
     ("достижения за режим", ["check_achievements.py"]),
+    ("достижения за посещение", ["check_visits.py"]),
     ("плашка с наградой", ["check_notify.py"]),
     ("пересборка поля", ["check_relayout.py"]),
     ("случайный ввод по экранам", ["fuzz.py"]),
