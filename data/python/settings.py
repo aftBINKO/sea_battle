@@ -43,21 +43,35 @@ class Settings:
         self.path_statistic = os.path.join(path, "statistic.json")
         self.path_achievements = os.path.join(path, "achievements.sqlite")
         self.screen, self.fps, self.path, self.size = screen, fps, path, design_size(self.path_config)
-        self.value_screensize = self.values_screensize.index(
-            get_values(self.path_config, "screensize")[0])
-        self.value_screenmode = self.values_screenmode.index(
-            get_values(self.path_config, "screenmode")[0])
-        self.value_fps = self.values_fps.index(
-            get_values(self.path_config, "fps")[0])
-        self.value_difficulty = self.values_difficulty.index(
-            get_values(self.path_config, "difficulty")[0])
-        self.value_theme = self.values_theme.index(
-            get_values(self.path_config, "theme")[0])
-        self.value_vsync = self.values_vsync.index(
-            bool(get_setting(self.path_config, "vsync", False)))
-        self.value_smoothing = self.values_smoothing.index(
-            bool(get_setting(self.path_config, "smoothing", True)))
+        self.value_screensize = self.choice(
+            self.values_screensize, get_values(self.path_config, "screensize")[0], "1366x768")
+        self.value_screenmode = self.choice(
+            self.values_screenmode, get_values(self.path_config, "screenmode")[0], "window")
+        self.value_fps = self.choice(
+            self.values_fps, get_values(self.path_config, "fps")[0], 60)
+        self.value_difficulty = self.choice(
+            self.values_difficulty, get_values(self.path_config, "difficulty")[0], "normal")
+        self.value_theme = self.choice(
+            self.values_theme, get_values(self.path_config, "theme")[0], "by_time_of_day")
+        self.value_vsync = self.choice(
+            self.values_vsync, bool(get_setting(self.path_config, "vsync", False)), False)
+        self.value_smoothing = self.choice(
+            self.values_smoothing, bool(get_setting(self.path_config, "smoothing", True)), True)
         self.update = pygame.USEREVENT + 1, 1
+
+    @staticmethod
+    def choice(values, value, default):
+        """Номер значения в списке; незнакомое — не повод падать.
+
+        Проверка сохранений смотрит, что ключ на месте, но не что значение
+        игре знакомо. Значение не из списка — правка config.json руками или
+        настройка от другой сборки — роняло игру на создании настроек, то
+        есть сразу после заставки.
+        """
+        try:
+            return values.index(value)
+        except ValueError:
+            return values.index(default)
 
     def row(self, index):
         """Вертикальная позиция строки настроек по её номеру"""

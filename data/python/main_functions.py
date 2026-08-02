@@ -251,11 +251,35 @@ def custom_font(x):
     return os.path.join("data", os.path.join("fonts", f"font_{x}.ttf"))
 
 
+def write_json(path, data):
+    """Записать файл сохранения так, чтобы он не мог остаться недописанным.
+
+    Пишем рядом во временный файл и подменяем им старый одним движением —
+    os.replace атомарен. Прежняя запись открывала файл на «w», то есть
+    сначала обнуляла его: обрыв на середине (выключили питание, сняли
+    процесс) оставлял обрезанный файл, а он потом заменялся эталонным —
+    вместе со всем прогрессом игрока.
+    """
+    directory = os.path.dirname(path) or "."
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory,
+                                     delete=False, suffix=".tmp") as file:
+        json.dump(data, file, ensure_ascii=False, indent="\t")
+        file.flush()
+        os.fsync(file.fileno())  # иначе подменим файл содержимым из кэша
+        temporary = file.name
+
+    try:
+        os.replace(temporary, path)
+    except OSError:
+        os.unlink(temporary)
+        raise
+
+
 def set_statistic(path, value, key="XP", add=True, t=None):
     """Функция устанавливает либо добавляет значение статистики"""
     if t is None:
         t = type(value)
-    with open(path) as statistic_for_read:
+    with open(path, encoding="utf-8") as statistic_for_read:
         statistic = json.load(statistic_for_read)
 
     if add:
@@ -263,13 +287,12 @@ def set_statistic(path, value, key="XP", add=True, t=None):
     else:
         statistic[key] = t(value)
 
-    with open(path, "w") as statistic_for_write:
-        json.dump(statistic, statistic_for_write, ensure_ascii=False, indent="\t")
+    write_json(path, statistic)
 
 
 def format_xp(path):
     """Функция возвращает отформатированный уровень"""
-    with open(path) as statistic_for_read:
+    with open(path, encoding="utf-8") as statistic_for_read:
         statistic = json.load(statistic_for_read)
 
         xp = statistic["XP"]
@@ -283,7 +306,8 @@ def format_xp(path):
             return f"{level} LVL\n{x}/{requirement} XP", level, x, requirement
         x -= requirement
 
-    return f"100 LVL\n{x} XP", 100, x
+    # На сотом уровне возвращали кортеж на одно значение короче остальных
+    return f"100 LVL\n{x} XP", 100, x, requirement
 
 
 def get_values(path, *values, a=False, d=False):  # a = all, d = dict
@@ -319,8 +343,7 @@ def set_values(path, values: dict):
     for value in values.keys():
         js[value] = values[value]
 
-    with open(path, "w") as file_write:
-        json.dump(js, file_write, ensure_ascii=False, indent="\t")
+    write_json(path, js)
 
 
 def extract_files(path_archive, path_extract, *values, a=False):
@@ -361,6 +384,12 @@ def repair_saves(path, archive, names):
     записи (выключили питание, снял процесс), ронял игру на старте с
     JSONDecodeError. Починить это из игры было нельзя — она не запускалась.
     """
+    # Хвосты от записи, оборванной вместе с игрой: сама запись их подменой
+    # убирает, но упавший процесс оставляет их лежать у игрока в папке
+    for leftover in os.listdir(path):
+        if leftover.endswith(".tmp"):
+            os.unlink(os.path.join(path, leftover))
+
     broken = []
     for name in names:
         target = os.path.join(path, name)

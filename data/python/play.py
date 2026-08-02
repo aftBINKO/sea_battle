@@ -43,7 +43,9 @@ def test_bax(n=0):
         list_007 = list_pos_ship_player
         list_008 = open_cell_bot
 
-    for i in list_007:
+    # Обходим копию: ниже потопленный корабль вычёркивается из списка, а
+    # правка списка на ходу заставляет цикл перескочить через следующий
+    for i in list(list_007):
         n = 0
         for g in i:
             if g in list_008:
