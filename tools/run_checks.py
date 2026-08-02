@@ -12,6 +12,7 @@ import sys
 CHECKS = (
     ("несуществующие поля объектов", ["check_attrs.py", "data/python"]),
     ("геометрия расстановки", ["check_place.py"]),
+    ("полноэкранные разрешения", ["check_screensizes.py"]),
     ("прокрутка задания", ["check_scroll.py"]),
     ("достижения за режим", ["check_achievements.py"]),
     ("достижения за посещение", ["check_visits.py"]),

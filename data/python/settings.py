@@ -1,7 +1,7 @@
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
     present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite, \
-    SETTING_VALUES, fit_size
+    SETTING_VALUES, SCREEN_SIZES, fit_size
 
 import webbrowser
 import pygame
@@ -32,7 +32,9 @@ class Settings:
 
     #: Подписи для экрана. В config.json значения остаются английскими,
     #: чтобы сохранения от прошлых версий читались без миграции.
+    #: К разрешению дописана пропорция — по ней и выбирают под свой монитор.
     labels = {
+        **{size: f"{size}, {aspect}" for size, aspect in SCREEN_SIZES.items()},
         False: "Выкл",
         True: "Вкл",
         "window": "Окно",
@@ -405,8 +407,9 @@ class Settings:
             # подпись, значение, цвет подписи, цвет значения
             rows = [
                 ("Размер экрана: ",
-                 self.values_screensize[self.value_screensize] if self.resizable_window
-                 else "тянется за край окна", screen_color, screen_color),
+                 self.label(self.values_screensize[self.value_screensize])
+                 if self.resizable_window else "тянется за край окна",
+                 screen_color, screen_color),
                 ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]),
                  white, white),
                 ("FPS: ", str(self.values_fps[self.value_fps]), white, white),
