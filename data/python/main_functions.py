@@ -133,6 +133,19 @@ LABEL_RATIO = 0.7
 BOARD_BORDER = 4
 
 
+#: Шире 16:9 содержимое не растягиваем. Поле в высоту не растёт, поэтому
+#: на сверхшироком экране колонки просто разъезжались бы по краям, а между
+#: ними оставалась пустота. Фон занимает всю ширину, вёрстка держит середину.
+MAX_CONTENT_ASPECT = 16 / 9
+
+
+def content_rect(size):
+    """Полоса по центру экрана, в которой верстается содержимое"""
+    width = min(size[0], round(size[1] * MAX_CONTENT_ASPECT))
+
+    return pygame.Rect((size[0] - width) // 2, 0, width, size[1])
+
+
 class BoardLayout:
     """Геометрия поля 10x10, вписанного в отведённую область.
 
@@ -455,8 +468,15 @@ def _fit_view():
 
     width = min(round(height * aspect), _canvas.get_width())
     if _view != (width, height):
+        previous = _view[0] if _view else 0
         _view = (width, height)
-        _canvas.fill((0, 0, 0))  # чтобы с боков не осталось старой картинки
+
+        # Кадр рисуется по старой ширине, поэтому в полосе, которая только
+        # что вошла в кадр, осталась бы картинка от прошлого растягивания.
+        # Чистим ровно её: залить весь холст значило бы стереть то, что
+        # экран уже нарисовал в этом кадре.
+        if width > previous:
+            _canvas.fill((0, 0, 0), (previous, 0, width - previous, height))
 
     return _view
 

@@ -2,8 +2,8 @@ import pygame as pg
 import random
 import os
 
-from .main_functions import create_sprite, terminate, get_font, \
-    present, get_events, design_size, lock_view, BoardLayout
+from .main_functions import create_sprite, put_sprite, terminate, get_font, \
+    present, get_events, design_size, content_rect, BoardLayout
 
 display_width = 0
 display_height = 0
@@ -304,8 +304,6 @@ class Customization:
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
     def __init__(self, screen, fps, path, theme):
-        global display_width, display_height
-
         self.sc = screen
         self.fps = fps
         self.path = path
@@ -317,18 +315,23 @@ class Customization:
 
         self.all_sprite_gg = pg.sprite.Group()
 
-        # Поле и корабли верстаются один раз под текущую ширину, поэтому на
-        # время партии она фиксируется — растянутое окно просто масштабирует
-        # картинку
-        lock_view()
-
-        # Берём используемую часть холста, а не всю поверхность: она шире
-        # видимой области, и вёрстка по ней уезжала за край экрана.
-        display_width, display_height = design_size()
         for i in all_sprites:
             i.kill()
         up_per()
         self.clock = pg.time.Clock()
+
+        self.measure()
+        self.add_cells()
+        self.add_ship()
+        self.map_customization()
+
+    def measure(self):
+        """Посчитать вёрстку под текущую ширину холста"""
+        global display_width, display_height
+
+        # Берём используемую часть холста, а не всю поверхность: она шире
+        # видимой области, и вёрстка по ней уезжала за край экрана.
+        display_width, display_height = design_size()
 
         # Слева поле, справа корабли и подсказки. Обе колонки считаются от
         # холста, поэтому вёрстка одинаково держится на 768 и на 1080.
@@ -336,7 +339,8 @@ class Customization:
         self.title_height = int(display_height * 0.1)
         self.footer_height = int(display_height * 0.14)
 
-        content = pg.Rect(margin, self.title_height, display_width - margin * 2,
+        band = content_rect((display_width, display_height))
+        content = pg.Rect(band.x + margin, self.title_height, band.width - margin * 2,
                           display_height - self.title_height - self.footer_height)
         self.board_area = pg.Rect(content.x, content.y, content.width // 2, content.height)
         self.panel_area = pg.Rect(content.centerx, content.y, content.width // 2, content.height)
@@ -361,9 +365,20 @@ class Customization:
         self.title_font = get_font(self.font_2, int(self.title_height * 0.5))
         self.hint_font = get_font(self.font_2, max(14, int(self.size * 0.38)))
 
-        self.add_cells()
+    def relayout(self):
+        """Пересобрать экран под новую ширину, сохранив расстановку.
+
+        Клетка меняет размер вместе с шириной, поэтому корабли не сдвинуть —
+        их приходится собирать заново. Позиции при этом хранятся клетками
+        поля, а не пикселями, так что расстановка переживает пересборку.
+        """
+        placed = [ship.cells for ship in all_sprites if ship.installed_map]
+
+        self.measure()
+        up_per()
         self.add_ship()
-        self.map_customization()
+        self.add_cells()
+        self.place_fleet(placed)
 
     def map_draw(self):
         """Поле, панель кораблей и подсказки"""
@@ -398,27 +413,33 @@ class Customization:
         running = True
 
         dark = "_black" if self.t[0] == (255, 255, 255) else ""
-        footer = display_height - self.footer_height // 2
 
         x = pg.sprite.Sprite()
-        create_sprite(x, f"x{dark}.png", display_width - 100, 30, self.all_sprite_gg)
+        create_sprite(x, f"x{dark}.png", 0, 0, self.all_sprite_gg)
 
         # Кнопки прижаты к нижнему краю, «В бой» — правее как основное действие
         reset = pg.sprite.Sprite()
         create_sprite(reset, f"reset{dark}.png", 0, 0, self.all_sprite_gg)
-        reset.rect.midright = (display_width // 2 - 20, footer)
 
         go = pg.sprite.Sprite()
         create_sprite(go, "go.png", 0, 0, self.all_sprite_gg)
-        go.rect.midleft = (display_width // 2 + 20, footer)
 
         # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё поле
         shuffle = pg.sprite.Sprite()
         create_sprite(shuffle, f"shuffle{dark}.png", 0, 0, self.all_sprite_gg)
-        shuffle.rect.midright = (reset.rect.left - 20, footer)
+
+        def place_buttons():
+            """Крестик и кнопки — по краям экрана"""
+            footer = display_height - self.footer_height // 2
+
+            put_sprite(x, display_width - 100, 30)
+            reset.rect.midright = (display_width // 2 - 20, footer)
+            go.rect.midleft = (display_width // 2 + 20, footer)
+            shuffle.rect.midright = (reset.rect.left - 20, footer)
+
+        place_buttons()
 
         while running:
-            self.sc.fill(self.t[0])
             for event in get_events():
                 if event.type == pg.QUIT:
                     terminate()
@@ -465,6 +486,14 @@ class Customization:
                 all_sprites_cell.update(event)
                 all_sprites.update(self.sc, event)
 
+            # Пересборку и заливку фона держим после разбора событий: там
+            # окно могло измениться, и холст с боков чистится чёрным — всё,
+            # что нарисовано до этого, стёрлось бы на кадре растягивания
+            if (display_width, display_height) != design_size():
+                self.relayout()
+                place_buttons()
+
+            self.sc.fill(self.t[0])
             self.map_draw()
             all_sprites_cell.draw(self.sc)
             all_sprites.draw(self.sc)
@@ -492,8 +521,6 @@ class Customization:
 
     def shuffle(self):
         """Разложить весь флот случайно"""
-        global test_007
-
         fleet = random_layout()
         if fleet is None:
             return  # расстановка не сложилась, оставляем поле как было
@@ -501,6 +528,11 @@ class Customization:
         up_per()
         self.add_ship()
         self.add_cells()
+        self.place_fleet(fleet)
+
+    def place_fleet(self, fleet):
+        """Поставить корабли на перечисленные клетки поля"""
+        global test_007
 
         # корабли одной длины взаимозаменяемы, разбираем их по длине
         spare = {}
