@@ -124,6 +124,25 @@ def random_layout(attempts=100):
     return None
 
 
+def columns(size):
+    """Колонки экрана расстановки: слева поле, справа корабли и подсказки.
+
+    Обе считаются от холста, поэтому вёрстка одинаково держится на 768 и
+    на 1080. Между колонками зазор: без него панель кораблей упиралась
+    прямо в рамку поля.
+    """
+    width, height = size
+    margin = gutter = int(height * 0.06)
+    title, footer = int(height * 0.1), int(height * 0.14)
+
+    band = content_rect(size)
+    content = pg.Rect(band.x + margin, title, band.width - margin * 2, height - title - footer)
+    column = (content.width - gutter) // 2
+
+    return (pg.Rect(content.x, content.y, column, content.height),
+            pg.Rect(content.right - column, content.y, column, content.height))
+
+
 def flip_image(image):
     return pg.transform.rotate(image, 90)
 
@@ -260,6 +279,11 @@ class Ship(pg.sprite.Sprite):
 
                 self.hover = False
 
+                # Клетки перекрашиваются только при разборе событий, и без
+                # этого красная подсветка под кораблём висела на поле, пока
+                # игрок не пошевелит мышью
+                all_sprites_cell.update(0)
+
             if self.hover and event.type == pg.KEYDOWN and event.key == pg.K_SPACE:
                 self.image = flip_image(self.image)
                 x_00 = self.rect.x
@@ -333,17 +357,9 @@ class Customization:
         # видимой области, и вёрстка по ней уезжала за край экрана.
         display_width, display_height = design_size()
 
-        # Слева поле, справа корабли и подсказки. Обе колонки считаются от
-        # холста, поэтому вёрстка одинаково держится на 768 и на 1080.
-        margin = int(display_height * 0.06)
+        self.board_area, self.panel_area = columns((display_width, display_height))
         self.title_height = int(display_height * 0.1)
         self.footer_height = int(display_height * 0.14)
-
-        band = content_rect((display_width, display_height))
-        content = pg.Rect(band.x + margin, self.title_height, band.width - margin * 2,
-                          display_height - self.title_height - self.footer_height)
-        self.board_area = pg.Rect(content.x, content.y, content.width // 2, content.height)
-        self.panel_area = pg.Rect(content.centerx, content.y, content.width // 2, content.height)
 
         self.layout = BoardLayout(self.board_area)
         self.size = self.layout.cell
@@ -394,7 +410,7 @@ class Customization:
         self.sc.blit(counter, counter.get_rect(midleft=(self.panel_area.x,
                                                         self.title_height // 2)))
 
-        pg.draw.rect(self.sc, self.t[1], self.panel_rect, 4)
+        pg.draw.rect(self.sc, self.t[1], self.panel_rect, 4, border_radius=20)
         text = self.font.render("Корабли:", True, self.t[1])
         self.sc.blit(text, (self.panel_rect.x + self.size // 2, self.panel_rect.y + self.size // 4))
 

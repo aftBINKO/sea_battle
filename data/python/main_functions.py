@@ -375,6 +375,30 @@ SAVE_KEYS = {
                        "impossible_levels", "completed_achievements", "mission"),
 }
 
+#: Допустимые значения настроек. Экран настроек подставляет вместо чужого
+#: значения исходное, но в самом файле оставалось прежнее, и остальная игра
+#: продолжала его читать: тема «чтоугодно» давала ночной фон, пока игрок не
+#: нажмёт «Применить».
+SETTING_VALUES = {
+    "screensize": (["1366x768", "1920x1080", "2560x1440"], "1366x768"),
+    "screenmode": (["window", "noframe", "fullscreen"], "window"),
+    "fps": ([30, 60, 90, 120], 60),
+    "difficulty": (["easiest", "easy", "normal", "hard", "impossible"], "normal"),
+    "theme": (["day", "night", "by_time_of_day"], "by_time_of_day"),
+}
+
+
+def repair_settings(path_config):
+    """Заменить незнакомые значения настроек исходными, вернуть их имена"""
+    values = get_values(path_config, a=True, d=True)
+    fixed = {key: default for key, (allowed, default) in SETTING_VALUES.items()
+             if values.get(key) not in allowed}
+
+    if fixed:
+        set_values(path_config, fixed)
+
+    return sorted(fixed)
+
 
 def repair_saves(path, archive, names):
     """Заменить испорченные файлы сохранений эталонными.
@@ -411,6 +435,10 @@ def repair_saves(path, archive, names):
             print(f"{name} повреждён ({error}), восстанавливаем исходный")
             extract_files(archive, path, name)
             broken.append(name)
+
+    fixed = repair_settings(os.path.join(path, "config.json"))
+    if fixed:
+        print(f"настройки с неизвестными значениями сброшены: {', '.join(fixed)}")
 
     return broken
 

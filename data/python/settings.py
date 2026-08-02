@@ -1,6 +1,7 @@
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
-    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite
+    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite, \
+    SETTING_VALUES, fit_size
 
 import webbrowser
 import pygame
@@ -9,13 +10,19 @@ import os
 
 class Settings:
     """Настройки"""
-    values_screensize = ["1366x768", "1920x1080", "2560x1440"]
-    values_screenmode = ["window", "noframe", "fullscreen"]
-    values_fps = [30, 60, 90, 120]
-    values_difficulty = ["easiest", "easy", "normal", "hard", "impossible"]
-    values_theme = ["day", "night", "by_time_of_day"]
+    # Список допустимых значений один на всю игру: его же проверяет
+    # восстановление сохранений при запуске
+    values_screensize = SETTING_VALUES["screensize"][0]
+    values_screenmode = SETTING_VALUES["screenmode"][0]
+    values_fps = SETTING_VALUES["fps"][0]
+    values_difficulty = SETTING_VALUES["difficulty"][0]
+    values_theme = SETTING_VALUES["theme"][0]
     values_vsync = [False, True]
     values_smoothing = [False, True]
+
+    #: Настройки, ради которых окно приходится пересоздавать. Тема и
+    #: сложность читаются экранами заново, окно из-за них моргать не должно.
+    WINDOW_SETTINGS = ("screensize", "screenmode", "fps", "vsync", "smoothing")
 
     #: Первая строка настроек и шаг между ними
     top = 150
@@ -43,21 +50,19 @@ class Settings:
         self.path_statistic = os.path.join(path, "statistic.json")
         self.path_achievements = os.path.join(path, "achievements.sqlite")
         self.screen, self.fps, self.path, self.size = screen, fps, path, design_size(self.path_config)
-        self.value_screensize = self.choice(
-            self.values_screensize, get_values(self.path_config, "screensize")[0], "1366x768")
-        self.value_screenmode = self.choice(
-            self.values_screenmode, get_values(self.path_config, "screenmode")[0], "window")
-        self.value_fps = self.choice(
-            self.values_fps, get_values(self.path_config, "fps")[0], 60)
-        self.value_difficulty = self.choice(
-            self.values_difficulty, get_values(self.path_config, "difficulty")[0], "normal")
-        self.value_theme = self.choice(
-            self.values_theme, get_values(self.path_config, "theme")[0], "by_time_of_day")
+        for key in SETTING_VALUES:
+            allowed, default = SETTING_VALUES[key]
+            setattr(self, f"value_{key}",
+                    self.choice(allowed, get_values(self.path_config, key)[0], default))
+
         self.value_vsync = self.choice(
             self.values_vsync, bool(get_setting(self.path_config, "vsync", False)), False)
         self.value_smoothing = self.choice(
             self.values_smoothing, bool(get_setting(self.path_config, "smoothing", True)), True)
         self.update = pygame.USEREVENT + 1, 1
+
+        # С чем пришли на экран: пока ничего не поменяли, применять нечего
+        self.saved = self.values()
 
     @staticmethod
     def choice(values, value, default):
@@ -99,9 +104,9 @@ class Settings:
         """
         return DIFFICULTIES[self.value_difficulty + 1]
 
-    def apply(self):
-        """Действие "Применить\""""
-        values = {
+    def values(self):
+        """Выбранные на экране значения — в том виде, в каком лягут в файл"""
+        return {
             "screensize": self.values_screensize[self.value_screensize],
             "screenmode": self.values_screenmode[self.value_screenmode],
             "fps": int(self.values_fps[self.value_fps]),
@@ -110,9 +115,26 @@ class Settings:
             "vsync": self.values_vsync[self.value_vsync],
             "smoothing": self.values_smoothing[self.value_smoothing]
         }
+
+    @property
+    def changed(self):
+        """Есть ли что применять"""
+        return self.values() != self.saved
+
+    def apply(self):
+        """Действие "Применить\""""
+        if not self.changed:
+            return  # нечего применять — и окно пересоздавать незачем
+
+        values = self.values()
         set_values(self.path_config, values)
 
-        return "apply"
+        # Окно пересоздаём, только если поменялось то, что его задаёт: иначе
+        # «Применить» без единой правки гасило экран на пару секунд
+        window_changed = any(values[key] != self.saved[key] for key in self.WINDOW_SETTINGS)
+        self.saved = values
+
+        return "apply" if window_changed else "applied"
 
     def menu(self):
         """Меню настроек"""
@@ -129,6 +151,12 @@ class Settings:
 
         apply = pygame.sprite.Sprite()
         create_sprite(apply, "apply.png", self.size[0] - 350, self.size[1] - 150, settings_sprites)
+
+        # Пока настройки не тронуты, применять нечего: кнопку гасим, чтобы
+        # нажатие вхолостую не пересоздавало окно
+        apply_active = apply.image
+        apply_idle = apply_active.copy()
+        apply_idle.set_alpha(70)
 
         arrows = {}
         for index, name in enumerate(("screensize", "screenmode", "fps", "difficulty", "theme",
@@ -313,7 +341,7 @@ class Settings:
                             pygame.mixer.Sound(self.enter).play()
                             return "developers"
 
-                        elif apply.rect.collidepoint(event.pos):
+                        elif apply.rect.collidepoint(event.pos) and self.changed:
                             pygame.mixer.Sound(self.enter).play()
                             return self.apply()
 
@@ -336,9 +364,11 @@ class Settings:
                         pygame.mixer.Sound(self.click).play()
                         return
 
-                    elif event.key == pygame.K_RETURN:
+                    elif event.key == pygame.K_RETURN and self.changed:
                         pygame.mixer.Sound(self.enter).play()
                         return self.apply()
+
+            apply.image = apply_active if self.changed else apply_idle
 
             self.screen.blit(fon, (0, 0))
             draw_panel(self.screen, panel)
@@ -348,10 +378,15 @@ class Settings:
             title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
             self.screen.blit(title, title.get_rect(midtop=(danger.centerx, danger.y + 10)))
 
-            warning = get_font(custom_font(2), 15).render(
-                "Если вы уверены, нажмите ПКМ на нужную кнопку. "
-                "Игра закроется — запустите её заново", True, red)
-            self.screen.blit(warning, warning.get_rect(midtop=(danger.centerx, danger.y + 55)))
+            # Предупреждение в две строки, каждая по ширине рамки: одной
+            # строкой оно вылезало за красную рамку на узком окне
+            for line, offset in (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
+                                 ("Игра закроется — запустите её заново", 72)):
+                font = get_font(custom_font(2),
+                                fit_size(line, custom_font(2), 18, danger.width - 40, minimum=10))
+                warning = font.render(line, True, red)
+                self.screen.blit(warning,
+                                 warning.get_rect(midtop=(danger.centerx, danger.y + offset)))
 
             # Стрелки выбора разрешения прячем вместе с самой настройкой
             for arrow in (left_screensize, right_screensize):

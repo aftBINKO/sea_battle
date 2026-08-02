@@ -655,7 +655,6 @@ class Play:
         mat = pg.sprite.Sprite()
         mat.image = pg.transform.scale(load_image(f"mat_5_{self.size[1]}.png"), self.size)
         mat.rect = mat.image.get_rect()
-        menu_sprites.add(mat)
 
         x = pg.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
@@ -781,9 +780,20 @@ class Play:
                         if n + 1 < len(texts) - lines:
                             q, n = q - c, n + 1
 
+            self.screen.blit(mat.image, mat.rect)
+
+            # Приборная панель пёстрая, и крестик с кнопками на ней терялись:
+            # под каждую кладём тёмную подложку
+            for sprite in (x, surrender, play):
+                if sprite is not None:
+                    draw_panel(self.screen, sprite.rect.inflate(24, 24), radius=12)
+
             menu_sprites.draw(self.screen)
 
             if get_values(mission_file, "mode")[0] != "text":
+                info = pg.Rect(self.size[0] - 320, self.size[1] - 170, 310, 60)
+                draw_panel(self.screen, info, radius=12)
+
                 for j in t:
                     self.screen.blit(
                         get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))

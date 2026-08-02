@@ -13,10 +13,10 @@ from data.python import custom_map as cm
 
 
 def geometry(w, h):
-    margin, title, footer = int(h * 0.06), int(h * 0.1), int(h * 0.14)
-    content = pygame.Rect(margin, title, w - margin * 2, h - title - footer)
-    board_area = pygame.Rect(content.x, content.y, content.width // 2, content.height)
-    panel_area = pygame.Rect(content.centerx, content.y, content.width // 2, content.height)
+    """Колонки берём у самой игры, а не считаем заново: свой расчёт здесь
+    уже разошёлся с настоящим и проверял то, чего на экране нет"""
+    board_area, panel_area = cm.columns((w, h))
+
     return BoardLayout(board_area), panel_area
 
 

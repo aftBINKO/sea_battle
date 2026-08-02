@@ -5,7 +5,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 
 from . import storage
 from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
-    add_fon, load_image, extract_files, custom_font, get_font, draw_panel, \
+    add_fon, load_image, extract_files, custom_font, get_font, draw_panel, fit_size, \
     present, get_events, design_size, draw_cover
 
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
@@ -427,17 +427,33 @@ class Instruction:
         self.path_config = os.path.join(path, "config.json")
         self.screen, self.fps, self.size = screen, fps, design_size(self.path_config)
 
-    def menu(self):
-        """Меню обучения"""
-        fon, s, text = pygame.transform.scale(load_image("fon_6.png"),
-                                              self.size), pygame.mixer.Sound(
-            self.click), [["Обучение", (255, 255, 255), 50, 50, 50, 1]]
+    def lines(self):
+        """Текст обучения, подогнанный под ширину подложки.
+
+        Размер шрифта был задан числом, и на узком окне строки уезжали за
+        правый край подложки, обрываясь на полуслове.
+        """
+        text = [["Обучение", (255, 255, 255), 50, 50, 50, 1]]
 
         with open(self.instruction, encoding="utf-8") as f:
-            t, y, c = f.read().split("\n"), 150, 25 if self.size[1] == 768 else 35
-            for line in t:
-                text.append([line, (255, 255, 255), 100, y, c, 2])
-                y += c
+            rows = f.read().split("\n")
+
+        c = 25 if self.size[1] == 768 else 35
+        widest = max(rows, key=lambda row: get_font(self.font_2, c).size(row)[0])
+        c = fit_size(widest, self.font_2, c, self.size[0] - 200, minimum=12)
+
+        y = 150
+        for line in rows:
+            text.append([line, (255, 255, 255), 100, y, c, 2])
+            y += c
+
+        return text
+
+    def menu(self):
+        """Меню обучения"""
+        fon, s = pygame.transform.scale(load_image("fon_6.png"), self.size), pygame.mixer.Sound(
+            self.click)
+        text = self.lines()
 
         clock = pygame.time.Clock()
 
@@ -456,6 +472,7 @@ class Instruction:
                 fon = pygame.transform.scale(load_image("fon_6.png"), self.size)
                 panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
                 put_sprite(x, self.size[0] - 100, 50)
+                text = self.lines()  # размер шрифта считается от ширины
 
             for event in get_events():
                 if event.type == pygame.QUIT:
