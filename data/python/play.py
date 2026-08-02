@@ -387,6 +387,10 @@ class PlayWithBot:
         all_remove()
         global list_pos_ship_bot, list_pos_ship_player
 
+        #: Дошла ли партия до конца. Достижения за режим выдаются по нему:
+        #: раньше их получали за один заход на расстановку и выход оттуда.
+        self.finished = False
+
         if theme:
             self.t = (255, 255, 255), (0, 0, 0)
         else:
@@ -558,6 +562,7 @@ class PlayWithBot:
                 elif not win:
                     self.xp = 0
 
+                self.finished = True
                 return GameOver(self.sc, self.fps, self.path, win, n_player, self.xp,
                                 self.difficulty, mission=self.mission)
 
