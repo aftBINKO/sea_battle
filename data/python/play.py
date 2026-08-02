@@ -756,7 +756,7 @@ class Play:
                             q, n = q + c, n - 1
 
                     elif event.button == 5:
-                        if n + 1 < len(texts) - lines:
+                        if n + 1 <= len(texts) - lines:
                             q, n = q - c, n + 1
 
                 elif event.type == pg.KEYDOWN:
@@ -777,7 +777,7 @@ class Play:
                             q, n = q + c, n - 1
 
                     elif event.key == pg.K_DOWN:
-                        if n + 1 < len(texts) - lines:
+                        if n + 1 <= len(texts) - lines:
                             q, n = q - c, n + 1
 
             self.screen.blit(mat.image, mat.rect)
