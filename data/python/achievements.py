@@ -6,7 +6,7 @@ from datetime import datetime, date
 from . import storage
 from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
     custom_font, get_font, present, get_events, design_size, put_sprite, draw_panel, \
-    ROW_COLORS, ROW_RADIUS, ROW_HEIGHT, fit_size
+    notify, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT, fit_size
 
 #: Карточка титула — картинка square_*.png, отсюда и её размер
 CARD_WIDTH = 500
@@ -271,6 +271,10 @@ class Achievements:
         set_statistic(self.path_statistic, xp)
         if title is not None:
             self.set_title(title)
+
+        # Плашку показываем отсюда: тогда её видно на том экране, где
+        # достижение и получено, а не только по возвращении в меню
+        notify()
 
         return True
 

@@ -66,23 +66,21 @@ def run():
 
     screen, fps = create_window(path)  # создаём окно
 
-    menu, settings, achievements = Menu(screen, fps, path, None), Settings(
+    menu, settings, achievements = Menu(screen, fps, path), Settings(
         screen, fps, path), Achievements(screen, fps, path)
 
     pygame.mouse.set_visible(False)  # погашаем мышь
     menu.screensaver()  # заставка
     pygame.mouse.set_visible(True)  # показываем мышь
 
-    # переменная push означает, получено ли достижение сейчас, чтобы уведомить об этом игрока
-    push = achievements.set_progress(1, 1, True)  # достижение за вход в игру
+    achievements.set_progress(1, 1, True)  # достижение за вход в игру
 
     while True:
         x = menu.get_n()  # сохраним значение x в переменную
 
         # обновляем достижения, меню и настройки
-        menu, settings, achievements = Menu(screen, fps, path, push), Settings(
+        menu, settings, achievements = Menu(screen, fps, path), Settings(
             screen, fps, path), Achievements(screen, fps, path)
-        push = None  # обнулили
         menu.set_n(x)  # и вставим обратно
 
         result = menu.menu()  # меню
@@ -157,39 +155,27 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
         m = get_values(path_statistic, "mission")[0]
         for i, val in enumerate(["2", "3", "4", "5", "6", "7", "8", "8b", "8a"], start=6):
             if m == val:
-                a = achievements.set_progress(1, i)
-                if push is None:
-                    push = a
+                achievements.set_progress(1, i)
 
         level = format_xp(path_statistic)[1]
         for i, val in enumerate(["25", "50", "75", "100"], start=2):
-            a = achievements.set_progress(level / int(val), i)
-            if push is None:
-                push = a
+            achievements.set_progress(level / int(val), i)
 
         games = get_values(path_statistic, "games")[0]
         for i, val in enumerate(["1", "10", "100", "1000", "10000"], start=15):
-            a = achievements.set_progress(int(games) / int(val), i)
-            if push is None:
-                push = a
+            achievements.set_progress(int(games) / int(val), i)
 
         victories = get_values(path_statistic, "victories")[0]
         for i, val in enumerate(["1", "10", "50", "100", "1000"], start=20):
-            a = achievements.set_progress(int(victories) / int(val), i)
-            if push is None:
-                push = a
+            achievements.set_progress(int(victories) / int(val), i)
 
         defeats = get_values(path_statistic, "defeats")[0]
         for i, val in enumerate(["1", "10", "50", "100", "1000"], start=25):
-            a = achievements.set_progress(int(defeats) / int(val), i)
-            if push is None:
-                push = a
+            achievements.set_progress(int(defeats) / int(val), i)
 
         # я уверен, что это работает, но проверить не могу :)
         if int(get_values(path_statistic, "impossible_levels")[0]) >= 1:
-            a = achievements.set_progress(1, 30)
-            if push is None:
-                push = a
+            achievements.set_progress(1, 30)
 
         set_statistic(path_statistic, storage.completed_count(path_achievements),
                       key="completed_achievements", add=False)

@@ -616,6 +616,69 @@ def create_window(path):
     return _canvas, int(fps)
 
 
+#: Плашка с наградой: выезжает сверху, ждёт и уезжает обратно. Рисует её
+#: present, поэтому она видна на любом экране — раньше её показывало только
+#: главное меню, и достижение, полученное в бою или в титрах, игрок замечал
+#: лишь вернувшись в меню.
+PUSH_SIZE = (400, 100)
+PUSH_COLOR = (0, 85, 0)  # тот же зелёный, что у выполненного достижения
+PUSH_SPEED = 300  # пикселей в секунду
+PUSH_HOLD = 3000  # сколько висит на экране, мс
+PUSH_SOUND = os.path.join("data", os.path.join("sound", "achievement.ogg"))
+
+_push = None
+_push_tick = None
+
+
+def notify(title="Получены награды", subtitle='Загляните в "Достижения"'):
+    """Показать плашку с наградой поверх текущего экрана"""
+    global _push
+
+    if _push is not None and _push["stage"] == "hold":
+        # плашка уже висит — продлеваем показ, а не начинаем заново
+        _push.update(title=title, subtitle=subtitle,
+                     until=pygame.time.get_ticks() + PUSH_HOLD)
+        return
+
+    _push = {"title": title, "subtitle": subtitle, "offset": float(-PUSH_SIZE[1]),
+             "stage": "in", "until": 0}
+
+
+def _draw_push(surface):
+    """Подвинуть и нарисовать плашку, если она есть"""
+    global _push, _push_tick
+
+    now = pygame.time.get_ticks()
+    dt, _push_tick = (0 if _push_tick is None else (now - _push_tick) / 1000), now
+
+    if _push is None:
+        return
+
+    if _push["stage"] == "in":
+        _push["offset"] = min(0, _push["offset"] + PUSH_SPEED * dt)
+        if _push["offset"] == 0:
+            _push["stage"], _push["until"] = "hold", now + PUSH_HOLD
+            pygame.mixer.Sound(PUSH_SOUND).play()
+
+    elif _push["stage"] == "hold":
+        if now >= _push["until"]:
+            _push["stage"] = "out"
+
+    else:
+        _push["offset"] -= PUSH_SPEED * dt
+        if _push["offset"] <= -PUSH_SIZE[1]:
+            _push = None
+            return
+
+    plate = pygame.Rect(0, 0, *PUSH_SIZE)
+    plate.midtop = (_view[0] // 2, round(_push["offset"]))
+    pygame.draw.rect(surface, PUSH_COLOR, plate)
+
+    for line, size, offset in ((_push["title"], 40, 25), (_push["subtitle"], 20, 65)):
+        text = get_font(custom_font(2), size).render(line, True, (255, 255, 255))
+        surface.blit(text, text.get_rect(center=(plate.centerx, plate.y + offset)))
+
+
 def canvas_rect():
     """Куда используемая часть холста ложится в окне.
 
@@ -633,6 +696,8 @@ def canvas_rect():
 
 def present():
     """Показать нарисованный кадр"""
+    _draw_push(_canvas)  # плашка с наградой ложится поверх любого экрана
+
     view = _canvas.subsurface((0, 0, *_view))
 
     if _window.get_size() == _view:

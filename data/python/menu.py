@@ -14,10 +14,6 @@ from .main_functions import terminate, create_sprite, put_sprite, format_xp, get
 ARROW_TRAVEL = 20
 ARROW_SPEED = 60
 
-#: Скорость выезда плашки с наградой, пикселей за секунду. Тоже считалась
-#: покадрово — 5 пикселей за кадр.
-PUSH_SPEED = 300
-
 #: Полоса под каруселью кнопок: белая, полупрозрачная, во всю ширину, с
 #: вырезом под выбранную кнопку. Карусель едет за полосой и видна только
 #: в вырезе. Раньше лежала картинками mat_768.png и mat_1080.png — по
@@ -50,17 +46,16 @@ class Menu:
 
     sound_screensaver = os.path.join("data", os.path.join("sound", "screensaver.wav"))
     package = os.path.join("data", os.path.join("packages", "files.zip"))
-    sound_achievement = os.path.join("data", os.path.join("sound", "achievement.ogg"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
-    def __init__(self, screen, fps, path, push):
+    def __init__(self, screen, fps, path):
         self.path_config, self.path_achievements, self.path_statistic, self.path = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json"), path
-        self.screen, self.fps, self.size, self.n, self.push = screen, fps, design_size(self.path_config), 0, push
+        self.screen, self.fps, self.size, self.n = screen, fps, design_size(self.path_config), 0
         self.path_screensaver = os.path.join("data",
                                              os.path.join("video", f"screensaver{self.size[1]}.mp4"))
 
@@ -141,12 +136,6 @@ class Menu:
             create_sprite(t, storage.title_field(self.path_achievements, title, "image"),
                           self.size[0] - 100, self.size[1] - 100, menu_sprites)
 
-        o, push, timer, timer_flag, back, up = -100, None, pygame.USEREVENT + 1, False, False, True
-        if self.push:
-            push = pygame.sprite.Sprite()
-            create_sprite(push, "mat_4.png", self.size[0] // 2 - 200, o, menu_sprites)
-
-        dt = 0  # секунд с прошлого кадра, чтобы анимации не зависели от FPS
         left, right, text_menu = False, False, [
             ["Sea Battle", (255, 255, 255), 50, 200 if self.size[1] == 768 else 300, 50, 1]]
 
@@ -184,28 +173,10 @@ class Menu:
 
             c = base - arrow_offset()
 
-            if self.push:
-                step = PUSH_SPEED * dt
-                if o + step <= 0 and up:
-                    o += step
-                else:
-                    if not timer_flag:
-                        timer_flag = True
-                        pygame.time.set_timer(timer, 3000)
-                        pygame.mixer.Sound(self.sound_achievement).play()
-
-                if back and o - step >= -100:
-                    o -= step
-                elif not up:
-                    self.push = False
-
             put_sprite(buttons, self.size[0] / 2 - 125 - x,
                        self.size[1] - (200 if self.size[1] == 768 else 300))
 
             put_sprite(down_arrow, self.size[0] / 2 - 25, self.size[1] - c)
-
-            if self.push:
-                put_sprite(push, self.size[0] // 2 - 200, o)
 
             arrow_sprites = pygame.sprite.Group()
 
@@ -296,9 +267,6 @@ class Menu:
                         elif event.key in (pygame.K_ESCAPE, pygame.K_q):
                             terminate()
 
-                    elif event.type == timer:
-                        back, up = True, False
-                        pygame.time.set_timer(timer, 0)
             except pygame.error:
                 terminate()
 
@@ -319,15 +287,8 @@ class Menu:
             # text_rect = text.get_rect()
             # self.screen.blit(text, (self.size[0] - tuple(text_rect)[2], 0))
 
-            if self.push:
-                for line in [("Получены награды", 40, o + 25),
-                             ('Загляните в "Достижения"', 20, o + 65)]:
-                    text = get_font(self.font_2, line[1]).render(line[0], True,
-                                                                         (255, 255, 255))
-                    self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[2])))
-
             present()
-            dt = clock.tick(self.fps) / 1000
+            clock.tick(self.fps)
 
     def set_n(self, n):
         """Поставить элемент"""
