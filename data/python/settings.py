@@ -7,6 +7,8 @@ import webbrowser
 import pygame
 import os
 
+from threading import Thread
+
 
 class Settings:
     """Настройки"""
@@ -526,10 +528,12 @@ class About:
                             pygame.mixer.Sound(self.enter).play()
                             link = "https://www.donationalerts.com/r/binko"
 
-                        try:
-                            webbrowser.open(link, new=0)
-                        except TypeError:
-                            pass
+                        if link is not None:
+                            # Отдельным потоком: запуск браузера отдаёт
+                            # управление не сразу, и игра замирала на
+                            # секунды ровно в момент клика по ссылке
+                            Thread(target=webbrowser.open, args=(link,),
+                                   kwargs={"new": 0}, daemon=True).start()
 
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     return
