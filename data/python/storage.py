@@ -77,6 +77,20 @@ WHERE id = ?""", (title_id,)).fetchone()
     return row[0] if row else None
 
 
+#: Поля достижения, которые можно спросить снаружи
+ACHIEVEMENT_FIELDS = ("name", "description", "image", "difficulty", "experience")
+
+
+def achievement(path, achievement_id, *fields):
+    """Поля достижения по его номеру"""
+    if not set(fields) <= set(ACHIEVEMENT_FIELDS):
+        raise ValueError(f"неизвестные поля достижения: {set(fields) - set(ACHIEVEMENT_FIELDS)}")
+
+    with connect(path) as con:
+        return con.execute(f"""SELECT {', '.join(fields)} FROM achievements
+WHERE id = ?""", (achievement_id,)).fetchone()
+
+
 def unlock_title(path, title_id):
     """Открыть доступ к титулу"""
     with connect(path) as con:

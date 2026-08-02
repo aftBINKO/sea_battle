@@ -1,0 +1,37 @@
+"""Прогнать все проверки подряд.
+
+Запускать из корня проекта: `python tools/run_checks.py`. Каждая проверка —
+отдельный процесс: они подменяют события и время внутри игры, и в одном
+процессе мешали бы друг другу.
+"""
+import os
+import subprocess
+import sys
+
+#: Порядок от быстрого к долгому: разбор кода, вёрстка, поведение, фаззинг
+CHECKS = (
+    ("несуществующие поля объектов", ["check_attrs.py", "data/python"]),
+    ("геометрия расстановки", ["check_place.py"]),
+    ("прокрутка задания", ["check_scroll.py"]),
+    ("достижения за режим", ["check_achievements.py"]),
+    ("плашка с наградой", ["check_notify.py"]),
+    ("пересборка поля", ["check_relayout.py"]),
+    ("случайный ввод по экранам", ["fuzz.py"]),
+)
+
+tools = os.path.dirname(os.path.abspath(__file__))
+failed = []
+
+for name, command in CHECKS:
+    print(f"\n=== {name} ===", flush=True)  # иначе заголовок отстанет от вывода
+    result = subprocess.run([sys.executable, "-X", "utf8", os.path.join(tools, command[0])]
+                            + command[1:])
+    if result.returncode:
+        failed.append(name)
+
+if failed:
+    print(f"\nНЕ ПРОЙДЕНО: {', '.join(failed)}")
+else:
+    print(f"\nвсе проверки пройдены ({len(CHECKS)})")
+
+sys.exit(1 if failed else 0)

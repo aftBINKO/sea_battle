@@ -274,7 +274,7 @@ class Achievements:
 
         # Плашку показываем отсюда: тогда её видно на том экране, где
         # достижение и получено, а не только по возвращении в меню
-        notify()
+        notify(*storage.achievement(self.path_achievements, i, "name", "image"))
 
         return True
 

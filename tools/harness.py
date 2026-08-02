@@ -1,0 +1,90 @@
+"""Общий стенд для проверок из tools.
+
+Игра запускается без окна и со своим сохранением: папку игрока проверки не
+трогают, каждая разворачивает эталонные файлы во временную. Запускать из
+корня проекта — `python tools/check_notify.py` и так далее, разом все —
+`python tools/run_checks.py`.
+"""
+import os
+import sys
+import tempfile
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+import pygame
+
+sys.path.insert(0, os.getcwd())
+
+from data.python import main_functions as mf
+from data.python.main_functions import extract_files, set_values
+
+ARCHIVE = os.path.join("data", "packages", "files.zip")
+
+#: Ширины холста, на которых проверяем вёрстку: от 4:3 до 32:9
+WIDTHS = (1024, 1200, 1366, 1700, 2048, 2400, 2731)
+
+SCREENS = ("menu", "settings", "achievements", "play", "custom_map")
+
+
+class Done(Exception):
+    """Кадры кончились — экран пора закрывать"""
+
+
+class Quit(Exception):
+    """terminate() гасит pygame, а стенду он нужен живым"""
+
+
+def start(statistic=None):
+    """Развернуть сохранение, открыть окно; вернуть путь и холст"""
+    path = tempfile.mkdtemp(prefix="sea-battle-check-")
+    extract_files(ARCHIVE, path, a=True)
+
+    set_values(os.path.join(path, "config.json"), {"version": mf.VERSION})
+    if statistic:
+        set_values(os.path.join(path, "statistic.json"), statistic)
+
+    pygame.init()
+    pygame.mixer.init()
+    canvas, _ = mf.create_window(path)
+
+    return path, canvas
+
+
+def resize(width, height=768):
+    """Растянуть окно — то же, что игрок делает мышью"""
+    mf._window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+    mf._fit_view()
+
+
+def _quit():
+    raise Quit
+
+
+def patch_events(events, keep_terminate=False):
+    """Подменить источник событий во всех экранах"""
+    for name in SCREENS:
+        module = __import__(f"data.python.{name}", fromlist=["x"])
+        module.get_events = events
+        if not keep_terminate:
+            module.terminate = _quit
+
+
+def make_menu(canvas, fps, path):
+    """У ветки для GameJolt в меню ещё ник и признак сети"""
+    from data.python.menu import Menu
+
+    try:
+        return Menu(canvas, fps, path, "Игрок", False)
+    except TypeError:
+        return Menu(canvas, fps, path)
+
+
+def report(name, problems):
+    """Итог проверки; годится как код возврата"""
+    if problems:
+        print(f"\n{name}: НЕ ПРОЙДЕНО — {'; '.join(str(item) for item in problems)}")
+    else:
+        print(f"\n{name}: пройдено")
+
+    return 1 if problems else 0

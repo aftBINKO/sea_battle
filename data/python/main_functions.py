@@ -620,28 +620,37 @@ def create_window(path):
 #: present, поэтому она видна на любом экране — раньше её показывало только
 #: главное меню, и достижение, полученное в бою или в титрах, игрок замечал
 #: лишь вернувшись в меню.
-PUSH_SIZE = (400, 100)
+PUSH_SIZE = (440, 100)
 PUSH_COLOR = (0, 85, 0)  # тот же зелёный, что у выполненного достижения
+PUSH_RADIUS = 20  # скруглены только нижние углы: плашка висит на верхнем краю
 PUSH_SPEED = 300  # пикселей в секунду
 PUSH_HOLD = 3000  # сколько висит на экране, мс
+PUSH_PAD = 16
+PUSH_ICON = 60  # высота значка достижения на плашке
 PUSH_SOUND = os.path.join("data", os.path.join("sound", "achievement.ogg"))
+
+#: Больше 1/20 секунды за кадр не считаем. Между вызовами present бывает
+#: пауза — экран собирается, читает файлы, — и без ограничения плашка за
+#: один такой кадр перескакивала сразу на место, вместо того чтобы выехать.
+PUSH_MAX_STEP = 0.05
 
 _push = None
 _push_tick = None
 
 
-def notify(title="Получены награды", subtitle='Загляните в "Достижения"'):
+def notify(name, image=None, subtitle="Достижение получено"):
     """Показать плашку с наградой поверх текущего экрана"""
-    global _push
+    global _push, _push_tick
 
+    _push_tick = None  # время меряем с этого кадра, а не с прошлого экрана
     if _push is not None and _push["stage"] == "hold":
-        # плашка уже висит — продлеваем показ, а не начинаем заново
-        _push.update(title=title, subtitle=subtitle,
+        # плашка уже висит — меняем надпись, а не начинаем выезд заново
+        _push.update(name=name, image=image, subtitle=subtitle,
                      until=pygame.time.get_ticks() + PUSH_HOLD)
         return
 
-    _push = {"title": title, "subtitle": subtitle, "offset": float(-PUSH_SIZE[1]),
-             "stage": "in", "until": 0}
+    _push = {"name": name, "image": image, "subtitle": subtitle,
+             "offset": float(-PUSH_SIZE[1]), "stage": "in", "until": 0}
 
 
 def _draw_push(surface):
@@ -649,7 +658,8 @@ def _draw_push(surface):
     global _push, _push_tick
 
     now = pygame.time.get_ticks()
-    dt, _push_tick = (0 if _push_tick is None else (now - _push_tick) / 1000), now
+    dt = 0 if _push_tick is None else min((now - _push_tick) / 1000, PUSH_MAX_STEP)
+    _push_tick = now
 
     if _push is None:
         return
@@ -672,11 +682,27 @@ def _draw_push(surface):
 
     plate = pygame.Rect(0, 0, *PUSH_SIZE)
     plate.midtop = (_view[0] // 2, round(_push["offset"]))
-    pygame.draw.rect(surface, PUSH_COLOR, plate)
+    pygame.draw.rect(surface, PUSH_COLOR, plate,
+                     border_bottom_left_radius=PUSH_RADIUS,
+                     border_bottom_right_radius=PUSH_RADIUS)
 
-    for line, size, offset in ((_push["title"], 40, 25), (_push["subtitle"], 20, 65)):
-        text = get_font(custom_font(2), size).render(line, True, (255, 255, 255))
-        surface.blit(text, text.get_rect(center=(plate.centerx, plate.y + offset)))
+    text_left = plate.x + PUSH_PAD
+    try:
+        icon = load_image(_push["image"]) if _push["image"] else None
+    except (pygame.error, TypeError, FileNotFoundError):
+        icon = None  # значка нет — покажем одну надпись, а не уроним игру
+
+    if icon is not None:
+        width = round(icon.get_width() * PUSH_ICON / icon.get_height())
+        icon = pygame.transform.smoothscale(icon, (width, PUSH_ICON))
+        surface.blit(icon, icon.get_rect(midleft=(text_left, plate.centery)))
+        text_left += width + PUSH_PAD
+
+    room = plate.right - PUSH_PAD - text_left
+    for line, size, offset in ((_push["subtitle"], 20, 32), (_push["name"], 30, 66)):
+        font = get_font(custom_font(2), fit_size(line, custom_font(2), size, room, minimum=12))
+        text = font.render(line, True, (255, 255, 255))
+        surface.blit(text, text.get_rect(midleft=(text_left, plate.y + offset)))
 
 
 def canvas_rect():

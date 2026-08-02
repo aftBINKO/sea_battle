@@ -1,0 +1,216 @@
+"""Расстановка и бой переживают растягивание окна.
+
+Спрайты поля свёрстаны в пикселях, поэтому при смене ширины собираются
+заново. Ход партии при этом хранится клетками — проверяем, что после
+пересборки на новой сетке оказывается ровно то же самое.
+"""
+import random
+import sys
+
+from harness import Done, report, resize, start
+
+import pygame
+
+from data.python import main_functions as mf
+from data.python import custom_map, play
+
+path, canvas = start()
+problems = []
+
+
+# --- расстановка -----------------------------------------------------------
+
+frame = [0]
+PLACE_WIDTHS = (1366, 1024, 2048, 2400, 1366)
+holder = {}
+
+
+class Probe(custom_map.Customization):
+    def map_draw(self):
+        holder["self"] = self
+        super().map_draw()
+
+
+def fleet():
+    return sorted(tuple(sorted(ship.cells)) for ship in custom_map.all_sprites
+                  if ship.installed_map)
+
+
+def check_place(step):
+    """Флот стоит по клеткам текущей сетки"""
+    game = holder["self"]
+    placed = [ship for ship in custom_map.all_sprites if ship.installed_map]
+    occupied = sum(sum(row) for row in custom_map.board)
+
+    bad = []
+    if len(placed) != 10:
+        bad.append(f"кораблей {len(placed)} вместо 10")
+    if custom_map.test_007 != 10:
+        bad.append(f"счётчик {custom_map.test_007}")
+    if occupied != 20:
+        bad.append(f"занято клеток {occupied} вместо 20")
+
+    for ship in placed:
+        head = game.layout.cell_rect(*ship.cells[0])
+        want = (head.x + custom_map.SHIP_SEGMENT_GAP // 2,
+                head.y + custom_map.SHIP_SEGMENT_GAP // 2)
+        if (ship.rect.x, ship.rect.y) != want:
+            bad.append(f"корабль {ship.cells[0]} в {(ship.rect.x, ship.rect.y)}, ждали {want}")
+        if ship.size != game.size - custom_map.SHIP_SEGMENT_GAP:
+            bad.append(f"клетка корабля {ship.size} против клетки поля {game.size}")
+
+    print(f"  расстановка, {step}: ширина {mf.design_size()[0]}, клетка {game.size} — "
+          f"{'; '.join(bad) if bad else 'всё сходится'}")
+    problems.extend(bad)
+
+
+def place_events():
+    """Первым кадром раскладываем флот, дальше тянем окно"""
+    frame[0] += 1
+
+    if frame[0] == 1:
+        return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)]
+
+    if frame[0] - 2 < len(PLACE_WIDTHS):
+        if frame[0] == 2:
+            holder["fleet"] = fleet()
+            check_place("после перемешивания")
+        else:
+            check_place(f"после ширины {PLACE_WIDTHS[frame[0] - 3]}")
+
+        resize(PLACE_WIDTHS[frame[0] - 2])
+        return []
+
+    raise Done
+
+
+custom_map.get_events = place_events
+resize(1366)
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+check_place("в конце")
+if fleet() != holder.get("fleet"):
+    problems.append("расстановка изменилась при пересборке")
+print(f"  расстановка сохранилась: {'да' if fleet() == holder.get('fleet') else 'НЕТ'}")
+
+
+# --- бой -------------------------------------------------------------------
+
+random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
+play.BOT_SHOT_DELAY = 0  # бот стреляет каждый кадр, а не раз в 450 мс
+
+board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).bir()
+
+
+class Stub:
+    """Экран расстановки подменяем готовым полем"""
+
+    def __init__(self, *a, **k):
+        pass
+
+    def bir(self):
+        return board, pygame.sprite.Group(), [list(ship) for ship in positions]
+
+
+play.Customization = Stub
+
+
+class Battle(play.PlayWithBot):
+    def map_draw(self):
+        holder["self"] = self
+        super().map_draw()
+
+
+def painted(cell, game):
+    """Клетка закрашена не фоном — значит на ней отметка"""
+    import pygame.surfarray as sa
+
+    return bool((sa.array3d(cell.image) != list(game.t[0])).any())
+
+
+def marks():
+    """Что нарисовано на полях"""
+    game = holder["self"]
+
+    return ({sprite.pos for sprite in play.image_popal_bot_group},
+            {cell.pos for cell in game.all_sprites_1 if painted(cell, game)},
+            {cell.pos for cell in game.all_sprites_2 if painted(cell, game)},
+            {(sprite.rect.x, sprite.rect.y) for sprite in game.ships})
+
+
+def expected():
+    """То же самое, посчитанное по спискам ходов"""
+    game = holder["self"]
+    ships = set()
+    for ship in game.ship_cells:
+        for column, row in ship:
+            cell = game.layout.cell_rect(column, row)
+            ships.add((cell.x + 1, cell.y + 1))
+
+    return ({pos for pos in play.open_cell_bot if game.board[pos[1]][pos[0]] == 1},
+            {pos for pos in list(play.open_cell_bot) + list(play.marked_player)
+             if game.board[pos[1]][pos[0]] == 0},
+            set(play.open_cell_player),
+            ships)
+
+
+NAMES = ("попадания бота", "промахи на своём поле", "отметки на поле врага",
+         "клетки своих кораблей")
+CELLS = [(column, row) for column in range(10) for row in range(10)]
+random.shuffle(CELLS)
+BATTLE_WIDTHS = (1024, 1200, 1366, 1700, 2048, 2400)
+resizes = [0]
+checked = [0]
+
+
+def check_battle():
+    bad = [f"{name}: {sorted(got ^ want)}"
+           for name, got, want in zip(NAMES, marks(), expected()) if got != want]
+    checked[0] += 1
+    problems.extend(bad)
+
+    return bad
+
+
+def battle_events():
+    frame[0] += 1
+    if frame[0] == 1:
+        return []  # экран ещё не нарисован, ссылки на него нет
+
+    bad = check_battle()
+    if bad:
+        print(f"  бой, кадр {frame[0]}: РАСХОЖДЕНИЕ {'; '.join(bad)}")
+        raise Done
+
+    if frame[0] > 140:
+        raise Done
+
+    if frame[0] % 7 == 0:
+        resizes[0] += 1
+        resize(BATTLE_WIDTHS[resizes[0] % len(BATTLE_WIDTHS)])
+        return []
+
+    if play.num % 2 == 0 and CELLS:
+        cell = holder["self"].layout_bot.cell_rect(*CELLS.pop())
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=(cell.centerx, cell.centery))]
+
+    return []
+
+
+play.get_events = battle_events
+play.GameOver = lambda *a, **k: None
+frame[0] = 0
+resize(1366)
+try:
+    Battle(canvas, 200, path, 300, 3, False, None, "Тест")
+except Done:
+    pass
+
+print(f"  бой: {checked[0]} сверок за партию, пересборок {resizes[0]}, "
+      f"выстрелов игрока {len(play.open_cell_player)}, бота {len(play.open_cell_bot)}")
+
+sys.exit(report("пересборка поля", problems))
