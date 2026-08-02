@@ -46,6 +46,21 @@ print("колонок в проверке базы:", len(storage.REQUIRED_COLUM
 print("достижений:", len(achievements.achievements))
 print("выдача:", achievements.set_progress(1, 15, True, user=player))
 print("несуществующее:", achievements.set_progress(1, 999, True, user=player))
+
+# Каждому достижению нужна своя картинка: их набор различается вместе с
+# базой, и как раз их легко забыть переложить в сборку
+import os
+
+missing = sorted(row[achievements.columns["image"]] for row in achievements.achievements
+                 if not os.path.isfile(os.path.join("data", "img",
+                                                    row[achievements.columns["image"]] or "")))
+print("картинок нет:", ", ".join(missing) if missing else "все на месте")
+
+# Титулы тоже со своими картинками
+titles, columns = storage.fetch_titles(achievements.path_achievements)
+lost = sorted(row[columns["image"]] for row in titles
+              if not os.path.isfile(os.path.join("data", "img", row[columns["image"]] or "")))
+print("картинок титулов нет:", ", ".join(lost) if lost else "все на месте")
 """
 
 
@@ -93,6 +108,11 @@ if "выдача: True" not in with_module or "выдача: True" not in withou
     problems.append("достижение не выдалось")
 if "несуществующее: None" not in with_module or "несуществующее: None" not in without:
     problems.append("несуществующее достижение не прошло молча")
+
+for label, output in (("с модулем", with_module), ("без модуля", without)):
+    for line in output.splitlines():
+        if line.startswith("картинок") and "все на месте" not in line:
+            problems.append(f"{label}: {line}")
 
 importlib.invalidate_caches()
 sys.exit(report("две сборки из одного кода", problems))

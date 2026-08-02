@@ -16,8 +16,10 @@ from pathlib import Path
 SKIP = {".git", ".idea", ".venv", "output", "tools", "__pycache__",
         ".gj-credentials", ".gj-key"}
 
-#: Что берёт только сборка для GameJolt
-GAMEJOLT_ONLY = {Path("data/python/gamejolt.py"), Path("data/packages/files_gamejolt.zip")}
+#: Что берёт только сборка для GameJolt: модуль, свой пакет сохранений и
+#: картинки достижений, которых нет в наборе для GitHub
+GAMEJOLT_ONLY = {Path("data/python/gamejolt.py"), Path("data/packages/files_gamejolt.zip")} | {
+    Path(f"data/img/achievement_{number}.png") for number in range(31, 38)}
 
 #: А это — только сборка для GitHub
 GITHUB_ONLY = {Path("data/packages/files_github.zip")}
