@@ -7,7 +7,7 @@
 
 Схемы двух веток различаются: в версии для GameJolt у достижений есть
 gamejolt_id и sync, в версии для GitHub их нет. Различие спрятано здесь:
-экраны про него не знают, а has_column проверяет наличие по факту.
+экраны про него не знают, а запросы смотрят на список колонок по факту.
 """
 import sqlite3
 from contextlib import contextmanager
@@ -26,12 +26,6 @@ def connect(path):
         connection.commit()
     finally:
         connection.close()
-
-
-def has_column(path, table, column):
-    """Есть ли колонка в таблице — схемы веток различаются"""
-    with connect(path) as con:
-        return any(row[1] == column for row in con.execute(f"PRAGMA table_info({table})"))
 
 
 def fetch_achievements(path):
@@ -77,28 +71,6 @@ WHERE id = ?""", (title_id,)).fetchone()
     return row[0] if row else None
 
 
-#: Поля достижения, которые можно спросить снаружи
-ACHIEVEMENT_FIELDS = ("name", "description", "image", "difficulty", "experience")
-
-
-def achievement(path, achievement_id, *fields):
-    """Поля достижения по его номеру"""
-    if not set(fields) <= set(ACHIEVEMENT_FIELDS):
-        raise ValueError(f"неизвестные поля достижения: {set(fields) - set(ACHIEVEMENT_FIELDS)}")
-
-    with connect(path) as con:
-        return con.execute(f"""SELECT {', '.join(fields)} FROM achievements
-WHERE id = ?""", (achievement_id,)).fetchone()
-
-
-def unlock_title(path, title_id):
-    """Открыть доступ к титулу"""
-    with connect(path) as con:
-        con.execute("""UPDATE titles
-SET completed = 1
-WHERE id = ?""", (title_id,))
-
-
 def achievement_count(path):
     """Сколько всего достижений"""
     with connect(path) as con:
@@ -129,25 +101,43 @@ SET progress = ?
 WHERE id = ?""", (value, achievement_id))
 
 
-def mark_completed(path, achievement_id, completed_on):
-    """Проставить дату выполнения и вернуть награду.
+def complete(path, achievement_id, completed_on):
+    """Отметить достижение выполненным и вернуть всё, что о нём нужно знать.
 
-    Возвращает (опыт, титул, gamejolt_id); gamejolt_id равен None на ветке,
-    где такой колонки нет.
+    Одной транзакцией: дата, награда, отметка синхронизации, открытый титул
+    и подпись для плашки. Раньше на это уходило пять отдельных подключений,
+    и каждое сбрасывало базу на диск — из этого и складывалась заминка в тот
+    момент, когда игрок получал достижение.
+
+    Возвращает (опыт, титул, gamejolt_id, название, картинка); gamejolt_id
+    равен None на ветке, где такой колонки нет.
     """
     with connect(path) as con:
+        columns = {row[1] for row in con.execute("""PRAGMA table_info(achievements)""")}
+        fields = "experience, title, name, image"
+        if "gamejolt_id" in columns:
+            fields += ", gamejolt_id"
+
         con.execute("""UPDATE achievements
 SET date_of_completion = ?
 WHERE id = ?""", (completed_on, achievement_id))
 
-        columns = "experience, title"
-        if has_column(path, "achievements", "gamejolt_id"):
-            columns += ", gamejolt_id"
-
-        row = con.execute(f"""SELECT {columns} FROM achievements
+        row = con.execute(f"""SELECT {fields} FROM achievements
 WHERE id = ?""", (achievement_id,)).fetchone()
 
-    return row if len(row) == 3 else (row[0], row[1], None)
+        if "sync" in columns:
+            # Отправку в GameJolt ждать нельзя, поэтому помечаем неотправленным
+            con.execute("""UPDATE achievements
+SET sync = 0
+WHERE id = ?""", (achievement_id,))
+
+        experience, title, name, image = row[:4]
+        if title is not None:
+            con.execute("""UPDATE titles
+SET completed = 1
+WHERE id = ?""", (title,))
+
+    return experience, title, (row[4] if len(row) == 5 else None), name, image
 
 
 def set_sync(path, achievement_id, synced):

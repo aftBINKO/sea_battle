@@ -279,22 +279,15 @@ class Achievements:
         if result != 1:
             return
 
-        xp, title, _ = storage.mark_completed(
+        xp, _title, _gjid, name, image = storage.complete(
             self.path_achievements, i, datetime.now().date().strftime("%d.%m.%Y"))
         set_statistic(self.path_statistic, xp)
-        if title is not None:
-            self.set_title(title)
 
         # Плашку показываем отсюда: тогда её видно на том экране, где
         # достижение и получено, а не только по возвращении в меню
-        notify(*storage.achievement(self.path_achievements, i, "name", "image"), number=i)
+        notify(name, image, number=i)
 
         return True
-
-    def set_title(self, i):
-        """Открыть доступ к титулу"""
-        storage.unlock_title(self.path_achievements, i)
-
 
 class Titles:
     """Титульная"""
