@@ -133,6 +133,23 @@ LABEL_RATIO = 0.7
 BOARD_BORDER = 4
 
 
+def draw_cover(surface, source, size):
+    """Картинка во весь экран: масштаб по большей стороне, лишнее за краем.
+
+    Так занимают экран любой ширины кадры видео и фотографии: растянуть их
+    по обеим сторонам значило бы расплющить, а вписать целиком — оставить
+    поля по краям.
+    """
+    scale = max(size[0] / source.get_width(), size[1] / source.get_height())
+    target = (round(source.get_width() * scale), round(source.get_height() * scale))
+
+    if target != source.get_size():
+        resize = pygame.transform.smoothscale if _smooth else pygame.transform.scale
+        source = resize(source, target)
+
+    surface.blit(source, ((size[0] - target[0]) // 2, (size[1] - target[1]) // 2))
+
+
 #: Шире 16:9 содержимое не растягиваем. Поле в высоту не растёт, поэтому
 #: на сверхшироком экране колонки просто разъезжались бы по краям, а между
 #: ними оставалась пустота. Фон занимает всю ширину, вёрстка держит середину.

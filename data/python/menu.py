@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
     add_fon, load_image, extract_files, custom_font, get_font, draw_panel, \
-    present, get_events, design_size
+    present, get_events, design_size, draw_cover
 
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
 #: пикселях за секунду. Раньше стрелка сдвигалась на 2 пикселя за кадр,
@@ -73,6 +73,9 @@ class Menu:
         s = pygame.mixer.Sound(self.sound_screensaver)
 
         running, img = cap.read()  # running — кадры остались? img — изображение
+        if not running:
+            return  # файла заставки нет — сразу в меню, а не падать на кадре
+
         shape = img.shape[1::-1]
         clock = pygame.time.Clock()
         s.play()  # воспроизводим звук
@@ -86,12 +89,15 @@ class Menu:
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_DELETE:
                     extract_files(self.package, self.path, a=True)
 
-            try:
-                self.screen.blit(pygame.image.frombuffer(img.tobytes(), shape, "BGR"), (0, 0))
-            except AttributeError:
-                pass
+            if img is not None:
+                # Кадр занимает экран целиком: видео снято под 16:9, и на
+                # окне другой ширины его иначе окружали бы поля
+                draw_cover(self.screen, pygame.image.frombuffer(img.tobytes(), shape, "BGR"),
+                           design_size())
 
-            pygame.display.update()
+            # Рисуем на холст, а показывает его present. С display.update
+            # заставка уходила в никуда: окно оставалось чёрным.
+            present()
         s.stop()
 
     def menu(self):
