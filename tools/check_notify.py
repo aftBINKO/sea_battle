@@ -131,6 +131,18 @@ notify("Первый раз...", "achievement_1.png", number=1)
 mf._draw_push(canvas)
 mf._push["offset"], mf._push["stage"] = 0.0, "hold"
 
+played = []
+_sound = pygame.mixer.Sound
+
+
+def traced_sound(name):
+    played.append(name)
+
+    return _sound(name)
+
+
+pygame.mixer.Sound = traced_sound
+
 plate = mf.push_rect()
 pygame.event.clear()  # в очереди лежит всё, что накопили прошлые экраны
 pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=plate.center))
@@ -144,6 +156,13 @@ if opened != [1] or len(passed) != 1:
     problems.append("клик по плашке")
 if mf.push_rect() is not None:
     problems.append("плашка осталась после клика")
+
+clicked = mf.PUSH_CLICK in played
+print(f"  звук клика: {'сыграл' if clicked else 'НЕ СЫГРАЛ'}")
+if not clicked:
+    problems.append("звук клика")
+
+pygame.mixer.Sound = _sound
 
 # И список открывается на том достижении, которое получено
 achievements = Achievements(canvas, fps, path)

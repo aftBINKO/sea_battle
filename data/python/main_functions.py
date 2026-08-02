@@ -628,6 +628,7 @@ PUSH_HOLD = 3000  # сколько висит на экране, мс
 PUSH_PAD = 16
 PUSH_ICON = 60  # высота значка достижения на плашке
 PUSH_SOUND = os.path.join("data", os.path.join("sound", "achievement.ogg"))
+PUSH_CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
 #: Больше 1/20 секунды за кадр не считаем. Между вызовами present бывает
 #: пауза — экран собирается, читает файлы, — и без ограничения плашка за
@@ -687,6 +688,7 @@ def _click_push(position):
 
     number = _push["number"]
     _push = None  # плашка своё отслужила
+    pygame.mixer.Sound(PUSH_CLICK).play()
 
     if _open_achievements is not None:
         _inside_achievements = True
