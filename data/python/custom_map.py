@@ -2,8 +2,8 @@ import pygame as pg
 import random
 import os
 
-from .main_functions import create_sprite, get_values, terminate, get_font, \
-    present, get_events, design_size, BoardLayout
+from .main_functions import create_sprite, terminate, get_font, \
+    present, get_events, design_size, lock_view, BoardLayout
 
 display_width = 0
 display_height = 0
@@ -141,7 +141,7 @@ class Cell(pg.sprite.Sprite):
 
     def update(self, event, list_007=(), hh=0):
         if hh == 1:
-            global if_downloads, if_yes_rect_map, list_pos_if_yes
+            global if_downloads, if_yes_rect_map
             n = 0
             for i in list_007:
                 if self.rect.collidepoint(i):
@@ -316,6 +316,11 @@ class Customization:
             self.t = (0, 0, 0), (255, 255, 255)
 
         self.all_sprite_gg = pg.sprite.Group()
+
+        # Поле и корабли верстаются один раз под текущую ширину, поэтому на
+        # время партии она фиксируется — растянутое окно просто масштабирует
+        # картинку
+        lock_view()
 
         # Берём используемую часть холста, а не всю поверхность: она шире
         # видимой области, и вёрстка по ней уезжала за край экрана.

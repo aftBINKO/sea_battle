@@ -1,7 +1,6 @@
 # v1.4
 import ctypes.wintypes
 
-import requests
 import pygame
 import os
 

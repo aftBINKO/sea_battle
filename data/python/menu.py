@@ -359,6 +359,13 @@ class Statistic:
         panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         while True:
+            # Ширина холста идёт за окном — пересобираем привязанное к краям
+            if self.size != design_size():
+                self.size = design_size()
+                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
+                panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+                put_sprite(x, self.size[0] - 100, 50)
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
@@ -437,6 +444,13 @@ class Instruction:
         panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         while True:
+            # Ширина холста идёт за окном — пересобираем привязанное к краям
+            if self.size != design_size():
+                self.size = design_size()
+                fon = pygame.transform.scale(load_image("fon_6.png"), self.size)
+                panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+                put_sprite(x, self.size[0] - 100, 50)
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()

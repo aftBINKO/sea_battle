@@ -425,9 +425,29 @@ def design_size(path_config=None):
     return _view
 
 
+#: Пока идёт партия, ширина холста не меняется. Поле и корабли — это
+#: две сотни спрайтов с координатами в пикселях и с состоянием, которое
+#: по одной раскладке не восстановить; пересобрать их посреди боя нельзя.
+#: Окно тянуть при этом можно — картинка просто масштабируется, а по краям
+#: остаются поля, как раньше было везде.
+_locked = False
+
+
+def lock_view(locked=True):
+    """Запретить (или снова разрешить) холсту менять ширину за окном"""
+    global _locked
+
+    _locked = locked
+    if not locked:
+        _fit_view()
+
+
 def _fit_view():
     """Пересчитать используемую ширину холста под текущее окно"""
     global _view
+
+    if _locked:
+        return _view
 
     height = _canvas.get_height()
     window_width, window_height = _window.get_size()

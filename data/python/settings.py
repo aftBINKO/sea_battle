@@ -1,7 +1,3 @@
-import json
-
-import requests
-
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
     present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite
@@ -103,68 +99,6 @@ class Settings:
         set_values(self.path_config, values)
 
         return "apply"
-
-    def download(self):
-        pass
-        # login_request = \
-        #     f"https://seabattle.aft-services.ru/{self.email}/{self.password}/api/get_data"
-        # try:
-        #     statistic = json.loads(requests.get(login_request).json()["user"]["statistic"])
-        # except Exception:
-        #     return -1
-        # s, a = statistic["statistic"], statistic["achievements"]
-        #
-        # stat = {}
-        # for i in s.keys():
-        #     stat[i] = s[i]
-        # set_values(self.path_statistic, stat)
-        #
-        # with sqlite3.connect(self.path_achievements) as con:
-        #     cur = con.cursor()
-        #     for i in a.keys():
-        #         u = "UPDATE achievements"
-        #         if a[i]['progress'] is not None:
-        #             u += f"\nSET progress = {a[i]['progress']}"
-        #         else:
-        #             u += f"\nSET progress = 0"
-        #
-        #         if a[i]['date_of_completion'] is not None:
-        #             u += f', date_of_completion = "{a[i]["date_of_completion"]}"'
-        #         else:
-        #             u += f', date_of_completion = NULL'
-        #         u += f"\nWHERE id = {i}"
-        #         cur.execute(u)
-        #     con.commit()
-
-    def load(self):
-        pass
-        # with open(self.path_statistic) as stat:
-        #     s = json.load(stat)
-        # achievements_list = get_values_sqlite(self.path_achievements, "achievements", None, "id",
-        #                                       "progress", "date_of_completion")
-        # achievements_dict = {}
-        # for achievement in achievements_list:
-        #     achievements_dict[achievement[0]] = {
-        #         "progress": achievement[1],
-        #         "date_of_completion": achievement[2]
-        #     }
-        #
-        # statistic = json.dumps({
-        #     "statistic": s,
-        #     "achievements": achievements_dict
-        # }, ensure_ascii=False)
-        #
-        # statistic_response = {
-        #     "email": self.email,
-        #     "password": self.password,
-        #     "statistic": statistic
-        # }
-        #
-        # statistic_request = "https://seabattle.aft-services.ru/api/edit_statistic"
-        # try:
-        #     requests.post(statistic_request, json=statistic_response)
-        # except Exception:
-        #     return -1
 
     def menu(self):
         """Меню настроек"""
@@ -475,8 +409,8 @@ class About:
         with open(self.titles, encoding="utf-8") as titles:
             titles = titles.read().split("\n")
 
-        mat = pygame.sprite.Sprite()
-        create_sprite(mat, f"mat_6_{self.size[1]}.png", 50, 100, about_sprites)
+        # Подложка рисуется, а не берётся картинкой под конкретную высоту
+        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         discord = pygame.sprite.Sprite()
         create_sprite(discord, "discord.png", 300, 150, about_sprites)
@@ -503,6 +437,15 @@ class About:
         about_sprites.add(logo)
 
         while True:
+            # Ширина холста идёт за окном — пересобираем привязанное к краям
+            if self.size != design_size():
+                self.size = design_size()
+                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
+                panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+                put_sprite(x, self.size[0] - 100, 50)
+                put_sprite(pygame_sprite, self.size[0] - 200, self.size[1] - 100)
+                put_sprite(yandex, self.size[0] - 450, self.size[1] - 100)
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
@@ -543,6 +486,7 @@ class About:
                     return
 
             self.screen.blit(fon, (0, 0))
+            draw_panel(self.screen, panel)
 
             about_sprites.draw(self.screen)
 

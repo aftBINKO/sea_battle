@@ -1,5 +1,6 @@
-from .main_functions import terminate, create_sprite, get_values, load_image, set_statistic, \
-    add_fon, custom_font, get_font, present, get_events, design_size, BoardLayout, DIFFICULTIES
+from .main_functions import terminate, create_sprite, put_sprite, get_values, load_image, \
+    set_statistic, add_fon, custom_font, get_font, present, get_events, design_size, \
+    draw_panel, lock_view, BoardLayout, DIFFICULTIES
 from .custom_map import Customization
 import pygame as pg
 import os
@@ -296,6 +297,19 @@ class GameOver:
 
         self.menu()
 
+    def result_texts(self):
+        """Итог партии — надписи по центру экрана"""
+        texts = []
+        for line in [
+            [("Победа" if self.win else ("Игра завершена" if self.win is None else "Поражение")),
+             100, 100, 1],
+            ["Счёт:", self.size[1] // 2 - 25, 25, 2],
+            [f"Награда: {self.xp} XP", self.size[1] // 2 + 25, 25, 2]]:
+            text = get_font(custom_font(line[3]), line[2]).render(line[0], True, (255, 255, 255))
+            texts.append([text, text.get_rect(center=(self.size[0] // 2, line[1]))])
+
+        return texts
+
     def menu(self):
         """Меню завершения игры"""
         fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
@@ -304,25 +318,25 @@ class GameOver:
 
         game_over_sprites = pg.sprite.Group()
 
-        mat = pg.sprite.Sprite()
-        create_sprite(mat, f"mat_7_{self.size[1]}.png", 50, 50, game_over_sprites)
+        # Подложка рисуется, а не берётся картинкой под конкретную высоту
+        panel = pg.Rect(50, 50, self.size[0] - 100, self.size[1] - 100)
 
         in_main_menu = pg.sprite.Sprite()
-        create_sprite(in_main_menu, f"in_main_menu.png", self.size[0] // 2 - 125, self.size[1] - 150,
+        create_sprite(in_main_menu, "in_main_menu.png", self.size[0] // 2 - 125, self.size[1] - 150,
                       game_over_sprites)
 
-        texts = []
-        for line in [
-            [("Победа" if self.win else ("Игра завершена" if self.win is None else "Поражение")),
-             100, 100, 1],
-            [f"Счёт:", self.size[1] // 2 - 25, 25, 2], [
-                f"Награда: {self.xp} XP", self.size[1] // 2 + 25, 25, 2]]:
-            text = get_font(custom_font(line[3]), line[2]).render(
-                line[0], True, (255, 255, 255))
-            texts.append([text, text.get_rect(center=(self.size[0] // 2, line[1]))])
+        texts = self.result_texts()
 
         score, n = self.score * 5, 0
         while True:
+            # Ширина холста идёт за окном — пересобираем привязанное к краям
+            if self.size != design_size():
+                self.size = design_size()
+                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
+                panel = pg.Rect(50, 50, self.size[0] - 100, self.size[1] - 100)
+                put_sprite(in_main_menu, self.size[0] // 2 - 125, self.size[1] - 150)
+                texts = self.result_texts()
+
             for event in get_events():
                 if event.type == pg.QUIT:
                     terminate()
@@ -335,6 +349,7 @@ class GameOver:
                     return
 
             self.screen.blit(fon, (0, 0))
+            draw_panel(self.screen, panel)
 
             game_over_sprites.draw(self.screen)
 
@@ -372,6 +387,7 @@ class PlayWithBot:
             self.board, self.ships, list_pos_ship_player = Customization(screen, fps, path,
                                                                          theme).bir()
         except SystemExit:
+            lock_view(False)
             return
         self.bot = Bot(difficulty, list_pos_ship_player)
         self.board_bot, list_pos_ship_bot = self.bot.bir()
@@ -450,6 +466,7 @@ class PlayWithBot:
                     event.pos)
                 if a or b:
                     pg.mixer.Sound(self.click).play()
+                    lock_view(False)
                     return
 
                 # Выстрел игрока — единственное, что зависит от события
@@ -475,6 +492,8 @@ class PlayWithBot:
                     win = None
                 elif not win:
                     self.xp = 0
+
+                lock_view(False)  # партия закончилась, окно снова тянется
                 return GameOver(self.sc, self.fps, self.path, win, n_player, self.xp,
                                 self.difficulty, mission=self.mission)
 
@@ -512,6 +531,23 @@ class PlayWithBot:
                     Cell((i, g), self.size, cell.x, cell.y, self.t[0], group)
 
 
+#: Окно с текстом задания вырезано прямо в картинке приборной панели, а
+#: картинка тянется за шириной экрана. Поэтому храним доли её сторон:
+#: рамка едет вместе с картинкой, и текст должен ехать за рамкой.
+MISSION_WINDOW = (49 / 1366, 685 / 1366, 199 / 768, 702 / 768)
+
+#: Отступ текста от рамки окна задания
+MISSION_PAD = 6
+
+
+def mission_window(size):
+    """Прямоугольник окна с текстом задания на экране заданного размера"""
+    left, right, top, bottom = MISSION_WINDOW
+
+    return pg.Rect(round(size[0] * left), round(size[1] * top),
+                   round(size[0] * (right - left)), round(size[1] * (bottom - top)))
+
+
 class Play:
     """Игра по сюжету"""
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -533,6 +569,17 @@ class Play:
 
         return "replay"
 
+    def info_texts(self, mission_file):
+        """Заголовок и сведения о задании, привязанные к правому краю"""
+        return [["Задания", (255, 255, 255), 50, 50, 50, 1],
+                ["Награда:", (255, 255, 255), self.size[0] - 300, self.size[1] - 130, 25, 1],
+                [f"{get_values(mission_file, 'reward')[0]} XP", (255, 255, 255),
+                 self.size[0] - 215,
+                 self.size[1] - 130, 25, 1],
+                ["Сложность:", (255, 255, 255), self.size[0] - 300, self.size[1] - 155, 25, 1],
+                [*DIFFICULTIES[int(get_values(mission_file, "difficulty")[0])],
+                 self.size[0] - 190, self.size[1] - 155, 25, 1]]
+
     def menu(self):
         """Меню игры"""
 
@@ -540,13 +587,17 @@ class Play:
 
         menu_sprites = pg.sprite.Group()
 
+        # Приборная панель тянется во всю ширину — иначе по краям чёрные поля
         mat = pg.sprite.Sprite()
-        create_sprite(mat, f"mat_5_{self.size[1]}.png", 0, 0, menu_sprites)
+        mat.image = pg.transform.scale(load_image(f"mat_5_{self.size[1]}.png"), self.size)
+        mat.rect = mat.image.get_rect()
+        menu_sprites.add(mat)
 
         x = pg.sprite.Sprite()
         create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
 
-        q, n, mission_file = 255 if self.size[1] == 768 else 360, 0, os.path.join(
+        top = 255 if self.size[1] == 768 else 360
+        q, n, mission_file = top, 0, os.path.join(
             os.path.join("data", "missions"),
             "mission_" + get_values(self.path_statistic, "mission")[0] + ".json")
         mission = get_values(mission_file, "mission")[0]
@@ -563,40 +614,55 @@ class Play:
             play = pg.sprite.Sprite()
             create_sprite(play, "play_mini.png", self.size[0] - 150, self.size[1] - 100,
                           menu_sprites)
-        t = [["Задания", (255, 255, 255), 50, 50, 50, 1],
-             ["Награда:", (255, 255, 255), self.size[0] - 300, self.size[1] - 130, 25, 1],
-             [f"{get_values(mission_file, 'reward')[0]} XP", (255, 255, 255),
-              self.size[0] - 215,
-              self.size[1] - 130, 25, 1],
-             ["Сложность:", (255, 255, 255), self.size[0] - 300, self.size[1] - 155, 25, 1],
-             [*DIFFICULTIES[int(get_values(mission_file, "difficulty")[0])],
-              self.size[0] - 190, self.size[1] - 155, 25, 1]]
+        window, t = mission_window(self.size), self.info_texts(mission_file)
         while True:
+            # Ширина холста идёт за окном — пересобираем привязанное к краям
+            if self.size != design_size():
+                self.size = design_size()
+                mat.image = pg.transform.scale(load_image(f"mat_5_{self.size[1]}.png"), self.size)
+                mat.rect = mat.image.get_rect()
+                put_sprite(x, self.size[0] - 100, 50)
+                if surrender is not None:
+                    put_sprite(surrender, self.size[0] - 300, self.size[1] - 100)
+                if play is not None:
+                    put_sprite(play, self.size[0] - (150 if surrender is not None else 300),
+                               self.size[1] - 100)
+                window, t = mission_window(self.size), self.info_texts(mission_file)
+                q, n = top, 0  # перенос строк изменился — прокрутку начинаем заново
+
             self.screen.fill((0, 0, 0))
 
+            # Текст задания переносится по ширине окна, а не по числу букв:
+            # ширина окна зависит от ширины экрана, и на узком строки
+            # уезжали под приборную панель
+            c = 22 if self.size[1] == 768 else 30
+            font, limit = get_font(self.font_2, c), window.width - 2 * MISSION_PAD
             texts, words, y, i, running = [], mission.split(), q, 0, True
             while running:
-                text, ln = "", 0
+                text = ""
 
                 while True:
                     try:
-                        if ln + len(words[i]) < 53 and "\\n" not in words[i]:
-                            text, ln, i = text + words[i] + " ", ln + len(words[i]), i + 1
-                        else:
+                        if "\\n" in words[i]:
                             words[i] = words[i].strip("\\n")
                             break
+
+                        if text and font.size(text + words[i])[0] > limit:
+                            break
+
+                        text, i = text + words[i] + " ", i + 1
                     except IndexError:
                         running = False
                         break
 
-                c = 22 if self.size[1] == 768 else 30
-                texts.append([text, (192, 192, 192), 55 if self.size[1] == 768 else 75, y, c])
+                texts.append([text, (192, 192, 192), window.x + MISSION_PAD, y, c])
                 y += c
 
+            # Сколько строк помещается в окно — от этого зависит прокрутка
+            lines = max(1, (window.bottom - MISSION_PAD - top) // c)
+
             for j in texts:
-                self.screen.blit(
-                    get_font(self.font_2, j[4]).render(j[0], True, j[1]),
-                    (j[2], j[3]))
+                self.screen.blit(font.render(j[0], True, j[1]), (j[2], j[3]))
 
             for event in get_events():
                 if event.type == pg.QUIT:
@@ -624,11 +690,11 @@ class Play:
 
                     elif event.button == 4:
                         if n - 1 >= 0:
-                            q, n = q + 25, n - 1
+                            q, n = q + c, n - 1
 
                     elif event.button == 5:
-                        if n + 1 < len(texts) - 17:
-                            q, n = q - 25, n + 1
+                        if n + 1 < len(texts) - lines:
+                            q, n = q - c, n + 1
 
                 elif event.type == pg.KEYDOWN:
                     if event.key == pg.K_ESCAPE:
@@ -645,11 +711,11 @@ class Play:
 
                     elif event.key == pg.K_UP:
                         if n - 1 >= 0:
-                            q, n = q + 25, n - 1
+                            q, n = q + c, n - 1
 
                     elif event.key == pg.K_DOWN:
-                        if n + 1 < len(texts) - 17:
-                            q, n = q - 25, n + 1
+                        if n + 1 < len(texts) - lines:
+                            q, n = q - c, n + 1
 
             menu_sprites.draw(self.screen)
 
@@ -661,7 +727,8 @@ class Play:
             self.screen.blit(
                 get_font(self.font_1, 50).render(
                     get_values(mission_file, "name")[0], True, (255, 255, 255)),
-                (70 if self.size[1] == 768 else 80, 200 if self.size[1] == 768 else 300))
+                (window.x + (21 if self.size[1] == 768 else 10),
+                 200 if self.size[1] == 768 else 300))
 
             present()
             clock.tick(self.fps)
