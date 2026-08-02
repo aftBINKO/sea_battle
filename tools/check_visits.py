@@ -11,7 +11,14 @@ from harness import Done, report, resize, start
 import pygame
 
 from data.python import main_functions as mf
-from data.python import settings as settings_module
+from data.python import settings as settings_module, storage
+
+# Эти достижения есть только в сборке для GameJolt, и подключить её модуль
+# надо до start(): он же выбирает пакет эталонных сохранений
+try:
+    from data.python import gamejolt  # noqa: F401
+except ImportError:
+    gamejolt = None
 
 #: Кого проверяем: экран, достижение и как его открыть
 VISITS = (("статистика", 34, "Statistic"),
@@ -63,9 +70,8 @@ def open_screen(kind):
         credits_screen().menu()
 
 
-try:
-    About(canvas, fps, os.path.join(path, "config.json"), award)
-except TypeError:
+if any(storage.progress(achievements.path_achievements, number) is None
+       for _, number, _ in VISITS):
     print("  этих достижений в сборке нет — проверять нечего")
     sys.exit(0)
 

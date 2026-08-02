@@ -193,12 +193,19 @@ WHERE id = ?""", (*new, achievement_id))
 
 #: Колонки, без которых база достижений не годится этой сборке.
 #:
-#: Версии для GitHub и для GameJolt хранят достижения по-разному, и база
-#: от другой сборки читается, но означает не то: под номером колонки
-#: лежит соседнее поле. Поэтому сверяем набор колонок, а не только то,
-#: что файл открывается.
+#: База от другой сборки читается, но означает не то: под номером колонки
+#: лежит соседнее поле. Поэтому сверяем набор колонок, а не только то, что
+#: файл открывается. Сборка для GameJolt дописывает сюда свои через
+#: require_columns.
 REQUIRED_COLUMNS = ("id", "name", "description", "difficulty", "progress",
                     "date_of_completion", "experience", "image", "title")
+
+
+def require_columns(*columns):
+    """Добавить колонки, без которых база не годится этой сборке"""
+    global REQUIRED_COLUMNS
+
+    REQUIRED_COLUMNS = tuple(dict.fromkeys(REQUIRED_COLUMNS + columns))
 
 
 def is_readable(path):

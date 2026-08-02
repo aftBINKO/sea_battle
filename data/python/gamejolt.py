@@ -1,0 +1,159 @@
+"""Всё, что касается GameJolt: вход, трофеи, синхронизация.
+
+Версия для GameJolt — эксклюзив платформы, поэтому в ней есть ник игрока и
+достижения, которых нет в сборке для GitHub. Различие держится здесь: этого
+модуля в сборке для GitHub просто нет, а остальная игра его подключает
+необязательно и без него работает офлайн.
+
+Запросы к API — четыре штуки, поэтому свои. Раньше их делал py_gjapi:
+364 строки на двадцать методов, из которых игра звала три, без таймаута
+(его приходилось ставить глобально через socket) и с ошибками, которые он
+возвращал словарём вместо исключения.
+"""
+import hashlib
+import json
+import os
+import urllib.parse
+import urllib.request
+
+from . import storage
+from .main_functions import use_package
+
+#: Игра на GameJolt
+GAME_ID = 790394
+
+#: Учётные данные игрока кладёт рядом с игрой лаунчер GameJolt
+CREDENTIALS_FILE = ".gj-credentials"
+
+#: Приватный ключ игры. В коде его держать нельзя: он подписывает запросы от
+#: имени игры, и всякий, кто его увидит, сможет выдавать трофеи и очки любому
+#: игроку.
+KEY_FILE = ".gj-key"
+KEY_ENV = "SEA_BATTLE_GJ_KEY"
+
+#: Сколько ждём ответа. Без явного таймаута urllib ждёт ответа операционной
+#: системы — около 21 секунды, причём с уже открытым окном игры.
+TIMEOUT = 5
+
+#: Схема именно http: подпись считается по всему адресу целиком, и какой
+#: адрес восстанавливает у себя сервер — не проверить, не имея ключа. Здесь
+#: ровно то, с чем синхронизация работала.
+API = "http://gamejolt.com/api/game/v1"
+
+# У достижений этой сборки есть свои колонки, и база от сборки для GitHub
+# сюда не годится: под номером колонки лежало бы соседнее поле
+storage.require_columns("gamejolt_id", "sync")
+use_package("files_gamejolt.zip")
+
+
+def read_credentials(filename=CREDENTIALS_FILE):
+    """Ник и токен игрока; (None, None), если файла нет"""
+    try:
+        with open(filename, encoding="utf-8") as file:
+            lines = file.read().split("\n")
+        return lines[1].strip(), lines[2].strip()
+    except (OSError, IndexError):
+        return None, None
+
+
+def read_key():
+    """Приватный ключ игры — из окружения или из файла рядом с игрой"""
+    key = os.environ.get(KEY_ENV)
+    if key:
+        return key.strip()
+
+    try:
+        with open(KEY_FILE, encoding="utf-8") as file:
+            return file.read().strip()
+    except OSError:
+        return None
+
+
+class Client:
+    """Запросы к GameJolt от имени игры"""
+
+    def __init__(self, username, token, key, game_id=GAME_ID):
+        self.username = username
+        self.token = token
+        self.key = key
+        self.game_id = game_id
+
+    def url(self, method, **values):
+        """Адрес запроса с подписью.
+
+        Подпись — md5 от адреса вместе с приватным ключом; так GameJolt
+        отличает запрос от игры от запроса от кого угодно.
+        """
+        query = urllib.parse.urlencode({"format": "json", "game_id": self.game_id,
+                                        "username": self.username, "user_token": self.token,
+                                        **values})
+        address = f"{API}{method}?{query}"
+
+        return f"{address}&signature={hashlib.md5((address + self.key).encode()).hexdigest()}"
+
+    def ask(self, method, **values):
+        """Ответ API; None, если не дозвонились или ответ невнятный"""
+        try:
+            with urllib.request.urlopen(self.url(method, **values), timeout=TIMEOUT) as answer:
+                return json.loads(answer.read().decode("utf-8"))["response"]
+        except Exception:
+            return None  # сеть подвела — игра продолжается офлайн
+
+    @staticmethod
+    def succeeded(response):
+        """API отдаёт success строкой, а непустая строка "false" истинна"""
+        return response is not None and response.get("success") == "true"
+
+    def authenticate(self):
+        """Проверить, что ник и токен настоящие"""
+        return self.succeeded(self.ask("/users/auth/"))
+
+    def add_achieved(self, trophy_id):
+        """Выдать трофей"""
+        return self.succeeded(self.ask("/trophies/add-achieved/", trophy_id=trophy_id))
+
+    def trophies(self):
+        """Какие трофеи у игрока уже есть: id -> получен ли"""
+        response = self.ask("/trophies/")
+        if not self.succeeded(response):
+            return None
+
+        return {int(trophy["id"]): trophy["achieved"] == "true"
+                for trophy in response["trophies"]}
+
+
+def sign_in():
+    """Войти на GameJolt; None, если не с чем или не вышло.
+
+    Без ника, токена или ключа в сеть не ходим вовсе.
+    """
+    username, token = read_credentials()
+    key = read_key()
+    if not (username and token and key):
+        return None
+
+    client = Client(username, token, key)
+
+    return client if client.authenticate() else None
+
+
+def sync(path_achievements, client):
+    """Свести локальные достижения с трофеями GameJolt.
+
+    Сюда попадает то, что не доехало раньше: игра не ждёт ответа сервера в
+    момент выдачи, поэтому неотправленное лежит с отметкой sync = 0 до
+    следующего запуска.
+    """
+    by_trophy = client.trophies()
+    if by_trophy is None:
+        return
+
+    for achievement_id, trophy_id, progress, synced in storage.sync_state(path_achievements):
+        if synced or trophy_id not in by_trophy:
+            continue
+
+        completed_here = progress == 1
+        if completed_here == by_trophy[trophy_id]:
+            storage.set_sync(path_achievements, achievement_id, True)  # уже совпадает
+        elif completed_here and client.add_achieved(trophy_id):
+            storage.set_sync(path_achievements, achievement_id, True)

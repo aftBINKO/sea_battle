@@ -9,43 +9,31 @@ from sys import exit
 
 from data.python import storage
 from data.python.main_functions import create_window, format_xp, extract_files, get_values, \
-    set_statistic, repair_saves, sync_achievement_texts, on_achievements
+    set_statistic, repair_saves, sync_achievement_texts, on_achievements, package
 from data.python.achievements import Achievements, Titles
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
 from data.python.play import Play, PlayWithBot
 
+# Версия для GameJolt — эксклюзив платформы: там есть ник игрока и свои
+# достижения. Модуль лежит только в её сборке, поэтому подключаем его
+# необязательно, а без него игра просто работает офлайн.
+try:
+    from data.python import gamejolt
+except ImportError:
+    gamejolt = None
+
 
 def run():
     """Запуск игры"""
-
-    # # проверим лицензию
-    # try:
-    #     user_login = user_data["user_login"]
-    #     if user_login is None:
-    #         raise NotAuthorizedError
-    #
-    #     login_request = "https://seabattle.aft-services.ru/" + \
-    #                     f"{user_login['email']}/{user_login['password']}/api/get_data"
-    #     response = requests.get(login_request)
-    #     if not response.json()["user"]["is_activated"]:
-    #         raise NotLicensedError("Купите игру, чтобы играть")
-    # except NotAuthorizedError as error:
-    #     raise NotAuthorizedError(error)
-    # except NotLicensedError as error:
-    #     raise NotLicensedError(error)
-    # except Exception as error:
-    #     raise AuthorizationError(f'Ошибка авторизации: {error.__class__.__name__} "{error}"')
-
     # получим путь к документам пользователя
     buf = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
     ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)
     path = buf.value
 
     """Основные переменные"""
-    path, archive, cfg, ach, stat = os.path.join(path, "Sea Battle"), os.path.join(
-        "data", os.path.join("packages",
-                             "files.zip")), "config.json", "achievements.sqlite", "statistic.json"
+    path, archive, cfg, ach, stat = os.path.join(path, "Sea Battle"), package(), \
+        "config.json", "achievements.sqlite", "statistic.json"
     path_config, path_achievements, path_statistic = os.path.join(path, cfg), os.path.join(
         path, ach), os.path.join(path, stat)
 
@@ -62,16 +50,35 @@ def run():
 
     """Инициализация"""
     pygame.init()
+
+
     pygame.mixer.init()
 
     screen, fps = create_window(path)  # создаём окно
 
-    menu, settings, achievements = Menu(screen, fps, path), Settings(
+    player = gamejolt.sign_in() if gamejolt else None
+    nickname = player.username if player else None
+
+    def main_menu():
+        """Метку offline показываем, только если этой сборке есть куда входить"""
+        return Menu(screen, fps, path, nickname,
+                    offline=gamejolt is not None and player is None)
+
+    menu, settings, achievements = main_menu(), Settings(
         screen, fps, path), Achievements(screen, fps, path)
 
     pygame.mouse.set_visible(False)  # погашаем мышь
+
     menu.screensaver()  # заставка
+
+    if player:
+        gamejolt.sync(path_achievements, player)
+
     pygame.mouse.set_visible(True)  # показываем мышь
+
+    def award(number, i, add=False):
+        """Выдать достижение; экраны зовут это в момент события"""
+        return achievements.set_progress(number, i, add, user=player)
 
     def show_achievements(number=None):
         """Открыть достижения поверх текущего экрана — по клику на плашку.
@@ -84,13 +91,13 @@ def run():
                 pass
 
     on_achievements(show_achievements)
-    achievements.set_progress(1, 1, True)  # достижение за вход в игру
+    award(1, 1, True)  # достижение за вход в игру
 
     while True:
         x = menu.get_n()  # сохраним значение x в переменную
 
         # обновляем достижения, меню и настройки
-        menu, settings, achievements = Menu(screen, fps, path), Settings(
+        menu, settings, achievements = main_menu(), Settings(
             screen, fps, path), Achievements(screen, fps, path)
         menu.set_n(x)  # и вставим обратно
 
@@ -98,12 +105,12 @@ def run():
 
         if result == "Settings":
             while True:  # цикл был создан для того, чтобы выходить из подменю в меню настройки
-                about, result_settings = About(screen, fps, path_config), settings.menu()
+                about, result_settings = About(screen, fps, path_config, award), settings.menu()
                 if result_settings == "apply":
                     screen, fps = create_window(path)  # обновляем экран
                     break
                 elif result_settings == "developers":
-                    about.menu()
+                    about.menu()  # достижения титры выдают сами, по ходу дела
                 else:
                     break
 
@@ -118,28 +125,39 @@ def run():
                             break
 
         elif result == "Statistic":
-            statistic = Statistic(screen, fps, path)
-            statistic.menu()
+            # Достижение за посещение — сразу, чтобы плашка выехала здесь же,
+            # а не по возвращении в меню
+            award(1, 34, True)
+            Statistic(screen, fps, path).menu()
 
         elif result == "Instruction":
-            instruction = Instruction(screen, fps, path)
-            instruction.menu()
+            award(1, 33, True)
+            Instruction(screen, fps, path).menu()
 
         elif result == "Play_With_Bot":
             d = ["easiest", "easy", "normal", "hard", "impossible"].index(
                 get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
             theme_value = get_values(path_config, "theme")[0]
-            PlayWithBot(screen, fps, path, [0, 150, 300, 600, 1200, 10000][d], d,
-                        theme_value == "day" or (theme_value == "by_time_of_day" and 8 <= int(
-                            datetime.now().time().strftime("%H")) <= 18))
+            game = PlayWithBot(screen, fps, path, [0, 150, 300, 600, 1200, 10000][d], d,
+                               theme_value == "day" or (
+                                   theme_value == "by_time_of_day" and 8 <= int(
+                                       datetime.now().time().strftime("%H")) <= 18), name=nickname or "Игрок")
+
+            # Достижение за сыгранную партию, а не за заход в режим
+            if game.finished:
+                award(1, 36, True)
 
         elif result == "Farm":
             d = ["easiest", "easy", "normal", "hard", "impossible"].index(
                 get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
             theme_value = get_values(path_config, "theme")[0]
-            PlayWithBot(screen, fps, path, "Farm", d,
-                        theme_value == "day" or (theme_value == "by_time_of_day" and 8 <= int(
-                            datetime.now().time().strftime("%H")) <= 18))
+            game = PlayWithBot(screen, fps, path, "Farm", d,
+                               theme_value == "day" or (
+                                   theme_value == "by_time_of_day" and 8 <= int(
+                                       datetime.now().time().strftime("%H")) <= 18), name=nickname or "Игрок")
+
+            if game.finished:
+                award(1, 37, True)
 
         elif result == "Play":
             while True:
@@ -166,27 +184,27 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
         m = get_values(path_statistic, "mission")[0]
         for i, val in enumerate(["2", "3", "4", "5", "6", "7", "8", "8b", "8a"], start=6):
             if m == val:
-                achievements.set_progress(1, i)
+                award(1, i)
 
         level = format_xp(path_statistic)[1]
         for i, val in enumerate(["25", "50", "75", "100"], start=2):
-            achievements.set_progress(level / int(val), i)
+            award(level / int(val), i)
 
         games = get_values(path_statistic, "games")[0]
         for i, val in enumerate(["1", "10", "100", "1000", "10000"], start=15):
-            achievements.set_progress(int(games) / int(val), i)
+            award(int(games) / int(val), i)
 
         victories = get_values(path_statistic, "victories")[0]
         for i, val in enumerate(["1", "10", "50", "100", "1000"], start=20):
-            achievements.set_progress(int(victories) / int(val), i)
+            award(int(victories) / int(val), i)
 
         defeats = get_values(path_statistic, "defeats")[0]
         for i, val in enumerate(["1", "10", "50", "100", "1000"], start=25):
-            achievements.set_progress(int(defeats) / int(val), i)
+            award(int(defeats) / int(val), i)
 
         # я уверен, что это работает, но проверить не могу :)
         if int(get_values(path_statistic, "impossible_levels")[0]) >= 1:
-            achievements.set_progress(1, 30)
+            award(1, 30)
 
         set_statistic(path_statistic, storage.completed_count(path_achievements),
                       key="completed_achievements", add=False)

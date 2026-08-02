@@ -2,11 +2,13 @@ import pygame
 import os
 
 from datetime import datetime, date
+from threading import Thread
 
 from . import storage
 from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
     custom_font, get_font, present, get_events, design_size, put_sprite, draw_panel, \
     notify, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT, fit_size
+
 
 #: Карточка титула — картинка square_*.png, отсюда и её размер
 CARD_WIDTH = 500
@@ -33,8 +35,10 @@ ROW_REWARD = 170
 def sort_achievements(rows, columns):
     """Порядок достижений на экране: выполненные наверху.
 
-    Колонки берём по именам, а не по номерам: вручную проставленные номера
-    уже разъезжались при изменении схемы.
+    Колонки берём по именам, а не по номерам. Раньше номера были вписаны
+    вручную, и после появления колонки gamejolt_id всё съехало: главным
+    ключом стала сложность вместо прогресса, из-за чего выполненные
+    достижения тонули в общем списке.
     """
 
     def key(row):
@@ -266,7 +270,7 @@ class Achievements:
             present()
             clock.tick(self.fps)
 
-    def set_progress(self, number, i, add=False):
+    def set_progress(self, number, i, add=False, user=None):
         """Установить прогресс"""
         current = storage.progress(self.path_achievements, i)
         if current is None or current == 1:
@@ -279,15 +283,33 @@ class Achievements:
         if result != 1:
             return
 
-        xp, _title, _gjid, name, image = storage.complete(
+        xp, _title, gjid, name, image = storage.complete(
             self.path_achievements, i, datetime.now().date().strftime("%d.%m.%Y"))
         set_statistic(self.path_statistic, xp)
+
+        if user:
+            # Трофей уезжает отдельным потоком: запрос идёт через urllib и
+            # ждёт ответа до пяти секунд, а стоит он посреди кадра — игра на
+            # это время замирала ровно в момент получения достижения.
+            # Не доехавшее уедет при следующем запуске, отметка sync для того
+            # и нужна.
+            Thread(target=self.sync, args=(user, i, gjid), daemon=True).start()
 
         # Плашку показываем отсюда: тогда её видно на том экране, где
         # достижение и получено, а не только по возвращении в меню
         notify(name, image, number=i)
 
         return True
+
+    def sync(self, user, i, gjid):
+        """Отправить трофей в GameJolt; вызывается из отдельного потока"""
+        try:
+            synced = user.add_achieved(gjid)
+        except Exception:
+            synced = False  # сеть подвела — отправим при следующем запуске
+
+        if synced:
+            storage.set_sync(self.path_achievements, i, True)
 
 class Titles:
     """Титульная"""
@@ -380,6 +402,7 @@ class Titles:
         relayout()
 
         while True:
+            # Ширина холста идёт за окном — пересобираем привязанное к краям
             if self.size != design_size():
                 self.size = design_size()
                 relayout()

@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
     add_fon, load_image, extract_files, custom_font, get_font, draw_panel, fit_size, \
-    present, get_events, design_size, draw_cover
+    present, get_events, design_size, draw_cover, package
 
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
 #: пикселях за секунду. Раньше стрелка сдвигалась на 2 пикселя за кадр,
@@ -45,19 +45,23 @@ class Menu:
     """Главное меню"""
 
     sound_screensaver = os.path.join("data", os.path.join("sound", "screensaver.wav"))
-    package = os.path.join("data", os.path.join("packages", "files.zip"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
-    def __init__(self, screen, fps, path):
+    def __init__(self, screen, fps, path, nickname=None, offline=False):
         self.path_config, self.path_achievements, self.path_statistic, self.path = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json"), path
         self.screen, self.fps, self.size, self.n = screen, fps, design_size(self.path_config), 0
         self.path_screensaver = os.path.join("data",
                                              os.path.join("video", f"screensaver{self.size[1]}.mp4"))
+        # Ник есть только там, где игра знает игрока по имени — то есть в
+        # сборке для GameJolt и только после входа. Метка offline тоже: без
+        # GameJolt сообщать не о чем.
+        self.nickname = nickname
+        self.offline = offline
 
     def screensaver(self):
         """Заставка"""
@@ -82,7 +86,7 @@ class Menu:
                 if event.type == pygame.QUIT:
                     terminate()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_DELETE:
-                    extract_files(self.package, self.path, a=True)
+                    extract_files(package(), self.path, a=True)
 
             if img is not None:
                 # Кадр занимает экран целиком: видео снято под 16:9, и на
@@ -141,8 +145,10 @@ class Menu:
 
         if not int(get_values(self.path_statistic, "mission")[0]) > 1:
             text_menu.append(
-                ['Чтобы открыть все режимы, пройди "Пролог"', (255, 255, 255), 0, self.size[1] - 25,
-                 25, 2])
+                ['Чтобы открыть все режимы, пройди "Пролог"', (255, 255, 255), 0,
+                 self.size[1] - (150 if self.size[1] == 768 else 250), 25, 2])
+        if self.offline:
+            text_menu.append(['offline', (255, 255, 255), 0, self.size[1] - 25, 25, 2])
         while True:
             # Ширина холста идёт за пропорцией окна, поэтому всё, что
             # привязано к краям, пересобираем, когда окно потянули
@@ -283,9 +289,9 @@ class Menu:
                 self.screen.blit(
                     get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
-            # text = get_font(self.font_1, 50).render(self.nickname, True, (255, 255, 255))
-            # text_rect = text.get_rect()
-            # self.screen.blit(text, (self.size[0] - tuple(text_rect)[2], 0))
+            if self.nickname:
+                text = get_font(self.font_1, 50).render(self.nickname, True, (255, 255, 255))
+                self.screen.blit(text, text.get_rect(topright=(self.size[0], 0)))
 
             present()
             clock.tick(self.fps)

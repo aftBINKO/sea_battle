@@ -17,9 +17,7 @@ import pygame
 sys.path.insert(0, os.getcwd())
 
 from data.python import main_functions as mf
-from data.python.main_functions import extract_files, set_values
-
-ARCHIVE = os.path.join("data", "packages", "files.zip")
+from data.python.main_functions import extract_files, package, set_values
 
 #: Ширины холста, на которых проверяем вёрстку: от 4:3 до 32:9
 WIDTHS = (1024, 1200, 1366, 1700, 2048, 2400, 2731)
@@ -38,7 +36,9 @@ class Quit(Exception):
 def start(statistic=None):
     """Развернуть сохранение, открыть окно; вернуть путь и холст"""
     path = tempfile.mkdtemp(prefix="sea-battle-check-")
-    extract_files(ARCHIVE, path, a=True)
+    # Пакет спрашиваем здесь, а не при импорте: сборка для GameJolt
+    # подменяет его, когда подключается её модуль
+    extract_files(package(), path, a=True)
 
     set_values(os.path.join(path, "config.json"), {"version": mf.VERSION})
     if statistic:
@@ -71,13 +71,10 @@ def patch_events(events, keep_terminate=False):
 
 
 def make_menu(canvas, fps, path):
-    """У ветки для GameJolt в меню ещё ник и признак сети"""
+    """Главное меню; ник и метка offline — как в сборке для GameJolt"""
     from data.python.menu import Menu
 
-    try:
-        return Menu(canvas, fps, path, "Игрок", False)
-    except TypeError:
-        return Menu(canvas, fps, path)
+    return Menu(canvas, fps, path, "Игрок", offline=True)
 
 
 def report(name, problems):

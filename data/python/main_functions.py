@@ -1,7 +1,7 @@
-from datetime import datetime
 from zipfile import ZipFile
 
 import tempfile
+import datetime
 import pygame
 import json
 import sys
@@ -9,9 +9,23 @@ import os
 
 from . import storage
 
-#: Версия файла сохранения. При несовпадении config.json пересобирается из
-#: эталонного, а знакомые значения переносятся — так добавляются новые ключи.
 VERSION = "1.4"
+
+#: Эталонные сохранения. У сборки для GameJolt свой набор достижений, поэтому
+#: и пакет свой: её модуль подменяет этот путь при подключении.
+_package = os.path.join("data", os.path.join("packages", "files_github.zip"))
+
+
+def use_package(name):
+    """Взять эталонные сохранения из другого пакета"""
+    global _package
+
+    _package = os.path.join("data", os.path.join("packages", name))
+
+
+def package():
+    """Путь к эталонным сохранениям этой сборки"""
+    return _package
 
 
 def terminate():
@@ -242,8 +256,9 @@ def create_sprite(sprite, name, x, y, group, transform=None):
 def add_fon(theme_value, size):
     """Функция ставит фон"""
     return pygame.transform.scale(load_image("fon_2.png"), size) if not (theme_value == "day" or (
-            theme_value == "by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")
-                                                         ) <= 18)) else pygame.transform.scale(
+            theme_value == "by_time_of_day" and 8 <= int(
+        datetime.datetime.now().time().strftime("%H")
+    ) <= 18)) else pygame.transform.scale(
         load_image("fon_1.png"), size)
 
 
@@ -583,7 +598,7 @@ def create_window(path):
         old_values = get_values(path_config, a=True, d=True)
         old_values["version"] = VERSION
 
-        extract_files(os.path.join("data", os.path.join("packages", "files.zip")), path,
+        extract_files(package(), path,
                       "config.json")
 
         set_values(path_config, old_values)
@@ -628,6 +643,7 @@ def create_window(path):
     _fit_view()
 
     return _canvas, int(fps)
+
 
 
 #: Плашка с наградой: выезжает сверху, ждёт и уезжает обратно. Рисует её

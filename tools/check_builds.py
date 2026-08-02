@@ -1,0 +1,98 @@
+"""Один код — две сборки: с модулем GameJolt и без него.
+
+Различия между версиями держатся на двух вещах: есть ли data/python/gamejolt.py
+и какая база достижений лежит в files.zip. Проверяем, что игра собирается и
+работает в обеих конфигурациях, а не только в той, где модуль на месте.
+"""
+import importlib
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from harness import report
+
+MODULE = Path("data/python/gamejolt.py")
+
+#: Что запускаем внутри каждой сборки. Отдельным процессом: модуль либо
+#: подключён, либо нет, в одном процессе так не переключить.
+PROBE = """
+import sys
+sys.path.insert(0, "tools")
+from harness import start
+from data.python import storage
+
+try:
+    from data.python import gamejolt
+except ImportError:
+    gamejolt = None
+
+path, canvas = start()
+from data.python.achievements import Achievements
+from data.python.menu import Menu
+
+achievements = Achievements(canvas, 60, path)
+player = gamejolt.sign_in() if gamejolt else None
+menu = Menu(canvas, 60, path, player.username if player else None,
+            offline=gamejolt is not None and player is None)
+
+print("модуль:", "есть" if gamejolt else "нет")
+print("вход:", "выполнен" if player else "офлайн")
+print("метка offline:", "показана" if menu.offline else "скрыта")
+print("колонок в проверке базы:", len(storage.REQUIRED_COLUMNS))
+print("достижений:", len(achievements.achievements))
+print("выдача:", achievements.set_progress(1, 15, True, user=player))
+print("несуществующее:", achievements.set_progress(1, 999, True, user=player))
+"""
+
+
+def run_probe(label):
+    probe = Path(tempfile.mkdtemp()) / "probe.py"
+    probe.write_text(PROBE, encoding="utf-8")
+    result = subprocess.run([sys.executable, "-X", "utf8", str(probe)],
+                            capture_output=True, text=True, encoding="utf-8")
+    print(f"  --- сборка {label} ---")
+    for line in result.stdout.splitlines():
+        if not line.startswith("pygame"):
+            print(f"    {line}")
+    if result.returncode:
+        print(result.stderr[-800:])
+
+    return result.returncode, result.stdout
+
+
+problems = []
+
+code, with_module = run_probe("для GameJolt")
+if code:
+    problems.append("сборка с модулем не работает")
+
+# Прячем модуль и повторяем — так выглядит сборка для GitHub
+hidden = Path(tempfile.mkdtemp()) / "gamejolt.py"
+shutil.move(MODULE, hidden)
+for cache in Path("data/python/__pycache__").glob("gamejolt.*"):
+    cache.unlink()
+try:
+    code, without = run_probe("для GitHub")
+    if code:
+        problems.append("сборка без модуля не работает")
+finally:
+    shutil.move(hidden, MODULE)
+
+for label, output, expect in (("с модулем", with_module, ("модуль: есть", "колонок в проверке базы: 11")),
+                              ("без модуля", without, ("модуль: нет", "колонок в проверке базы: 9",
+                                                       "метка offline: скрыта"))):
+    for line in expect:
+        if line not in output:
+            problems.append(f"{label}: нет строки «{line}»")
+
+if "выдача: True" not in with_module or "выдача: True" not in without:
+    problems.append("достижение не выдалось")
+if "несуществующее: None" not in with_module or "несуществующее: None" not in without:
+    problems.append("несуществующее достижение не прошло молча")
+
+importlib.invalidate_caches()
+sys.exit(report("две сборки из одного кода", problems))

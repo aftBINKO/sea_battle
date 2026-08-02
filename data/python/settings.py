@@ -1,7 +1,7 @@
 from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
     add_fon, set_values, custom_font, get_font, scale_logo, \
     present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite, \
-    SETTING_VALUES, SCREEN_SIZES, fit_size
+    SETTING_VALUES, SCREEN_SIZES, fit_size, package
 
 import webbrowser
 import pygame
@@ -47,7 +47,6 @@ class Settings:
 
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
-    package = os.path.join("data", os.path.join("packages", "files.zip"))
 
     def __init__(self, screen, fps, path):
         self.path_config = os.path.join(path, "config.json")
@@ -360,7 +359,7 @@ class Settings:
                             result, values = True, ["statistic.json", "achievements.sqlite"]
 
                         if result:
-                            extract_files(self.package, self.path, *values)
+                            extract_files(package(), self.path, *values)
                             terminate()  # сохранения переписаны, читать их заново
 
                 elif event.type == pygame.KEYDOWN:
@@ -445,12 +444,17 @@ class About:
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
-    def __init__(self, screen, fps, path_config):
+    def __init__(self, screen, fps, path_config, award=None):
         self.screen, self.fps, self.path_config = screen, fps, path_config
         self.size = design_size(path_config)
 
+        # Достижения выдаёт сам экран, а не тот, кто его открыл: иначе они
+        # доставались игроку только при выходе отсюда, вместе с плашкой
+        self.award = award or (lambda *values: None)
+
     def menu(self):
         """Меню с информацией"""
+        self.award(1, 35, True)  # «Мы старались» — за то, что заглянул
         fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         clock = pygame.time.Clock()
@@ -514,22 +518,27 @@ class About:
                         if discord.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()
                             link = "https://discord.gg/scu923dpdA"
+                            self.award(1, 32, True)
 
                         elif vk.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()
                             link = "https://vk.ru/aftcis"
+                            self.award(1, 32, True)
 
                         elif yandex.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()
                             link = "https://yandex.ru"
+                            self.award(1, 32, True)
 
                         elif pygame_sprite.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()
                             link = "https://www.pygame.org"
+                            self.award(1, 32, True)
 
                         elif thank.rect.collidepoint(event.pos):
                             pygame.mixer.Sound(self.enter).play()
                             link = "https://www.donationalerts.com/r/binko"
+                            self.award(1, 31, True)
 
                         if link is not None:
                             # Отдельным потоком: запуск браузера отдаёт
