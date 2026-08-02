@@ -29,10 +29,15 @@ def run():
     # получим путь к документам пользователя
     buf = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
     ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)
-    path = buf.value
+    path = os.path.join(buf.value, "Sea Battle")
+
+    # Папка у обеих версий называется одинаково, но лежит в разных местах:
+    # достижения у них разные, и одно сохранение на двоих не годится
+    if gamejolt:
+        path = gamejolt.save_directory(path)
 
     """Основные переменные"""
-    path, archive, cfg, ach, stat = os.path.join(path, "Sea Battle"), package(), \
+    archive, cfg, ach, stat = package(), \
         "config.json", "achievements.sqlite", "statistic.json"
     path_config, path_achievements, path_statistic = os.path.join(path, cfg), os.path.join(
         path, ach), os.path.join(path, stat)

@@ -13,11 +13,12 @@
 import hashlib
 import json
 import os
+import shutil
 import urllib.parse
 import urllib.request
 
 from . import storage
-from .main_functions import use_package
+from .main_functions import foreign_achievements, package, use_package
 
 #: Игра на GameJolt
 GAME_ID = 790394
@@ -44,6 +45,40 @@ API = "http://gamejolt.com/api/game/v1"
 # сюда не годится: под номером колонки лежало бы соседнее поле
 storage.require_columns("gamejolt_id", "sync")
 use_package("files_gamejolt.zip")
+
+
+def save_directory(shared):
+    """Куда эта версия кладёт сохранение.
+
+    Версии живут на разных площадках, но папка у них называлась одинаково и
+    лежала в одном месте — «Документы/Sea Battle», — поэтому они наступали
+    друг другу на сохранения: достижений у них разное число, и база одной в
+    другой не годится. Эксклюзивная версия хранит своё в AppData, под тем же
+    именем.
+    """
+    root = os.environ.get("APPDATA") or os.path.dirname(shared)
+    path = os.path.join(root, os.path.basename(shared))
+
+    if not os.path.isdir(path) and os.path.isdir(shared):
+        adopt(shared, path)
+
+    return path
+
+
+def adopt(shared, path):
+    """Забрать сохранение из общей папки, если оно от этой версии.
+
+    Так игрок не теряет прогресс при обновлении: до сих пор его сохранение
+    лежало в общей папке. Чужое не трогаем — оно принадлежит той версии.
+    """
+    achievements = os.path.join(shared, "achievements.sqlite")
+    if not os.path.isfile(achievements):
+        return
+
+    if not storage.is_readable(achievements) or foreign_achievements(achievements, package()):
+        return
+
+    shutil.copytree(shared, path)
 
 
 def read_credentials(filename=CREDENTIALS_FILE):
