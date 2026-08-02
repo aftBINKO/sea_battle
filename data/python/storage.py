@@ -84,6 +84,12 @@ def completed_count(path):
 WHERE progress = 1""").fetchone()[0]
 
 
+def achievement_ids(path):
+    """Номера всех достижений в базе"""
+    with connect(path) as con:
+        return {row[0] for row in con.execute("""SELECT id FROM achievements""")}
+
+
 def progress(path, achievement_id):
     """Прогресс достижения; None, если такого достижения нет"""
     with connect(path) as con:

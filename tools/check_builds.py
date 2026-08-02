@@ -65,6 +65,31 @@ print("картинок титулов нет:", ", ".join(lost) if lost else "�
 """
 
 
+#: Сборка для GitHub с сохранением от GameJolt и наоборот
+FOREIGN = """
+import os, sys, tempfile, zipfile
+sys.path.insert(0, "tools")
+from harness import start
+from data.python import main_functions as mf, storage
+
+# Чужая база: с достижениями, которых эта сборка не знает
+save = tempfile.mkdtemp()
+zipfile.ZipFile(os.path.join("data", "packages", "files_gamejolt.zip")).extractall(save)
+before = len(storage.achievement_ids(os.path.join(save, "achievements.sqlite")))
+mf.repair_saves(save, mf.package(), ("config.json", "achievements.sqlite", "statistic.json"))
+after = len(storage.achievement_ids(os.path.join(save, "achievements.sqlite")))
+print(f"чужая база подменена: {'да' if after != before else 'НЕТ'} ({before} -> {after})")
+
+# Своя — остаётся вместе с прогрессом
+save = tempfile.mkdtemp()
+zipfile.ZipFile(mf.package()).extractall(save)
+storage.set_progress(os.path.join(save, "achievements.sqlite"), 15, 1)
+mf.repair_saves(save, mf.package(), ("config.json", "achievements.sqlite", "statistic.json"))
+kept = storage.progress(os.path.join(save, "achievements.sqlite"), 15) == 1
+print(f"своя база сохранена: {'да' if kept else 'НЕТ'}")
+"""
+
+
 def run_probe(label):
     probe = Path(tempfile.mkdtemp()) / "probe.py"
     probe.write_text(PROBE, encoding="utf-8")
@@ -117,6 +142,21 @@ for label, output in (("с модулем", with_module), ("без модуля"
     for line in output.splitlines():
         if line.startswith("картинок") and "все на месте" not in line:
             problems.append(f"{label}: {line}")
+
+# Сохранение от другой версии игры: папка у них общая, и база с чужими
+# достижениями роняла экран на первой же недостающей картинке
+probe = Path(tempfile.mkdtemp()) / "foreign.py"
+probe.write_text(FOREIGN, encoding="utf-8")
+result = subprocess.run([sys.executable, "-X", "utf8", str(probe)],
+                        capture_output=True, text=True, encoding="utf-8")
+print("  --- сохранение от другой версии ---")
+for line in result.stdout.splitlines():
+    if not line.startswith("pygame"):
+        print(f"    {line}")
+if "чужая база подменена: да" not in result.stdout:
+    problems.append("чужая база не подменяется")
+if "своя база сохранена: да" not in result.stdout:
+    problems.append("своя база подменяется зря")
 
 importlib.invalidate_caches()
 sys.exit(report("две сборки из одного кода", problems))

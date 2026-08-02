@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from zipfile import ZipFile
 
 import tempfile
@@ -476,6 +477,8 @@ def repair_saves(path, archive, names):
                     raise ValueError(f"нет ключей: {', '.join(missing)}")
             elif not storage.is_readable(target):
                 raise ValueError("база достижений не читается")
+            elif foreign_achievements(target, archive):
+                raise ValueError("база достижений от другой версии игры")
         except Exception as error:
             print(f"{name} повреждён ({error}), восстанавливаем исходный")
             extract_files(archive, path, name)
@@ -488,23 +491,46 @@ def repair_saves(path, archive, names):
     return broken
 
 
+@contextmanager
+def reference_database(archive):
+    """Эталонная база достижений из пакета, распакованная во временный файл"""
+    with ZipFile(archive) as package:
+        reference = package.read("achievements.sqlite")
+
+    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as file:
+        file.write(reference)
+        path = file.name
+
+    try:
+        yield path
+    finally:
+        os.unlink(path)
+
+
 def sync_achievement_texts(path_achievements, archive):
     """Обновить названия и описания достижений из эталонной базы.
 
     Миграция версии переносит только config.json, поэтому переименованное
     достижение у старых игроков так и осталось бы под прежним именем.
     """
-    with ZipFile(archive) as package:
-        reference = package.read("achievements.sqlite")
+    with reference_database(archive) as reference:
+        return storage.update_texts(path_achievements, storage.texts(reference))
 
-    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as file:
-        file.write(reference)
-        reference_path = file.name
 
+def foreign_achievements(path_achievements, archive):
+    """Есть ли в базе достижения, которых эта сборка не знает.
+
+    Версии для GitHub и для GameJolt пишут в одну папку сохранений, а
+    достижений у них разное число. Проверки колонок мало: у базы от GameJolt
+    их даже больше, чем нужно сборке для GitHub, и та бралась за неё охотно —
+    а потом падала на первой же картинке достижения, которого у неё нет.
+    """
     try:
-        return storage.update_texts(path_achievements, storage.texts(reference_path))
-    finally:
-        os.unlink(reference_path)
+        with reference_database(archive) as reference:
+            return not storage.achievement_ids(path_achievements) <= \
+                storage.achievement_ids(reference)
+    except Exception:
+        return False  # прочесть не вышло — этим займётся проверка читаемости
 
 
 #: Меньше этого окно не даёт сделать: дальше подписи уже нечитаемы
