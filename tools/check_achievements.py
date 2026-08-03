@@ -38,7 +38,7 @@ def battle_events():
         return escape()
 
     if plan[0] == "партия доиграна":
-        play.n_player = 20  # все корабли противника потоплены
+        play.hits_by_player = 20  # все корабли противника потоплены
 
     return []
 

@@ -32,21 +32,21 @@ class Probe(custom_map.Customization):
 
 
 def fleet():
-    return sorted(tuple(sorted(ship.cells)) for ship in custom_map.all_sprites
+    return sorted(tuple(sorted(ship.cells)) for ship in custom_map.ship_group
                   if ship.installed_map)
 
 
 def check_place(step):
     """Флот стоит по клеткам текущей сетки"""
     game = holder["self"]
-    placed = [ship for ship in custom_map.all_sprites if ship.installed_map]
+    placed = [ship for ship in custom_map.ship_group if ship.installed_map]
     occupied = sum(sum(row) for row in custom_map.board)
 
     bad = []
     if len(placed) != 10:
         bad.append(f"кораблей {len(placed)} вместо 10")
-    if custom_map.test_007 != 10:
-        bad.append(f"счётчик {custom_map.test_007}")
+    if custom_map.placed_count != 10:
+        bad.append(f"счётчик {custom_map.placed_count}")
     if occupied != 20:
         bad.append(f"занято клеток {occupied} вместо 20")
 
@@ -102,7 +102,7 @@ print(f"  расстановка сохранилась: {'да' if fleet() == h
 random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
 play.BOT_SHOT_DELAY = 0  # бот стреляет каждый кадр, а не раз в 450 мс
 
-board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).bir()
+board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).result()
 
 
 class Stub:
@@ -111,7 +111,7 @@ class Stub:
     def __init__(self, *a, **k):
         pass
 
-    def bir(self):
+    def result(self):
         return board, pygame.sprite.Group(), [list(ship) for ship in positions]
 
 
@@ -135,7 +135,7 @@ def marks():
     """Что нарисовано на полях"""
     game = holder["self"]
 
-    return ({sprite.pos for sprite in play.image_popal_bot_group},
+    return ({sprite.pos for sprite in play.bot_hit_group},
             {cell.pos for cell in game.all_sprites_1 if painted(cell, game)},
             {cell.pos for cell in game.all_sprites_2 if painted(cell, game)},
             {(sprite.rect.x, sprite.rect.y) for sprite in game.ships})
@@ -193,7 +193,7 @@ def battle_events():
         resize(BATTLE_WIDTHS[resizes[0] % len(BATTLE_WIDTHS)])
         return []
 
-    if play.num % 2 == 0 and CELLS:
+    if play.turn % 2 == 0 and CELLS:
         cell = holder["self"].layout_bot.cell_rect(*CELLS.pop())
         return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
                                    pos=(cell.centerx, cell.centery))]

@@ -75,7 +75,7 @@ screens = [
     ("обучение", lambda: Instruction(canvas, fps, path).menu()),
     ("задания", lambda: Play(canvas, fps, path).menu()),
     ("завершение", lambda: GameOver(canvas, fps, path, True, 14, 300, 3)),
-    ("расстановка", lambda: Customization(canvas, fps, path, True).bir()),
+    ("расстановка", lambda: Customization(canvas, fps, path, True).result()),
     ("бой", lambda: PlayWithBot(canvas, fps, path, 300, 3, True, None, "Игрок")),
 ]
 

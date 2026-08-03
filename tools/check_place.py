@@ -35,22 +35,22 @@ for w, h in ((1366, 768), (1920, 1080)):
           f"{'влезает' if widest + pad * 2 <= panel_area.width else 'НЕ ВЛЕЗАЕТ'}")
 
     # клетки поля и корабль, поставленный в клетку (2, 3)
-    cm.up_per()
+    cm.reset_board()
     for i in range(10):
         for g in range(10):
             rect = layout.cell_rect(i, g)
-            cm.Cell((i, g), cell, rect.x, rect.y, (0, 0, 0), cm.all_sprites_cell)
+            cm.Cell((i, g), cell, rect.x, rect.y, (0, 0, 0), cm.cell_group)
 
-    ship = cm.Ship(ship_cell, 3, 0, 0, cm.all_sprites)
+    ship = cm.Ship(ship_cell, 3, 0, 0, cm.ship_group)
     target = layout.cell_rect(2, 3)
     ship.rect.x, ship.rect.y = target.x + cm.SHIP_SEGMENT_GAP // 2, \
         target.y + cm.SHIP_SEGMENT_GAP // 2
     ship.hover = True
 
-    probes = ship.return_pos()
+    probes = ship.segment_points()
     hit = []
     for point in probes:
-        for c in cm.all_sprites_cell:
+        for c in cm.cell_group:
             if c.rect.collidepoint(point):
                 hit.append(c.pos)
                 break
@@ -65,10 +65,10 @@ for w, h in ((1366, 768), (1920, 1080)):
 
 # безопасная зона: ставим корабли вплотную и по диагонали
 print("=== безопасная зона ===")
-cm.up_per()
+cm.reset_board()
 cm.board[3][3] = 1
 for name, cells in (("вплотную сбоку", [(4, 3)]),
                     ("по диагонали", [(4, 4)]),
                     ("через клетку", [(5, 3)])):
-    allowed = cm.test_board(cells, 1)
+    allowed = cm.cells_free(cells, 1)
     print(f"  {name:16} -> {'разрешено' if allowed else 'запрещено'}")
