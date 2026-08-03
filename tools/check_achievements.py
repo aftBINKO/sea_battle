@@ -15,6 +15,15 @@ path, canvas = start()
 
 plan = [None]
 frame = [0]
+holder = {}
+
+
+class Probe(play.PlayWithBot):
+    """Ход партии теперь у экрана, а не в модуле — берём ссылку на экран"""
+
+    def map_draw(self):
+        holder["self"] = self
+        super().map_draw()
 
 
 def escape():
@@ -37,8 +46,9 @@ def battle_events():
     if plan[0] == "выход из боя":
         return escape()
 
-    if plan[0] == "партия доиграна":
-        play.hits_by_player = 20  # все корабли противника потоплены
+    if plan[0] == "партия доиграна" and "self" in holder:
+        # все корабли противника потоплены
+        holder["self"].battle.hits_by_player = 20
 
     return []
 
@@ -52,9 +62,10 @@ for outcome, expected in (("выход с расстановки", False),
                           ("выход из боя", False),
                           ("партия доиграна", True)):
     plan[0], frame[0] = outcome, 0
+    holder.clear()
     resize(1366)
 
-    game = play.PlayWithBot(canvas, 200, path, 300, 3, True, None, "Игрок")
+    game = Probe(canvas, 200, path, 300, 3, True, None, "Игрок")
     ok = game.finished == expected
 
     print(f"  {outcome}: достижение выдаётся = {game.finished}, ждали {expected} — "

@@ -91,10 +91,13 @@ try:
 except (Done, SystemExit):
     pass
 
-check_place("в конце")
-if fleet() != holder.get("fleet"):
+# Экран закрыт и свои спрайты отпустил, поэтому в конце сверяем не их, а то,
+# что он отдаёт бою: клетки поставленных кораблей.
+final = sorted(tuple(sorted(cells)) for cells in holder["self"].placement.placed_cells)
+if final != holder.get("fleet"):
     problems.append("расстановка изменилась при пересборке")
-print(f"  расстановка сохранилась: {'да' if fleet() == holder.get('fleet') else 'НЕТ'}")
+print(f"  расстановка сохранилась: {'да' if final == holder.get('fleet') else 'НЕТ'} "
+      f"({len(final)} кораблей после закрытия экрана)")
 
 
 # --- бой -------------------------------------------------------------------
@@ -112,7 +115,7 @@ class Stub:
         pass
 
     def result(self):
-        return board, pygame.sprite.Group(), [list(ship) for ship in positions]
+        return board, [list(ship) for ship in positions]
 
 
 play.Customization = Stub
@@ -135,7 +138,7 @@ def marks():
     """Что нарисовано на полях"""
     game = holder["self"]
 
-    return ({sprite.pos for sprite in play.bot_hit_group},
+    return ({sprite.pos for sprite in game.battle.bot_hit_group},
             {cell.pos for cell in game.all_sprites_1 if painted(cell, game)},
             {cell.pos for cell in game.all_sprites_2 if painted(cell, game)},
             {(sprite.rect.x, sprite.rect.y) for sprite in game.ships})
@@ -150,10 +153,12 @@ def expected():
             cell = game.layout.cell_rect(column, row)
             ships.add((cell.x + 1, cell.y + 1))
 
-    return ({pos for pos in play.open_cell_bot if game.board[pos[1]][pos[0]] == 1},
-            {pos for pos in list(play.open_cell_bot) + list(play.marked_player)
+    state = game.battle
+
+    return ({pos for pos in state.open_cell_bot if game.board[pos[1]][pos[0]] == 1},
+            {pos for pos in list(state.open_cell_bot) + list(state.marked_player)
              if game.board[pos[1]][pos[0]] == 0},
-            set(play.open_cell_player),
+            set(state.open_cell_player),
             ships)
 
 
@@ -193,7 +198,7 @@ def battle_events():
         resize(BATTLE_WIDTHS[resizes[0] % len(BATTLE_WIDTHS)])
         return []
 
-    if play.turn % 2 == 0 and CELLS:
+    if holder["self"].battle.turn % 2 == 0 and CELLS:
         cell = holder["self"].layout_bot.cell_rect(*CELLS.pop())
         return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
                                    pos=(cell.centerx, cell.centery))]
@@ -211,6 +216,32 @@ except Done:
     pass
 
 print(f"  бой: {checked[0]} сверок за партию, пересборок {resizes[0]}, "
-      f"выстрелов игрока {len(play.open_cell_player)}, бота {len(play.open_cell_bot)}")
+      f"выстрелов игрока {len(holder['self'].battle.open_cell_player)}, "
+      f"бота {len(holder['self'].battle.open_cell_bot)}")
+
+# Две партии не мешают друг другу: ход боя лежит в объекте, а не переменными
+# уровня модуля. Пока он был в модуле, вторая партия в том же процессе
+# начиналась бы с чужими выстрелами, и её спасал только reset_game().
+print()
+print("=== две партии независимы ===")
+first, second = play.Battle(), play.Battle()
+first.open_cell_player.append((0, 0))
+first.turn = 7
+first.hits_by_player = 3
+first.bot_hit_group.add(pygame.sprite.Sprite())
+
+separate = []
+if second.open_cell_player or second.turn or second.hits_by_player:
+    separate.append("вторая партия унаследовала ход первой")
+if len(second.bot_hit_group):
+    separate.append("отметки попаданий общие")
+if len(first.open_cell_player) != 1 or first.turn != 7:
+    separate.append("первая партия потерялась")
+
+print(f"  первая: ход {first.turn}, выстрелов {len(first.open_cell_player)}, "
+      f"отметок {len(first.bot_hit_group)}; вторая: ход {second.turn}, "
+      f"выстрелов {len(second.open_cell_player)}, отметок {len(second.bot_hit_group)} — "
+      f"{'не пересекаются' if not separate else '; '.join(separate)}")
+problems.extend(separate)
 
 sys.exit(report("пересборка поля", problems))

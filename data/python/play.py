@@ -7,83 +7,78 @@ import pygame as pg
 import os
 import random
 
-display_width = 0
-display_height = 0
-
 #: Пауза между выстрелами бота, мс. Ход считается каждый кадр, и без
 #: паузы серия попаданий проходила бы за доли секунды — игрок не успевал
 #: увидеть, куда именно стрелял противник.
 BOT_SHOT_DELAY = 450
 
-open_cell_player = []
-open_cell_bot = []
-
-#: Клетки вокруг потопленного корабля игрока: их обводят, но в open_cell_bot
-#: не пишут — бот по ним ещё может выстрелить. Помним отдельно, чтобы
-#: восстановить отметки, когда поле пересобирают под новую ширину окна.
-marked_player = []
-
-ship_cells_bot = []
-ship_cells_player = []
-
-bot_hit_group = pg.sprite.Group()
-
-turn = 0
-
-hits_by_bot = 0
-hits_by_player = 0
-
-
 #: Соседи клетки — в том же порядке, в каком их обводили раньше
 NEIGHBOURS = ((-1, -1), (-1, 1), (-1, 0), (1, -1), (1, 1), (1, 0), (0, -1), (0, 1))
 
 
-def sunk_around(side=0):
-    """Клетки вокруг кораблей, потопленных к этому моменту.
+class Battle:
+    """Ход партии: чей ход, кто куда стрелял, что уже потоплено.
 
-    side 0 — корабли бота под выстрелами игрока, иначе наоборот. Потопленный
-    корабль вычёркивается из списка, поэтому обводится он ровно один раз.
+    Раньше всё это лежало переменными уровня модуля, а клетки правили их
+    через `global`. Из-за этого партия существовала в одном экземпляре на
+    процесс, и `reset_game()` был нужен только затем, чтобы вернуть модуль
+    в исходное состояние перед следующим боем.
+
+    Хранится клетками, а не пикселями: поэтому партия переживает
+    растягивание окна, при котором все спрайты полей собираются заново.
     """
-    if side == 0:
-        ships, shots = ship_cells_bot, open_cell_player
-    else:
-        ships, shots = ship_cells_player, open_cell_bot
 
-    around = []
-    # Обходим копию: ниже потопленный корабль вычёркивается из списка, а
-    # правка списка на ходу заставляет цикл перескочить через следующий
-    for ship in list(ships):
-        if not all(cell in shots for cell in ship):
-            continue
+    def __init__(self):
+        #: Клетки, по которым стрелял игрок и по которым стрелял бот
+        self.open_cell_player = []
+        self.open_cell_bot = []
 
-        for column, row in ship:
-            for dx, dy in NEIGHBOURS:
-                x, y = column + dx, row + dy
-                if 0 <= x <= 9 and 0 <= y <= 9 and (x, y) not in shots:
-                    around.append((x, y))
+        #: Клетки вокруг потопленного корабля игрока: их обводят, но в
+        #: open_cell_bot не пишут — бот по ним ещё может выстрелить. Помним
+        #: отдельно, чтобы восстановить отметки при пересборке поля.
+        self.marked_player = []
 
-        ships.remove(ship)
+        #: Живые корабли: потопленный отсюда вычёркивается
+        self.ship_cells_bot = []
+        self.ship_cells_player = []
 
-    return around
+        #: Отметки попаданий бота по полю игрока
+        self.bot_hit_group = pg.sprite.Group()
 
+        #: Чётный ход — стреляет игрок, нечётный — бот
+        self.turn = 0
 
-def reset_game():
-    global open_cell_player, open_cell_bot, marked_player, turn, ship_cells_bot, hits_by_bot, hits_by_player, ship_cells_player
+        self.hits_by_bot = 0
+        self.hits_by_player = 0
 
-    open_cell_player = []
-    open_cell_bot = []
-    marked_player = []
+    def sunk_around(self, side=0):
+        """Клетки вокруг кораблей, потопленных к этому моменту.
 
-    ship_cells_bot = []
-    ship_cells_player = []
+        side 0 — корабли бота под выстрелами игрока, иначе наоборот.
+        Потопленный корабль вычёркивается из списка, поэтому обводится он
+        ровно один раз.
+        """
+        if side == 0:
+            ships, shots = self.ship_cells_bot, self.open_cell_player
+        else:
+            ships, shots = self.ship_cells_player, self.open_cell_bot
 
-    turn = 0
+        around = []
+        # Обходим копию: ниже потопленный корабль вычёркивается из списка, а
+        # правка списка на ходу заставляет цикл перескочить через следующий
+        for ship in list(ships):
+            if not all(cell in shots for cell in ship):
+                continue
 
-    hits_by_bot = 0
-    hits_by_player = 0
+            for column, row in ship:
+                for dx, dy in NEIGHBOURS:
+                    x, y = column + dx, row + dy
+                    if 0 <= x <= 9 and 0 <= y <= 9 and (x, y) not in shots:
+                        around.append((x, y))
 
-    for i in bot_hit_group:
-        i.kill()
+            ships.remove(ship)
+
+        return around
 
 
 #: Куда растёт корабль от первой клетки: вправо, вниз, влево, вверх
@@ -136,11 +131,12 @@ class Bot:
         """Поле бота и клетки его кораблей"""
         return self.board, self.ships
 
-    def shoot(self):
+    def shoot(self, shots):
+        """Куда бот стреляет; клетка сразу попадает в shots"""
         # Клетки, по которым уже стреляли, из подсказки выбрасываем: в них
         # мог попасть случайный выстрел. Раньше следующая строка брала
         # known_cells[0] у опустевшего списка и роняла игру по IndexError.
-        while self.known_cells and self.known_cells[0] in open_cell_bot:
+        while self.known_cells and self.known_cells[0] in shots:
             del self.known_cells[0]
 
         if self.known_cells and random.choice(self.hint_chance) == 1:
@@ -148,13 +144,13 @@ class Bot:
         else:
             # Перебор наугад крутился бы вечно, когда свободных клеток нет
             free = [(x, y) for x in range(10) for y in range(10)
-                    if (x, y) not in open_cell_bot]
+                    if (x, y) not in shots]
             if not free:
                 return None
 
             rect = random.choice(free)
 
-        open_cell_bot.append(rect)
+        shots.append(rect)
         return rect
 
 
@@ -183,8 +179,9 @@ class Cell(pg.sprite.Sprite):
     hit_image = load_image("popal.png")
     miss_image = load_image("nepopal.png")
 
-    def __init__(self, rect, size, x, y, theme, *op):
+    def __init__(self, battle, rect, size, x, y, theme, *op):
         super().__init__(*op)
+        self.battle = battle
         self.color = theme
         self.pos = rect
         self.size = size
@@ -195,43 +192,44 @@ class Cell(pg.sprite.Sprite):
         self.rect.y = y + 1
 
     def update(self, board, event, mode=CLICK):
-        global turn, hits_by_bot, hits_by_player
+        state = self.battle
         if mode == BOT_SHOT:
             if self.pos == event:
                 if board[event[1]][event[0]] == 1:
-                    HitMark(self.pos, self.size, self.rect.x, self.rect.y, bot_hit_group)
-                    hits_by_bot += 1
+                    HitMark(self.pos, self.size, self.rect.x, self.rect.y,
+                            state.bot_hit_group)
+                    state.hits_by_bot += 1
 
                 else:
                     self.image = pg.transform.scale(Cell.miss_image,
                                                     (self.size - 1, self.size - 1))
-                    turn += 1
+                    state.turn += 1
 
         elif mode == AROUND_OWN:
             for cell in event:
                 if self.pos == cell:
                     self.image = pg.transform.scale(Cell.miss_image,
                                                     (self.size - 1, self.size - 1))
-                    marked_player.append(self.pos)
+                    state.marked_player.append(self.pos)
 
         elif mode == AROUND_ENEMY:
             for cell in event:
                 if self.pos == cell:
                     self.image = pg.transform.scale(Cell.miss_image,
                                                     (self.size - 1, self.size - 1))
-                    open_cell_player.append(self.pos)
+                    state.open_cell_player.append(self.pos)
 
         else:
             if event.type == pg.MOUSEBUTTONDOWN and event.button == 1 and self.rect.collidepoint(
-                    event.pos) and self.pos not in open_cell_player:
+                    event.pos) and self.pos not in state.open_cell_player:
                 if board[self.pos[1]][self.pos[0]] == 1:
                     self.image = pg.transform.scale(Cell.hit_image, (self.size - 1, self.size - 1))
-                    hits_by_player += 1
+                    state.hits_by_player += 1
                 else:
                     self.image = pg.transform.scale(Cell.miss_image,
                                                     (self.size - 1, self.size - 1))
-                    turn += 1
-                open_cell_player.append(self.pos)
+                    state.turn += 1
+                state.open_cell_player.append(self.pos)
 
 
 class GameOver:
@@ -346,8 +344,7 @@ class PlayWithBot:
 
     def __init__(self, screen, fps, path, xp, difficulty, theme, mission=None, name="Игрок"):
 
-        reset_game()
-        global ship_cells_bot, ship_cells_player
+        self.battle = Battle()
 
         #: Дошла ли партия до конца. Достижения за режим выдаются по нему:
         #: раньше их получали за один заход на расстановку и выход оттуда.
@@ -359,12 +356,12 @@ class PlayWithBot:
             self.t = (0, 0, 0), (255, 255, 255)
 
         try:
-            self.board, self.ships, ship_cells_player = Customization(screen, fps, path,
-                                                                         theme).result()
+            self.board, self.battle.ship_cells_player = Customization(
+                screen, fps, path, theme).result()
         except SystemExit:
             return
-        self.bot = Bot(difficulty, ship_cells_player)
-        self.board_bot, ship_cells_bot = self.bot.result()
+        self.bot = Bot(difficulty, self.battle.ship_cells_player)
+        self.board_bot, self.battle.ship_cells_bot = self.bot.result()
 
         self.all_sprites_1 = pg.sprite.Group()
         self.all_sprites_2 = pg.sprite.Group()
@@ -379,9 +376,9 @@ class PlayWithBot:
         self.name = name
         self.clock = pg.time.Clock()
 
-        # Свой список клеток кораблей: sunk_around по ходу партии вычёркивает из
-        # ship_cells_player потопленные, а рисовать их надо до конца боя
-        self.ship_cells = [list(ship) for ship in ship_cells_player]
+        # Свой список клеток кораблей: sunk_around по ходу партии вычёркивает
+        # потопленные из battle.ship_cells_player, а рисовать их надо до конца боя
+        self.ship_cells = [list(ship) for ship in self.battle.ship_cells_player]
 
         self.measure()
 
@@ -390,26 +387,41 @@ class PlayWithBot:
         self.ships = self.build_ships(self.ship_cells)
 
         self.add_cell()
-        self.main()
+        try:
+            self.main()
+        finally:
+            # Экран закрылся — спрайты больше не нужны, а копить их нельзя
+            self.release()
+
+    def release(self):
+        """Отпустить спрайты боя: то же кольцо ссылок, что и на расстановке.
+
+        Клетка держит партию, партия — группу отметок, группа — клетки.
+        Такие кольца разбирает только сборщик циклического мусора, и на
+        тысяче колец сразу pygame-ce падает с access violation.
+        """
+        for group in (self.all_sprites_1, self.all_sprites_2, self.button_group,
+                      self.ships, self.battle.bot_hit_group):
+            for sprite in group.sprites():
+                sprite.kill()
+            group.empty()
 
     def measure(self):
         """Посчитать вёрстку обоих полей под текущую ширину холста"""
-        global display_width, display_height
-
         # Берём используемую часть холста, а не всю поверхность: она шире
         # видимой области, и вёрстка по ней уезжала за край экрана.
-        display_width, display_height = design_size()
+        self.width, self.height = design_size()
 
         # Два поля по половинам содержимого; имена — в своей полосе над
         # полем, иначе они наезжали на номера столбцов.
-        margin = int(display_height * 0.05)
-        self.title_height = int(display_height * 0.1)
+        margin = int(self.height * 0.05)
+        self.title_height = int(self.height * 0.1)
 
-        content = content_rect((display_width, display_height))
+        content = content_rect((self.width, self.height))
         half = content.width // 2
 
         area = pg.Rect(content.x + margin, self.title_height, half - margin * 2,
-                       display_height - self.title_height - margin)
+                       self.height - self.title_height - margin)
         self.layout = BoardLayout(area)
         self.layout_bot = BoardLayout(area.move(half, 0))
 
@@ -427,7 +439,7 @@ class PlayWithBot:
         self.measure()
 
         for sprite in (list(self.all_sprites_1) + list(self.all_sprites_2)
-                       + list(bot_hit_group) + list(self.ships)):
+                       + list(self.battle.bot_hit_group) + list(self.ships)):
             sprite.kill()
 
         self.ships = self.build_ships(self.ship_cells)
@@ -435,21 +447,22 @@ class PlayWithBot:
 
         # Своё поле: попадания бота — отдельными значками, промахи — прямо
         # на клетке. Обведённые клетки вокруг потопленного корабля игрока
-        # нигде не записаны, поэтому их помнит marked_player.
+        # нигде не записаны, поэтому их помнит battle.marked_player.
         for cell in self.all_sprites_1:
-            if cell.pos not in open_cell_bot and cell.pos not in marked_player:
+            if (cell.pos not in self.battle.open_cell_bot
+                    and cell.pos not in self.battle.marked_player):
                 continue
 
             if self.board[cell.pos[1]][cell.pos[0]] == 1:
                 HitMark(cell.pos, cell.size, cell.rect.x, cell.rect.y,
-                            bot_hit_group)
+                            self.battle.bot_hit_group)
             else:
                 cell.image = pg.transform.scale(Cell.miss_image,
                                                 (cell.size - 1, cell.size - 1))
 
         # Поле противника: и попадания, и промахи лежат на самой клетке
         for cell in self.all_sprites_2:
-            if cell.pos not in open_cell_player:
+            if cell.pos not in self.battle.open_cell_player:
                 continue
 
             hit = self.board_bot[cell.pos[1]][cell.pos[0]] == 1
@@ -477,7 +490,7 @@ class PlayWithBot:
 
         x = pg.sprite.Sprite()
         create_sprite(x, "x" + ("_black" if self.t[0] == (255, 255, 255) else "") + ".png",
-                      display_width - 75, 30, self.button_group)
+                      self.width - 75, 30, self.button_group)
 
         while running:
             for event in get_events():
@@ -492,40 +505,42 @@ class PlayWithBot:
                     return
 
                 # Выстрел игрока — единственное, что зависит от события
-                if turn % 2 == 0:
+                if self.battle.turn % 2 == 0:
                     self.all_sprites_2.update(self.board_bot, event)
-                    self.all_sprites_2.update(self.board, sunk_around(), AROUND_ENEMY)
+                    self.all_sprites_2.update(self.board, self.battle.sunk_around(),
+                                              AROUND_ENEMY)
 
             # Пересборку и заливку фона держим после разбора событий: там
             # окно могло измениться, и холст с боков чистится чёрным — всё,
             # что нарисовано до этого, стёрлось бы на кадре растягивания
-            if (display_width, display_height) != design_size():
+            if (self.width, self.height) != design_size():
                 self.relayout()
-                put_sprite(x, display_width - 75, 30)
+                put_sprite(x, self.width - 75, 30)
 
             self.sc.fill(self.t[0])
 
             # Ход бота и проверка победы вне разбора событий: раньше они
             # стояли внутри, и без движений мыши игра просто замирала.
             # Победу проверяем до хода, чтобы бот не стрелял по решённой партии.
-            if hits_by_player < 20 and hits_by_bot < 20 and turn % 2 == 1 and (
+            state = self.battle
+            if state.hits_by_player < 20 and state.hits_by_bot < 20 and state.turn % 2 == 1 and (
                     pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
-                shot = self.bot.shoot()
+                shot = self.bot.shoot(state.open_cell_bot)
                 if shot is not None:
                     self.all_sprites_1.update(self.board, shot, BOT_SHOT)
-                    self.all_sprites_1.update(self.board, sunk_around(1), AROUND_OWN)
+                    self.all_sprites_1.update(self.board, state.sunk_around(1), AROUND_OWN)
                 self.last_shot = pg.time.get_ticks()
 
-            if hits_by_player == 20 or hits_by_bot == 20:
-                win = hits_by_player == 20
+            if state.hits_by_player == 20 or state.hits_by_bot == 20:
+                win = state.hits_by_player == 20
                 if self.xp == "Farm":
-                    self.xp = hits_by_player * [0, 5, 10, 20, 40, 500][self.difficulty]
+                    self.xp = state.hits_by_player * [0, 5, 10, 20, 40, 500][self.difficulty]
                     win = None
                 elif not win:
                     self.xp = 0
 
                 self.finished = True
-                return GameOver(self.sc, self.fps, self.path, win, hits_by_player, self.xp,
+                return GameOver(self.sc, self.fps, self.path, win, state.hits_by_player, self.xp,
                                 self.difficulty, mission=self.mission)
 
             self.map_draw()
@@ -534,15 +549,15 @@ class PlayWithBot:
             self.all_sprites_2.draw(self.sc)
             self.button_group.draw(self.sc)
             self.ships.draw(self.sc)
-            bot_hit_group.draw(self.sc)
+            self.battle.bot_hit_group.draw(self.sc)
 
             self.clock.tick(self.fps)
             present()
 
     def map_draw(self):
         """Оба поля, подписи и разделитель"""
-        pg.draw.line(self.sc, self.t[1], (display_width // 2, 0),
-                     (display_width // 2, display_height), 4)
+        pg.draw.line(self.sc, self.t[1], (self.width // 2, 0),
+                     (self.width // 2, self.height), 4)
 
         for layout, caption in ((self.layout, self.name), (self.layout_bot, "Противник")):
             layout.draw(self.sc, self.t[1], self.font)
@@ -559,7 +574,8 @@ class PlayWithBot:
             for i in range(10):
                 for g in range(10):
                     cell = layout.cell_rect(i, g)
-                    Cell((i, g), self.size, cell.x, cell.y, self.t[0], group)
+                    Cell(self.battle, (i, g), self.size, cell.x, cell.y,
+                         self.t[0], group)
 
 
 #: Окно с текстом задания вырезано прямо в картинке приборной панели, а
@@ -777,16 +793,15 @@ class Play:
 
 class Board:
     def __init__(self, screen, fps):
-        global display_width, display_height
         self.sc = screen
         self.fps = fps
 
         # Берём используемую часть холста, а не всю поверхность: она шире
         # видимой области, и вёрстка по ней уезжала за край экрана.
-        display_width, display_height = design_size()
+        self.width, self.height = design_size()
 
-        self.co = int(display_width * 0.02)
-        self.size = int(display_width * 0.035)
+        self.co = int(self.width * 0.02)
+        self.size = int(self.width * 0.035)
         self.font = get_font(None, int(self.size * 0.8))
         self.clock = pg.time.Clock()
 

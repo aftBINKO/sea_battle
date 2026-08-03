@@ -47,6 +47,24 @@ class Placement:
         for sprite in self.cell_group:
             sprite.kill()
 
+    def release(self):
+        """Отпустить спрайты, оставив саму расстановку.
+
+        Спрайт держит ссылку на состояние, состояние — группы, группы —
+        спрайты: получается кольцо, которое разбирает только сборщик
+        циклического мусора. Когда таких колец накапливается тысяча,
+        pygame-ce падает на их разборе с access violation. Убиваем спрайты
+        сами — тогда они умирают по счётчику ссылок, как и раньше, когда
+        группы лежали в модуле и чистились при каждом новом экране.
+
+        Поле и клетки поставленных кораблей остаются: их читают после того,
+        как экран закрылся.
+        """
+        for group in (self.ship_group, self.cell_group):
+            for sprite in group.sprites():
+                sprite.kill()
+            group.empty()
+
     def free(self, cells):
         """Свободны ли все клетки вместе с соседями — туда ли ставят корабль.
 
@@ -329,7 +347,11 @@ class Customization:
         self.measure()
         self.add_cells()
         self.add_ship()
-        self.map_customization()
+        try:
+            self.map_customization()
+        finally:
+            # Экран закрылся — спрайты больше не нужны, а копить их нельзя
+            self.placement.release()
 
     def measure(self):
         """Посчитать вёрстку под текущую ширину холста"""
@@ -553,5 +575,9 @@ class Customization:
             self.placement.placed_count += 1
 
     def result(self):
-        """Что игрок расставил: поле, спрайты кораблей и их клетки"""
-        return self.placement.board, self.placement.ship_group, self.placement.placed_cells
+        """Что игрок расставил: поле и клетки кораблей.
+
+        Спрайты кораблей отсюда убраны: экран уже закрыт и свои спрайты
+        отпустил, а бой всё равно строил свои заново по клеткам.
+        """
+        return self.placement.board, self.placement.placed_cells

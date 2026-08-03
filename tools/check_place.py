@@ -97,3 +97,40 @@ print(f"  первое: занято 2, счётчик {first.placed_count}; "
 if separate:
     import sys as _sys
     _sys.exit(1)
+
+# Закрытый экран отпускает спрайты по счётчику ссылок, не дожидаясь сборщика
+# циклического мусора. Пока он этого не делал, кольца «состояние — группа —
+# спрайт — состояние» копились тысячами, и pygame-ce падал на их разборе с
+# access violation. Сборщик тут выключен нарочно: с ним проверка прошла бы
+# даже при вернувшемся кольце.
+print()
+print("=== закрытый экран отпускает спрайты ===")
+import gc
+
+def sprites_alive():
+    """Сколько спрайтов расстановки сейчас живо во всём процессе"""
+    return sum(1 for o in gc.get_objects() if type(o) in (cm.Cell, cm.Ship))
+
+
+gc.disable()
+try:
+    # Считаем прирост: выше по файлу спрайты тоже создавались и живы до сих пор
+    before = sprites_alive()
+
+    doomed = cm.Placement()
+    for i in range(10):
+        cm.Cell(doomed, (i, 0), 30, 0, 0, (0, 0, 0), doomed.cell_group)
+    cm.Ship(doomed, 20, 3, 0, 0, doomed.ship_group)
+    created = sprites_alive() - before
+
+    doomed.release()
+    del doomed
+    alive = sprites_alive() - before
+finally:
+    gc.enable()
+
+print(f"  создано {created}, живо после закрытия {alive} — "
+      f"{'отпущены' if alive == 0 else 'ОСТАЛИСЬ В КОЛЬЦЕ'}")
+if alive:
+    import sys as _sys
+    _sys.exit(1)
