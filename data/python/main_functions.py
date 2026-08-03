@@ -394,142 +394,6 @@ def create_window(path):
     return _canvas, int(fps)
 
 
-#: Плашка с наградой: выезжает сверху, ждёт и уезжает обратно. Рисует её
-#: present, поэтому она видна на любом экране — раньше её показывало только
-#: главное меню, и достижение, полученное в бою или в титрах, игрок замечал
-#: лишь вернувшись в меню.
-PUSH_SIZE = (440, 100)
-PUSH_COLOR = (0, 85, 0)  # тот же зелёный, что у выполненного достижения
-PUSH_RADIUS = 20  # скруглены только нижние углы: плашка висит на верхнем краю
-PUSH_SPEED = 300  # пикселей в секунду
-PUSH_HOLD = 3000  # сколько висит на экране, мс
-PUSH_PAD = 16
-PUSH_ICON = 60  # высота значка достижения на плашке
-PUSH_SOUND = os.path.join("data", os.path.join("sound", "achievement.ogg"))
-PUSH_CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
-
-#: Больше 1/20 секунды за кадр не считаем. Между вызовами present бывает
-#: пауза — экран собирается, читает файлы, — и без ограничения плашка за
-#: один такой кадр перескакивала сразу на место, вместо того чтобы выехать.
-PUSH_MAX_STEP = 0.05
-
-_push = None
-_push_tick = None
-_open_achievements = None
-_inside_achievements = False
-
-
-def notify(name, image=None, number=None, subtitle="Достижение получено"):
-    """Показать плашку с наградой поверх текущего экрана"""
-    global _push, _push_tick
-
-    _push_tick = None  # время меряем с этого кадра, а не с прошлого экрана
-    if _push is not None and _push["stage"] == "hold":
-        # плашка уже висит — меняем надпись, а не начинаем выезд заново
-        _push.update(name=name, image=image, number=number, subtitle=subtitle,
-                     until=pygame.time.get_ticks() + PUSH_HOLD)
-        return
-
-    _push = {"name": name, "image": image, "number": number, "subtitle": subtitle,
-             "offset": float(-PUSH_SIZE[1]), "stage": "in", "until": 0}
-
-
-def push_rect():
-    """Где сейчас лежит плашка; None, если её на экране нет"""
-    if _push is None:
-        return None
-
-    plate = pygame.Rect(0, 0, *PUSH_SIZE)
-    plate.midtop = (_view[0] // 2, round(_push["offset"]))
-
-    return plate
-
-
-def on_achievements(callback):
-    """Кому открывать экран достижений по клику на плашку.
-
-    main_functions не может импортировать экраны — они сами импортируют его,
-    поэтому открывающего передают снаружи.
-    """
-    global _open_achievements
-
-    _open_achievements = callback
-
-
-def _click_push(position):
-    """Клик пришёлся на плашку? Тогда открываем достижения на нужном"""
-    global _push, _inside_achievements
-
-    plate = push_rect()
-    if plate is None or not plate.collidepoint(position) or _inside_achievements:
-        return False
-
-    number = _push["number"]
-    _push = None  # плашка своё отслужила
-    pygame.mixer.Sound(PUSH_CLICK).play()
-
-    if _open_achievements is not None:
-        _inside_achievements = True
-        try:
-            _open_achievements(number)
-        finally:
-            _inside_achievements = False
-
-    return True
-
-
-def _draw_push(surface):
-    """Подвинуть и нарисовать плашку, если она есть"""
-    global _push, _push_tick
-
-    now = pygame.time.get_ticks()
-    dt = 0 if _push_tick is None else min((now - _push_tick) / 1000, PUSH_MAX_STEP)
-    _push_tick = now
-
-    if _push is None:
-        return
-
-    if _push["stage"] == "in":
-        _push["offset"] = min(0, _push["offset"] + PUSH_SPEED * dt)
-        if _push["offset"] == 0:
-            _push["stage"], _push["until"] = "hold", now + PUSH_HOLD
-            pygame.mixer.Sound(PUSH_SOUND).play()
-
-    elif _push["stage"] == "hold":
-        if now >= _push["until"]:
-            _push["stage"] = "out"
-
-    else:
-        _push["offset"] -= PUSH_SPEED * dt
-        if _push["offset"] <= -PUSH_SIZE[1]:
-            _push = None
-            return
-
-    plate = pygame.Rect(0, 0, *PUSH_SIZE)
-    plate.midtop = (_view[0] // 2, round(_push["offset"]))
-    pygame.draw.rect(surface, PUSH_COLOR, plate,
-                     border_bottom_left_radius=PUSH_RADIUS,
-                     border_bottom_right_radius=PUSH_RADIUS)
-
-    text_left = plate.x + PUSH_PAD
-    try:
-        icon = load_image(_push["image"]) if _push["image"] else None
-    except (pygame.error, TypeError, FileNotFoundError):
-        icon = None  # значка нет — покажем одну надпись, а не уроним игру
-
-    if icon is not None:
-        width = round(icon.get_width() * PUSH_ICON / icon.get_height())
-        icon = pygame.transform.smoothscale(icon, (width, PUSH_ICON))
-        surface.blit(icon, icon.get_rect(midleft=(text_left, plate.centery)))
-        text_left += width + PUSH_PAD
-
-    room = plate.right - PUSH_PAD - text_left
-    for line, size, offset in ((_push["subtitle"], 20, 32), (_push["name"], 30, 66)):
-        font = get_font(custom_font(2), fit_size(line, custom_font(2), size, room, minimum=12))
-        text = font.render(line, True, (255, 255, 255))
-        surface.blit(text, text.get_rect(midleft=(text_left, plate.y + offset)))
-
-
 def canvas_rect():
     """Куда используемая часть холста ложится в окне.
 
@@ -545,9 +409,24 @@ def canvas_rect():
     return pygame.Rect((window_width - width) // 2, (window_height - height) // 2, width, height)
 
 
+#: Что ложится поверх любого экрана и первым получает клики. Окно не знает,
+#: что это плашка с наградой: иначе оно зависело бы от достижений, а те
+#: зависят от окна. Слой кладёт себя сюда сам, когда его подключают.
+_overlay_draw = None
+_overlay_click = None
+
+
+def set_overlay(draw, click):
+    """Отдать окну слой поверх кадра: чем рисовать и чем ловить клик"""
+    global _overlay_draw, _overlay_click
+
+    _overlay_draw, _overlay_click = draw, click
+
+
 def present():
     """Показать нарисованный кадр"""
-    _draw_push(_canvas)  # плашка с наградой ложится поверх любого экрана
+    if _overlay_draw is not None:
+        _overlay_draw(_canvas, _view)
 
     view = _canvas.subsurface((0, 0, *_view))
 
@@ -606,10 +485,10 @@ def get_events():
             event = pygame.event.Event(event.type, {**event.__dict__,
                                                     "pos": to_canvas(event.pos)})
 
-        # Клик по плашке ведёт на экран достижений. Событие до экрана не
-        # доходит: под плашкой могла оказаться кнопка или клетка поля.
+        # Клик по верхнему слою до экрана не доходит: под плашкой с наградой
+        # могла оказаться кнопка или клетка поля
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 \
-                and _click_push(event.pos):
+                and _overlay_click is not None and _overlay_click(event.pos):
             continue
 
         events.append(event)

@@ -8,7 +8,8 @@ from datetime import datetime
 from sys import exit
 
 from data.python import storage
-from data.python.main_functions import create_window, on_achievements
+from data.python.main_functions import create_window
+from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_values, set_statistic, \
     repair_saves, sync_achievement_texts, package
 from data.python.achievements import Achievements, Titles

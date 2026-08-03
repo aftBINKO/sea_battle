@@ -10,7 +10,7 @@ from harness import Done, report, resize, start
 
 import pygame
 
-from data.python import main_functions as mf
+from data.python import notify as banner
 from data.python import settings as settings_module, storage
 
 # Эти достижения есть только в сборке для GameJolt, и подключить её модуль
@@ -78,7 +78,7 @@ if any(storage.progress(achievements.path_achievements, number) is None
 problems = []
 for name, number, kind in VISITS:
     resize(1366)
-    mf._push, mf._push_tick = None, None
+    banner._push, banner._tick = None, None
     frame[0] = 0
 
     try:
@@ -87,7 +87,7 @@ for name, number, kind in VISITS:
         pass
 
     # Плашка поднята, пока экран ещё открыт — значит выдали на входе
-    raised = mf._push is not None
+    raised = banner._push is not None
     print(f"  {name} (достижение {number}): "
           f"{'выдано на входе' if raised else 'НА ВЫХОДЕ ИЛИ ВОВСЕ НЕТ'}")
     if not raised:
@@ -95,7 +95,7 @@ for name, number, kind in VISITS:
 
 # Ссылки в титрах — в момент клика, а не при закрытии экрана
 resize(1366)
-mf._push, mf._push_tick = None, None
+banner._push, banner._tick = None, None
 frame[0] = 0
 clicked = [False]
 
@@ -116,13 +116,13 @@ def link_events():
 settings_module.get_events = link_events
 settings_module.webbrowser.open = lambda *a, **k: None  # браузер открывать незачем
 
-mf._push = None
+banner._push = None
 try:
     About(canvas, fps, os.path.join(path, "config.json"), award).menu()
 except (Done, SystemExit):
     pass
 
-by_click = mf._push is not None and mf._push["name"] == "Помощник"
+by_click = banner._push is not None and banner._push["name"] == "Помощник"
 print(f"  клик по «Сказать спасибо»: "
       f"{'достижение выдано сразу' if by_click else 'НЕ ВЫДАНО НА КЛИКЕ'}")
 if not by_click:

@@ -1,0 +1,146 @@
+"""Плашка с наградой: выезжает сверху, ждёт и уезжает обратно.
+
+Рисуется поверх любого экрана и первой получает клики — за это отвечает
+окно, но знать про достижения ему незачем: модуль сам кладёт себя туда
+при подключении. Достаточно, чтобы его кто-нибудь импортировал; это делает
+экран достижений, который плашку и поднимает.
+"""
+import os
+
+import pygame
+
+from .main_functions import custom_font, design_size, fit_size, get_font, load_image, set_overlay
+
+SIZE = (440, 100)
+COLOR = (0, 85, 0)  # тот же зелёный, что у выполненного достижения
+RADIUS = 20  # скруглены только нижние углы: плашка висит на верхнем краю
+SPEED = 300  # пикселей в секунду
+HOLD = 3000  # сколько висит на экране, мс
+PAD = 16
+ICON = 60  # высота значка достижения
+
+SOUND = os.path.join("data", os.path.join("sound", "achievement.ogg"))
+CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
+
+#: Больше 1/20 секунды за кадр не считаем. Между вызовами present бывает
+#: пауза — экран собирается, читает файлы, — и без ограничения плашка за
+#: один такой кадр перескакивала сразу на место, вместо того чтобы выехать.
+MAX_STEP = 0.05
+
+_push = None
+_tick = None
+_open_achievements = None
+_inside_achievements = False
+
+
+def notify(name, image=None, number=None, subtitle="Достижение получено"):
+    """Показать плашку с наградой поверх текущего экрана"""
+    global _push, _tick
+
+    _tick = None  # время меряем с этого кадра, а не с прошлого экрана
+    if _push is not None and _push["stage"] == "hold":
+        # плашка уже висит — меняем надпись, а не начинаем выезд заново
+        _push.update(name=name, image=image, number=number, subtitle=subtitle,
+                     until=pygame.time.get_ticks() + HOLD)
+        return
+
+    _push = {"name": name, "image": image, "number": number, "subtitle": subtitle,
+             "offset": float(-SIZE[1]), "stage": "in", "until": 0}
+
+
+def push_rect():
+    """Где сейчас лежит плашка; None, если её на экране нет"""
+    if _push is None:
+        return None
+
+    plate = pygame.Rect(0, 0, *SIZE)
+    plate.midtop = (design_size()[0] // 2, round(_push["offset"]))
+
+    return plate
+
+
+def on_achievements(callback):
+    """Кому открывать экран достижений по клику на плашку.
+
+    Экраны эта плашка открывать не умеет — она о них не знает, — поэтому
+    открывающего передают снаружи.
+    """
+    global _open_achievements
+
+    _open_achievements = callback
+
+
+def click(position):
+    """Клик пришёлся на плашку? Тогда открываем достижения на нужном"""
+    global _push, _inside_achievements
+
+    plate = push_rect()
+    if plate is None or not plate.collidepoint(position) or _inside_achievements:
+        return False
+
+    number = _push["number"]
+    _push = None  # плашка своё отслужила
+    pygame.mixer.Sound(CLICK).play()
+
+    if _open_achievements is not None:
+        _inside_achievements = True
+        try:
+            _open_achievements(number)
+        finally:
+            _inside_achievements = False
+
+    return True
+
+
+def draw(surface, size):
+    """Подвинуть и нарисовать плашку, если она есть"""
+    global _push, _tick
+
+    now = pygame.time.get_ticks()
+    step = 0 if _tick is None else min((now - _tick) / 1000, MAX_STEP)
+    _tick = now
+
+    if _push is None:
+        return
+
+    if _push["stage"] == "in":
+        _push["offset"] = min(0, _push["offset"] + SPEED * step)
+        if _push["offset"] == 0:
+            _push["stage"], _push["until"] = "hold", now + HOLD
+            pygame.mixer.Sound(SOUND).play()
+
+    elif _push["stage"] == "hold":
+        if now >= _push["until"]:
+            _push["stage"] = "out"
+
+    else:
+        _push["offset"] -= SPEED * step
+        if _push["offset"] <= -SIZE[1]:
+            _push = None
+            return
+
+    plate = pygame.Rect(0, 0, *SIZE)
+    plate.midtop = (size[0] // 2, round(_push["offset"]))
+    pygame.draw.rect(surface, COLOR, plate,
+                     border_bottom_left_radius=RADIUS, border_bottom_right_radius=RADIUS)
+
+    text_left = plate.x + PAD
+    try:
+        icon = load_image(_push["image"]) if _push["image"] else None
+    except (pygame.error, TypeError, FileNotFoundError):
+        icon = None  # значка нет — покажем одну надпись, а не уроним игру
+
+    if icon is not None:
+        width = round(icon.get_width() * ICON / icon.get_height())
+        icon = pygame.transform.smoothscale(icon, (width, ICON))
+        surface.blit(icon, icon.get_rect(midleft=(text_left, plate.centery)))
+        text_left += width + PAD
+
+    room = plate.right - PAD - text_left
+    for line, size_, offset in ((_push["subtitle"], 20, 32), (_push["name"], 30, 66)):
+        font = get_font(custom_font(2), fit_size(line, custom_font(2), size_, room, minimum=12))
+        text = font.render(line, True, (255, 255, 255))
+        surface.blit(text, text.get_rect(midleft=(text_left, plate.y + offset)))
+
+
+set_overlay(draw, click)

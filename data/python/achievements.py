@@ -6,8 +6,9 @@ from threading import Thread
 
 from . import storage
 from .main_functions import terminate, load_image, create_sprite, custom_font, get_font, \
-    present, get_events, design_size, put_sprite, draw_panel, notify, ROW_COLORS, ROW_RADIUS, \
+    present, get_events, design_size, put_sprite, draw_panel, ROW_COLORS, ROW_RADIUS, \
     ROW_HEIGHT, fit_size
+from .notify import notify
 from .saves import set_statistic, get_values
 
 

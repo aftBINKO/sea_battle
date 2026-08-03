@@ -11,7 +11,8 @@ from harness import Done, make_menu, patch_events, report, resize, start
 import pygame
 
 from data.python import main_functions as mf
-from data.python.main_functions import notify
+from data.python import notify as banner
+from data.python.notify import notify
 
 FRAMES = 120
 
@@ -54,7 +55,7 @@ _flip = pygame.display.flip
 
 
 def flip(*args):
-    if mf._window.get_at((mf.design_size()[0] // 2, 40))[:3] == mf.PUSH_COLOR:
+    if mf._window.get_at((mf.design_size()[0] // 2, 40))[:3] == banner.COLOR:
         seen[0] = True
 
     _flip(*args)
@@ -65,7 +66,7 @@ pygame.display.flip = flip
 problems = []
 for name, make in screens:
     resize(1366)
-    mf._push, mf._push_tick = None, None
+    banner._push, banner._tick = None, None
     frame[0], seen[0] = 0, False
 
     notify("Первый раз...", "achievement_1.png")
@@ -80,7 +81,7 @@ for name, make in screens:
 
 # Приезжает, висит положенное время и уезжает сама
 resize(1366)
-mf._push, mf._push_tick = None, None
+banner._push, banner._tick = None, None
 notify("Первый раз...", "achievement_1.png")
 
 clock = pygame.time.Clock()
@@ -97,26 +98,26 @@ def spin(until):
 spin(1000)
 arrived = seen[0]
 
-spin(mf.PUSH_HOLD + 2000)
+spin(banner.HOLD + 2000)
 seen[0] = False  # смотрим только на то, что после срока показа
 for _ in range(20):
     canvas.fill((0, 0, 0))
     mf.present()
     clock.tick(200)
-left = not seen[0] and mf._push is None
+left = not seen[0] and banner._push is None
 
 print(f"  за первую секунду: {'приехала' if arrived else 'НЕ ПРИЕХАЛА'}; "
-      f"после {mf.PUSH_HOLD / 1000:.0f} с показа: {'уехала' if left else 'ВСЁ ЕЩЁ ВИСИТ'}")
+      f"после {banner.HOLD / 1000:.0f} с показа: {'уехала' if left else 'ВСЁ ЕЩЁ ВИСИТ'}")
 if not arrived or not left:
     problems.append("время показа")
 
 # Поднимает её само достижение, и только когда оно выполнено
-mf._push = None
+banner._push = None
 achievements = Achievements(canvas, fps, path)
 achievements.set_progress(0.5, 15)
-half = mf._push is None
+half = banner._push is None
 achievements.set_progress(1, 15)
-done = mf._push is not None
+done = banner._push is not None
 
 print(f"  прогресс наполовину: {'молчит' if half else 'ПОКАЗАЛА ЗРЯ'}; "
       f"достижение выполнено: {'показала' if done else 'НЕ ПОКАЗАЛА'}")
@@ -125,11 +126,11 @@ if not half or not done:
 
 # Клик по плашке ведёт на экран достижений, и до экрана под ней не доходит
 opened = []
-mf.on_achievements(opened.append)
-mf._push, mf._push_tick = None, None
+banner.on_achievements(opened.append)
+banner._push, banner._tick = None, None
 notify("Первый раз...", "achievement_1.png", number=1)
-mf._draw_push(canvas)
-mf._push["offset"], mf._push["stage"] = 0.0, "hold"
+banner.draw(canvas, mf.design_size())
+banner._push["offset"], banner._push["stage"] = 0.0, "hold"
 
 played = []
 _sound = pygame.mixer.Sound
@@ -143,7 +144,7 @@ def traced_sound(name):
 
 pygame.mixer.Sound = traced_sound
 
-plate = mf.push_rect()
+plate = banner.push_rect()
 pygame.event.clear()  # в очереди лежит всё, что накопили прошлые экраны
 pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=plate.center))
 pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
@@ -154,10 +155,10 @@ print(f"  клик по плашке: {'открыл достижения ' + st
       f"до экрана дошло событий {len(passed)} из 2")
 if opened != [1] or len(passed) != 1:
     problems.append("клик по плашке")
-if mf.push_rect() is not None:
+if banner.push_rect() is not None:
     problems.append("плашка осталась после клика")
 
-clicked = mf.PUSH_CLICK in played
+clicked = banner.CLICK in played
 print(f"  звук клика: {'сыграл' if clicked else 'НЕ СЫГРАЛ'}")
 if not clicked:
     problems.append("звук клика")
@@ -208,15 +209,15 @@ def open_and_return(number):
     pygame.event.post(escape())  # и вернуться из внешнего
 
 
-mf.on_achievements(open_and_return)
-mf._push, mf._push_tick = None, None
+banner.on_achievements(open_and_return)
+banner._push, banner._tick = None, None
 notify("Первый раз...", "achievement_1.png", number=1)
-mf._draw_push(canvas)
-mf._push["offset"], mf._push["stage"] = 0.0, "hold"
+banner.draw(canvas, mf.design_size())
+banner._push["offset"], banner._push["stage"] = 0.0, "hold"
 
 pygame.event.clear()
 pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
-                                     pos=mf.push_rect().center))
+                                     pos=banner.push_rect().center))
 returned = False
 try:
     Play(canvas, fps, path).menu()
