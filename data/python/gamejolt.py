@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 
 from . import storage
-from .main_functions import foreign_achievements, package, use_package
+from .saves import foreign_achievements, package, use_package
 
 #: Игра на GameJolt
 GAME_ID = 790394

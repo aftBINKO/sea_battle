@@ -1,32 +1,9 @@
-from contextlib import contextmanager
-from zipfile import ZipFile
-
-import tempfile
 import datetime
 import pygame
-import json
 import sys
 import os
 
-from . import storage
-
-VERSION = "1.4"
-
-#: Эталонные сохранения. У сборки для GameJolt свой набор достижений, поэтому
-#: и пакет свой: её модуль подменяет этот путь при подключении.
-_package = os.path.join("data", os.path.join("packages", "files_github.zip"))
-
-
-def use_package(name):
-    """Взять эталонные сохранения из другого пакета"""
-    global _package
-
-    _package = os.path.join("data", os.path.join("packages", name))
-
-
-def package():
-    """Путь к эталонным сохранениям этой сборки"""
-    return _package
+from .saves import VERSION, extract_files, get_setting, get_values, package, set_values
 
 
 def terminate():
@@ -267,130 +244,6 @@ def custom_font(x):
     return os.path.join("data", os.path.join("fonts", f"font_{x}.ttf"))
 
 
-def write_json(path, data):
-    """Записать файл сохранения так, чтобы он не мог остаться недописанным.
-
-    Пишем рядом во временный файл и подменяем им старый одним движением —
-    os.replace атомарен. Прежняя запись открывала файл на «w», то есть
-    сначала обнуляла его: обрыв на середине (выключили питание, сняли
-    процесс) оставлял обрезанный файл, а он потом заменялся эталонным —
-    вместе со всем прогрессом игрока.
-    """
-    directory = os.path.dirname(path) or "."
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=directory,
-                                     delete=False, suffix=".tmp") as file:
-        json.dump(data, file, ensure_ascii=False, indent="\t")
-        file.flush()
-        os.fsync(file.fileno())  # иначе подменим файл содержимым из кэша
-        temporary = file.name
-
-    try:
-        os.replace(temporary, path)
-    except OSError:
-        os.unlink(temporary)
-        raise
-
-
-def set_statistic(path, value, key="XP", add=True, t=None):
-    """Функция устанавливает либо добавляет значение статистики"""
-    if t is None:
-        t = type(value)
-    with open(path, encoding="utf-8") as statistic_for_read:
-        statistic = json.load(statistic_for_read)
-
-    if add:
-        statistic[key] = t(int(statistic[key]) + value)
-    else:
-        statistic[key] = t(value)
-
-    write_json(path, statistic)
-
-
-def format_xp(path):
-    """Функция возвращает отформатированный уровень"""
-    with open(path, encoding="utf-8") as statistic_for_read:
-        statistic = json.load(statistic_for_read)
-
-        xp = statistic["XP"]
-
-    level, requirement, x = None, None, xp
-
-    for i in range(100):
-        level, requirement = i, 100 * (i + 1)
-
-        if requirement - x > 0:
-            return f"{level} LVL\n{x}/{requirement} XP", level, x, requirement
-        x -= requirement
-
-    # На сотом уровне возвращали кортеж на одно значение короче остальных
-    return f"100 LVL\n{x} XP", 100, x, requirement
-
-
-def get_values(path, *values, a=False, d=False):  # a = all, d = dict
-    """Функция получает значения переменных в файле"""
-    with open(path, encoding="utf-8") as file:
-        js = json.load(file)
-
-        if d:
-            vals = {}
-            if a:
-                for key in js.keys():
-                    vals[key] = js[key]
-            else:
-                for value in values:
-                    vals[value] = js[value]
-        else:
-            vals = []
-            if a:
-                for value in js.values():
-                    vals.append(value)
-            else:
-                for value in values:
-                    vals.append(js[value])
-
-        return vals
-
-
-def set_values(path, values: dict):
-    """Функция ставит переменные в файле"""
-    with open(path, encoding="utf-8") as file_read:
-        js = json.load(file_read)
-
-    for value in values.keys():
-        js[value] = values[value]
-
-    write_json(path, js)
-
-
-def extract_files(path_archive, path_extract, *values, a=False):
-    """Функция распаковывает нужные файлы"""
-    with ZipFile(path_archive, "r") as archive:
-        if a:
-            archive.extractall(path_extract)
-        else:
-            for file in values:
-                archive.extract(file, path_extract)
-
-
-def get_setting(path_config, key, default):
-    """Значение настройки; отсутствующий ключ — не повод падать.
-
-    Новые настройки приезжают в config.json вместе со сменой версии, но
-    файл может прийти и от сборки, где их ещё не было.
-    """
-    try:
-        return get_values(path_config, key)[0]
-    except KeyError:
-        return default
-
-
-#: Ключи, без которых файл сохранения считается испорченным
-SAVE_KEYS = {
-    "config.json": ("version", "screensize", "screenmode", "fps", "difficulty", "theme"),
-    "statistic.json": ("XP", "title", "games", "victories", "defeats",
-                       "impossible_levels", "completed_achievements", "mission"),
-}
-
 def design_height(height):
     """Высота холста под экран такой высоты.
 
@@ -401,136 +254,6 @@ def design_height(height):
     экранных координат и без новых подложек.
     """
     return 1080 if height >= 900 else 768
-
-
-#: Полноэкранные разрешения и пропорции, которые они дают. Все укладываются
-#: в диапазон, который холст умеет занимать целиком: 5:4 и уже оставило бы
-#: поля сверху и снизу, поэтому таких в списке нет.
-SCREEN_SIZES = {
-    "1024x768": "4:3",
-    "1280x720": "16:9",
-    "1280x800": "16:10",
-    "1366x768": "16:9",
-    "1440x900": "16:10",
-    "1600x900": "16:9",
-    "1600x1200": "4:3",
-    "1680x1050": "16:10",
-    "1920x1080": "16:9",
-    "1920x1200": "16:10",
-    "2560x1080": "21:9",
-    "2560x1440": "16:9",
-}
-
-#: Допустимые значения настроек. Экран настроек подставляет вместо чужого
-#: значения исходное, но в самом файле оставалось прежнее, и остальная игра
-#: продолжала его читать: тема «чтоугодно» давала ночной фон, пока игрок не
-#: нажмёт «Применить».
-SETTING_VALUES = {
-    "screensize": (list(SCREEN_SIZES), "1366x768"),
-    "screenmode": (["window", "noframe", "fullscreen"], "window"),
-    "fps": ([30, 60, 90, 120], 60),
-    "difficulty": (["easiest", "easy", "normal", "hard", "impossible"], "normal"),
-    "theme": (["day", "night", "by_time_of_day"], "by_time_of_day"),
-}
-
-
-def repair_settings(path_config):
-    """Заменить незнакомые значения настроек исходными, вернуть их имена"""
-    values = get_values(path_config, a=True, d=True)
-    fixed = {key: default for key, (allowed, default) in SETTING_VALUES.items()
-             if values.get(key) not in allowed}
-
-    if fixed:
-        set_values(path_config, fixed)
-
-    return sorted(fixed)
-
-
-def repair_saves(path, archive, names):
-    """Заменить испорченные файлы сохранений эталонными.
-
-    Раньше при запуске проверялось только наличие файлов. Статистика
-    переписывается после каждой партии, и файл, оборванный на середине
-    записи (выключили питание, снял процесс), ронял игру на старте с
-    JSONDecodeError. Починить это из игры было нельзя — она не запускалась.
-    """
-    # Хвосты от записи, оборванной вместе с игрой: сама запись их подменой
-    # убирает, но упавший процесс оставляет их лежать у игрока в папке
-    for leftover in os.listdir(path):
-        if leftover.endswith(".tmp"):
-            os.unlink(os.path.join(path, leftover))
-
-    broken = []
-    for name in names:
-        target = os.path.join(path, name)
-
-        if not os.path.isfile(target):
-            extract_files(archive, path, name)
-            continue
-
-        try:
-            if name in SAVE_KEYS:
-                with open(target, encoding="utf-8") as file:
-                    data = json.load(file)
-                missing = [key for key in SAVE_KEYS[name] if key not in data]
-                if missing:
-                    raise ValueError(f"нет ключей: {', '.join(missing)}")
-            elif not storage.is_readable(target):
-                raise ValueError("база достижений не читается")
-            elif foreign_achievements(target, archive):
-                raise ValueError("база достижений от другой версии игры")
-        except Exception as error:
-            print(f"{name} повреждён ({error}), восстанавливаем исходный")
-            extract_files(archive, path, name)
-            broken.append(name)
-
-    fixed = repair_settings(os.path.join(path, "config.json"))
-    if fixed:
-        print(f"настройки с неизвестными значениями сброшены: {', '.join(fixed)}")
-
-    return broken
-
-
-@contextmanager
-def reference_database(archive):
-    """Эталонная база достижений из пакета, распакованная во временный файл"""
-    with ZipFile(archive) as package:
-        reference = package.read("achievements.sqlite")
-
-    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as file:
-        file.write(reference)
-        path = file.name
-
-    try:
-        yield path
-    finally:
-        os.unlink(path)
-
-
-def sync_achievement_texts(path_achievements, archive):
-    """Обновить названия и описания достижений из эталонной базы.
-
-    Миграция версии переносит только config.json, поэтому переименованное
-    достижение у старых игроков так и осталось бы под прежним именем.
-    """
-    with reference_database(archive) as reference:
-        return storage.update_texts(path_achievements, storage.texts(reference))
-
-
-def foreign_achievements(path_achievements, archive):
-    """Есть ли в базе достижения, которых эта сборка не знает.
-
-    Версии для GitHub и для GameJolt пишут в одну папку сохранений, а
-    достижений у них разное число. Проверки колонок мало: у базы от GameJolt
-    их даже больше, чем нужно сборке для GitHub, и та бралась за неё охотно —
-    а потом падала на первой же картинке достижения, которого у неё нет.
-    """
-    try:
-        with reference_database(archive) as reference:
-            return not storage.achievement_ids(path_achievements) <= \
-                storage.achievement_ids(reference)
-    except Exception:
-        return False  # прочесть не вышло — этим займётся проверка читаемости
 
 
 #: Меньше этого окно не даёт сделать: дальше подписи уже нечитаемы
@@ -669,7 +392,6 @@ def create_window(path):
     _fit_view()
 
     return _canvas, int(fps)
-
 
 
 #: Плашка с наградой: выезжает сверху, ждёт и уезжает обратно. Рисует её

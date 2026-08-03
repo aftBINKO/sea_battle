@@ -5,9 +5,10 @@ from datetime import datetime, date
 from threading import Thread
 
 from . import storage
-from .main_functions import terminate, load_image, create_sprite, set_statistic, get_values, \
-    custom_font, get_font, present, get_events, design_size, put_sprite, draw_panel, \
-    notify, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT, fit_size
+from .main_functions import terminate, load_image, create_sprite, custom_font, get_font, \
+    present, get_events, design_size, put_sprite, draw_panel, notify, ROW_COLORS, ROW_RADIUS, \
+    ROW_HEIGHT, fit_size
+from .saves import set_statistic, get_values
 
 
 #: Карточка титула — картинка square_*.png, отсюда и её размер

@@ -1,7 +1,8 @@
-from .main_functions import terminate, load_image, create_sprite, get_values, extract_files, \
-    add_fon, set_values, custom_font, get_font, scale_logo, \
-    present, get_events, design_size, draw_panel, get_setting, DIFFICULTIES, put_sprite, \
-    SETTING_VALUES, SCREEN_SIZES, fit_size, package
+from .main_functions import terminate, load_image, create_sprite, add_fon, custom_font, \
+    get_font, scale_logo, present, get_events, design_size, draw_panel, DIFFICULTIES, \
+    put_sprite, fit_size
+from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
+    SCREEN_SIZES, package
 
 import webbrowser
 import pygame

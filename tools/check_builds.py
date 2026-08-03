@@ -70,21 +70,21 @@ FOREIGN = """
 import os, sys, tempfile, zipfile
 sys.path.insert(0, "tools")
 from harness import start
-from data.python import main_functions as mf, storage
+from data.python import main_functions as mf, saves, storage
 
 # Чужая база: с достижениями, которых эта сборка не знает
 save = tempfile.mkdtemp()
 zipfile.ZipFile(os.path.join("data", "packages", "files_gamejolt.zip")).extractall(save)
 before = len(storage.achievement_ids(os.path.join(save, "achievements.sqlite")))
-mf.repair_saves(save, mf.package(), ("config.json", "achievements.sqlite", "statistic.json"))
+saves.repair_saves(save, saves.package(), ("config.json", "achievements.sqlite", "statistic.json"))
 after = len(storage.achievement_ids(os.path.join(save, "achievements.sqlite")))
 print(f"чужая база подменена: {'да' if after != before else 'НЕТ'} ({before} -> {after})")
 
 # Своя — остаётся вместе с прогрессом
 save = tempfile.mkdtemp()
-zipfile.ZipFile(mf.package()).extractall(save)
+zipfile.ZipFile(saves.package()).extractall(save)
 storage.set_progress(os.path.join(save, "achievements.sqlite"), 15, 1)
-mf.repair_saves(save, mf.package(), ("config.json", "achievements.sqlite", "statistic.json"))
+saves.repair_saves(save, saves.package(), ("config.json", "achievements.sqlite", "statistic.json"))
 kept = storage.progress(os.path.join(save, "achievements.sqlite"), 15) == 1
 print(f"своя база сохранена: {'да' if kept else 'НЕТ'}")
 """

@@ -4,9 +4,9 @@ import pygame
 from cv2 import VideoCapture  # для воспроизведения заставки по кадрам
 
 from . import storage
-from .main_functions import terminate, create_sprite, put_sprite, format_xp, get_values, \
-    add_fon, load_image, extract_files, custom_font, get_font, draw_panel, fit_size, \
-    present, get_events, design_size, draw_cover, package
+from .main_functions import terminate, create_sprite, put_sprite, add_fon, load_image, \
+    custom_font, get_font, draw_panel, fit_size, present, get_events, design_size, draw_cover
+from .saves import format_xp, get_values, extract_files, package
 
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
 #: пикселях за секунду. Раньше стрелка сдвигалась на 2 пикселя за кадр,
