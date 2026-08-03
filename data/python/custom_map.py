@@ -6,65 +6,60 @@ from .window import terminate, present, get_events, design_size
 from .draw import create_sprite, put_sprite, content_rect, BoardLayout
 from .assets import get_font
 
-display_width = 0
-display_height = 0
 
-cell_group = pg.sprite.Group()
-ship_group = pg.sprite.Group()
+class Placement:
+    """Состояние расстановки: поле, поставленный флот и корабль в руке.
 
-#: Клетки каждого поставленного корабля, по списку на корабль
-placed_cells = []
-
-#: Куда встанет корабль из руки, в пикселях
-drop_position = []
-
-#: Клетки под кораблём, который сейчас держат мышью
-hovered_cells = []
-
-#: Помещается ли корабль туда, где его держат
-can_place = False
-
-#: Сколько кораблей уже на поле; в бой пускаем при десяти
-placed_count = 0
-
-#: Игровое поле: 1 — клетка занята кораблём
-board = [[0] * 10 for _ in range(10)]
-
-
-def reset_board():
-    """Убрать с поля всё: и корабли, и клетки, и следы расстановки"""
-    global can_place, drop_position, hovered_cells, board, placed_count, placed_cells
-
-    drop_position = []
-    hovered_cells = []
-    can_place = False
-    placed_cells = []
-    placed_count = 0
-    board = [[0] * 10 for _ in range(10)]
-
-    for sprite in ship_group:
-        sprite.kill()
-
-    for sprite in cell_group:
-        sprite.kill()
-
-
-def cells_free(cells, placing=0):
-    """Свободны ли все клетки вместе с соседями — туда ли ставят корабль.
-
-    Раньше соседей набирали срезами доски с отдельной веткой на каждый край
-    поля, хотя рядом уже лежал cell_free, делающий ровно то же самое.
+    Раньше всё это лежало переменными уровня модуля, а спрайты правили их
+    через `global`. Из-за этого экран расстановки существовал в одном
+    экземпляре на процесс, а `reset_board()` был нужен только затем, чтобы
+    вернуть модуль в исходное состояние перед следующей партией.
     """
-    if not cells:
-        return
 
-    return placing == 1 and all(cell_free(board, column, row) for column, row in cells)
+    def __init__(self):
+        self.cell_group = pg.sprite.Group()
+        self.ship_group = pg.sprite.Group()
+        self.reset()
 
+    def reset(self):
+        """Убрать с поля всё: и корабли, и клетки, и следы расстановки"""
+        #: Куда встанет корабль из руки, в пикселях
+        self.drop_position = []
 
-def occupy(cells):
-    """Отметить клетки как занятые кораблём"""
-    for column, row in cells:
-        board[row][column] = 1
+        #: Клетки под кораблём, который сейчас держат мышью
+        self.hovered_cells = []
+
+        #: Помещается ли корабль туда, где его держат
+        self.can_place = False
+
+        #: Клетки каждого поставленного корабля, по списку на корабль
+        self.placed_cells = []
+
+        #: Сколько кораблей уже на поле; в бой пускаем при десяти
+        self.placed_count = 0
+
+        #: Игровое поле: 1 — клетка занята кораблём
+        self.board = [[0] * 10 for _ in range(10)]
+
+        for sprite in self.ship_group:
+            sprite.kill()
+
+        for sprite in self.cell_group:
+            sprite.kill()
+
+    def free(self, cells):
+        """Свободны ли все клетки вместе с соседями — туда ли ставят корабль.
+
+        Раньше соседей набирали срезами доски с отдельной веткой на каждый
+        край поля, хотя рядом уже лежал cell_free, делающий ровно то же самое.
+        """
+        return bool(cells) and all(cell_free(self.board, column, row)
+                                   for column, row in cells)
+
+    def occupy(self, cells):
+        """Отметить клетки как занятые кораблём"""
+        for column, row in cells:
+            self.board[row][column] = 1
 
 
 #: Длины кораблей: один четырёхпалубный, два трёх-, три двух-, четыре одно-
@@ -138,8 +133,9 @@ def flip_image(image):
 
 
 class Cell(pg.sprite.Sprite):
-    def __init__(self, rect, size, x, y, theme, *op):
+    def __init__(self, placement, rect, size, x, y, theme, *op):
         super().__init__(*op)
+        self.placement = placement
         self.pos = rect
         self.t = theme
         self.image = pg.Surface((size - 1, size - 1))
@@ -149,27 +145,28 @@ class Cell(pg.sprite.Sprite):
         self.rect.y = y + 1
 
     def update(self, event, points=(), placing=0):
+        state = self.placement
+
         if placing == 1:
-            global can_place, drop_position
             n = 0
             for i in points:
                 if self.rect.collidepoint(i):
-                    hovered_cells.append(self.pos)
+                    state.hovered_cells.append(self.pos)
                     if n == 0:
                         # Корабль уже клетки на SHIP_SEGMENT_GAP — сдвигаем
                         # на половину, чтобы он встал по центру
-                        drop_position = (self.rect.x + SHIP_SEGMENT_GAP // 2,
-                                         self.rect.y + SHIP_SEGMENT_GAP // 2)
+                        state.drop_position = (self.rect.x + SHIP_SEGMENT_GAP // 2,
+                                               self.rect.y + SHIP_SEGMENT_GAP // 2)
 
                 n += 1
                 if n == len(points):
                     break
 
-            if len(hovered_cells) == len(points) and cells_free(hovered_cells, placing):
-                can_place = True
-                placed_cells.append(hovered_cells.copy())
-                occupy(hovered_cells)
-                del hovered_cells[:]
+            if len(state.hovered_cells) == len(points) and state.free(state.hovered_cells):
+                state.can_place = True
+                state.placed_cells.append(state.hovered_cells.copy())
+                state.occupy(state.hovered_cells)
+                del state.hovered_cells[:]
 
         self.image.fill(self.t)
 
@@ -192,8 +189,9 @@ def ship_width(size, length):
 
 
 class Ship(pg.sprite.Sprite):
-    def __init__(self, size, length, x, y, *op):
+    def __init__(self, placement, size, length, x, y, *op):
         super().__init__(*op)
+        self.placement = placement
         self.length = length  # сколько палуб, оно же число клеток под кораблём
         self.size = size
         self.image = pg.Surface((ship_width(size, length), size))
@@ -220,17 +218,19 @@ class Ship(pg.sprite.Sprite):
         Раньше поставленный корабль трогать было нельзя, и ошибку в
         расстановке приходилось исправлять сбросом всего поля.
         """
-        global placed_count
+        state = self.placement
 
         for column, row in self.cells:
-            board[row][column] = 0
+            state.board[row][column] = 0
 
-        placed_cells.remove(self.cells)
+        state.placed_cells.remove(self.cells)
         self.cells = None
         self.installed_map = False
-        placed_count -= 1
+        state.placed_count -= 1
 
     def update(self, screen, event):
+        state = self.placement
+
         if event.type == pg.MOUSEBUTTONDOWN and self.rect.collidepoint(event.pos):
             if self.installed_map:
                 self.unplace()
@@ -241,18 +241,18 @@ class Ship(pg.sprite.Sprite):
 
         if not self.installed_map:
             if event.type == pg.MOUSEBUTTONUP and self.hover:
-                cell_group.update(0, self.segment_points(), 1)
-                del hovered_cells[:]
+                state.cell_group.update(0, self.segment_points(), 1)
+                del state.hovered_cells[:]
 
-                global can_place, placed_count
-                if can_place:
-                    can_place = False
-                    placed_count += 1
+                if state.can_place:
+                    state.can_place = False
+                    state.placed_count += 1
 
                     self.installed_map = True
-                    self.cells = placed_cells[-1]  # чтобы потом снять корабль с поля
-                    self.rect.x = drop_position[0]
-                    self.rect.y = drop_position[1]
+                    # чтобы потом снять корабль с поля
+                    self.cells = state.placed_cells[-1]
+                    self.rect.x = state.drop_position[0]
+                    self.rect.y = state.drop_position[1]
 
                 else:
                     if self.flip:
@@ -266,14 +266,14 @@ class Ship(pg.sprite.Sprite):
                 # Клетки перекрашиваются только при разборе событий, и без
                 # этого красная подсветка под кораблём висела на поле, пока
                 # игрок не пошевелит мышью
-                cell_group.update(0)
+                state.cell_group.update(0)
 
             if self.hover and event.type == pg.KEYDOWN and event.key == pg.K_SPACE:
                 self.rotate()
 
             try:
                 if self.hover:
-                    cell_group.update(0, self.segment_points())
+                    state.cell_group.update(0, self.segment_points())
                     self.rect.x = self.hover_x + event.pos[0]
                     self.rect.y = self.hover_y + event.pos[1]
 
@@ -323,9 +323,7 @@ class Customization:
 
         self.button_group = pg.sprite.Group()
 
-        for i in ship_group:
-            i.kill()
-        reset_board()
+        self.placement = Placement()
         self.clock = pg.time.Clock()
 
         self.measure()
@@ -335,15 +333,13 @@ class Customization:
 
     def measure(self):
         """Посчитать вёрстку под текущую ширину холста"""
-        global display_width, display_height
-
         # Берём используемую часть холста, а не всю поверхность: она шире
         # видимой области, и вёрстка по ней уезжала за край экрана.
-        display_width, display_height = design_size()
+        self.width, self.height = design_size()
 
-        self.board_area, self.panel_area = columns((display_width, display_height))
-        self.title_height = int(display_height * 0.1)
-        self.footer_height = int(display_height * 0.14)
+        self.board_area, self.panel_area = columns((self.width, self.height))
+        self.title_height = int(self.height * 0.1)
+        self.footer_height = int(self.height * 0.14)
 
         self.layout = BoardLayout(self.board_area)
         self.size = self.layout.cell
@@ -372,10 +368,10 @@ class Customization:
         их приходится собирать заново. Позиции при этом хранятся клетками
         поля, а не пикселями, так что расстановка переживает пересборку.
         """
-        placed = [ship.cells for ship in ship_group if ship.installed_map]
+        placed = [ship.cells for ship in self.placement.ship_group if ship.installed_map]
 
         self.measure()
-        reset_board()
+        self.placement.reset()
         self.add_ship()
         self.add_cells()
         self.place_fleet(placed)
@@ -388,7 +384,7 @@ class Customization:
         self.sc.blit(title, title.get_rect(midleft=(self.board_area.x,
                                                     self.title_height // 2)))
 
-        left = 10 - placed_count
+        left = 10 - self.placement.placed_count
         counter = self.title_font.render(f"Осталось: {left}" if left else "Все на месте",
                                          True, (0, 255, 0) if not left else self.t[1])
         self.sc.blit(counter, counter.get_rect(midleft=(self.panel_area.x,
@@ -430,11 +426,11 @@ class Customization:
 
         def place_buttons():
             """Крестик и кнопки — по краям экрана"""
-            footer = display_height - self.footer_height // 2
+            footer = self.height - self.footer_height // 2
 
-            put_sprite(x, display_width - 100, 30)
-            reset.rect.midright = (display_width // 2 - 20, footer)
-            go.rect.midleft = (display_width // 2 + 20, footer)
+            put_sprite(x, self.width - 100, 30)
+            reset.rect.midright = (self.width // 2 - 20, footer)
+            go.rect.midleft = (self.width // 2 + 20, footer)
             shuffle.rect.midright = (reset.rect.left - 20, footer)
 
         place_buttons()
@@ -451,16 +447,16 @@ class Customization:
 
                     elif event.key == pg.K_r:
                         pg.mixer.Sound(self.click).play()
-                        reset_board()
+                        self.placement.reset()
                         self.add_ship()
                         self.add_cells()
 
                     elif event.key == pg.K_SPACE and not any(
-                            ship.hover for ship in ship_group):
+                            ship.hover for ship in self.placement.ship_group):
                         pg.mixer.Sound(self.click).play()
                         self.shuffle()  # пробел свободен, пока корабль не в руке
 
-                    elif event.key == pg.K_RETURN and placed_count == 10:
+                    elif event.key == pg.K_RETURN and self.placement.placed_count == 10:
                         pg.mixer.Sound(self.enter).play()
                         return
 
@@ -471,7 +467,7 @@ class Customization:
 
                     elif reset.rect.collidepoint(event.pos):
                         pg.mixer.Sound(self.click).play()
-                        reset_board()
+                        self.placement.reset()
                         self.add_ship()
                         self.add_cells()
 
@@ -479,24 +475,24 @@ class Customization:
                         pg.mixer.Sound(self.click).play()
                         self.shuffle()
 
-                    elif go.rect.collidepoint(event.pos) and placed_count == 10:
+                    elif go.rect.collidepoint(event.pos) and self.placement.placed_count == 10:
                         pg.mixer.Sound(self.enter).play()
                         return
 
-                cell_group.update(event)
-                ship_group.update(self.sc, event)
+                self.placement.cell_group.update(event)
+                self.placement.ship_group.update(self.sc, event)
 
             # Пересборку и заливку фона держим после разбора событий: там
             # окно могло измениться, и холст с боков чистится чёрным — всё,
             # что нарисовано до этого, стёрлось бы на кадре растягивания
-            if (display_width, display_height) != design_size():
+            if (self.width, self.height) != design_size():
                 self.relayout()
                 place_buttons()
 
             self.sc.fill(self.t[0])
             self.map_draw()
-            cell_group.draw(self.sc)
-            ship_group.draw(self.sc)
+            self.placement.cell_group.draw(self.sc)
+            self.placement.ship_group.draw(self.sc)
             self.button_group.draw(self.sc)
             self.clock.tick(self.fps)
             present()
@@ -510,14 +506,15 @@ class Customization:
             length = 5 - count
             step = ship_width(self.ship_cell, length) + self.ship_gap
             for column in range(count):
-                Ship(self.ship_cell, length, x + step * column,
-                     y + (self.ship_cell + self.ship_gap) * row, ship_group)
+                Ship(self.placement, self.ship_cell, length, x + step * column,
+                     y + (self.ship_cell + self.ship_gap) * row, self.placement.ship_group)
 
     def add_cells(self):
         for i in range(10):
             for g in range(10):
                 cell = self.layout.cell_rect(i, g)
-                Cell((i, g), self.size, cell.x, cell.y, self.t[0], cell_group)
+                Cell(self.placement, (i, g), self.size, cell.x, cell.y,
+                     self.t[0], self.placement.cell_group)
 
     def shuffle(self):
         """Разложить весь флот случайно"""
@@ -525,18 +522,16 @@ class Customization:
         if fleet is None:
             return  # расстановка не сложилась, оставляем поле как было
 
-        reset_board()
+        self.placement.reset()
         self.add_ship()
         self.add_cells()
         self.place_fleet(fleet)
 
     def place_fleet(self, fleet):
         """Поставить корабли на перечисленные клетки поля"""
-        global placed_count
-
         # корабли одной длины взаимозаменяемы, разбираем их по длине
         spare = {}
-        for ship in ship_group:
+        for ship in self.placement.ship_group:
             spare.setdefault(ship.length, []).append(ship)
 
         for cells in fleet:
@@ -553,10 +548,10 @@ class Customization:
             ship.installed_map = True
             ship.cells = cells
 
-            placed_cells.append(cells)
-            occupy(cells)
-            placed_count += 1
+            self.placement.placed_cells.append(cells)
+            self.placement.occupy(cells)
+            self.placement.placed_count += 1
 
     def result(self):
         """Что игрок расставил: поле, спрайты кораблей и их клетки"""
-        return board, ship_group, placed_cells
+        return self.placement.board, self.placement.ship_group, self.placement.placed_cells

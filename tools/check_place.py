@@ -35,13 +35,13 @@ for w, h in ((1366, 768), (1920, 1080)):
           f"{'влезает' if widest + pad * 2 <= panel_area.width else 'НЕ ВЛЕЗАЕТ'}")
 
     # клетки поля и корабль, поставленный в клетку (2, 3)
-    cm.reset_board()
+    place = cm.Placement()
     for i in range(10):
         for g in range(10):
             rect = layout.cell_rect(i, g)
-            cm.Cell((i, g), cell, rect.x, rect.y, (0, 0, 0), cm.cell_group)
+            cm.Cell(place, (i, g), cell, rect.x, rect.y, (0, 0, 0), place.cell_group)
 
-    ship = cm.Ship(ship_cell, 3, 0, 0, cm.ship_group)
+    ship = cm.Ship(place, ship_cell, 3, 0, 0, place.ship_group)
     target = layout.cell_rect(2, 3)
     ship.rect.x, ship.rect.y = target.x + cm.SHIP_SEGMENT_GAP // 2, \
         target.y + cm.SHIP_SEGMENT_GAP // 2
@@ -50,7 +50,7 @@ for w, h in ((1366, 768), (1920, 1080)):
     probes = ship.segment_points()
     hit = []
     for point in probes:
-        for c in cm.cell_group:
+        for c in place.cell_group:
             if c.rect.collidepoint(point):
                 hit.append(c.pos)
                 break
@@ -65,10 +65,35 @@ for w, h in ((1366, 768), (1920, 1080)):
 
 # безопасная зона: ставим корабли вплотную и по диагонали
 print("=== безопасная зона ===")
-cm.reset_board()
-cm.board[3][3] = 1
+place = cm.Placement()
+place.board[3][3] = 1
 for name, cells in (("вплотную сбоку", [(4, 3)]),
                     ("по диагонали", [(4, 4)]),
                     ("через клетку", [(5, 3)])):
-    allowed = cm.cells_free(cells, 1)
+    allowed = place.free(cells)
     print(f"  {name:16} -> {'разрешено' if allowed else 'запрещено'}")
+
+# Два поля не мешают друг другу: состояние расстановки лежит в объекте, а не
+# переменными уровня модуля. Пока оно было в модуле, второй экран расстановки
+# в том же процессе унаследовал бы поле от первого.
+print("\n=== два поля независимы ===")
+first, second = cm.Placement(), cm.Placement()
+first.occupy([(0, 0), (1, 0)])
+first.placed_count = 2
+
+separate = []
+if sum(sum(row) for row in second.board) != 0:
+    separate.append("поле второго не пустое")
+if second.placed_count != 0:
+    separate.append(f"счётчик второго {second.placed_count}")
+if sum(sum(row) for row in first.board) != 2:
+    separate.append("поле первого потерялось")
+
+print(f"  первое: занято 2, счётчик {first.placed_count}; "
+      f"второе: занято {sum(sum(row) for row in second.board)}, "
+      f"счётчик {second.placed_count} — "
+      f"{'не пересекаются' if not separate else '; '.join(separate)}")
+
+if separate:
+    import sys as _sys
+    _sys.exit(1)

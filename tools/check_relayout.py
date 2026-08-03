@@ -32,21 +32,21 @@ class Probe(custom_map.Customization):
 
 
 def fleet():
-    return sorted(tuple(sorted(ship.cells)) for ship in custom_map.ship_group
+    return sorted(tuple(sorted(ship.cells)) for ship in holder["self"].placement.ship_group
                   if ship.installed_map)
 
 
 def check_place(step):
     """Флот стоит по клеткам текущей сетки"""
     game = holder["self"]
-    placed = [ship for ship in custom_map.ship_group if ship.installed_map]
-    occupied = sum(sum(row) for row in custom_map.board)
+    placed = [ship for ship in game.placement.ship_group if ship.installed_map]
+    occupied = sum(sum(row) for row in game.placement.board)
 
     bad = []
     if len(placed) != 10:
         bad.append(f"кораблей {len(placed)} вместо 10")
-    if custom_map.placed_count != 10:
-        bad.append(f"счётчик {custom_map.placed_count}")
+    if game.placement.placed_count != 10:
+        bad.append(f"счётчик {game.placement.placed_count}")
     if occupied != 20:
         bad.append(f"занято клеток {occupied} вместо 20")
 
