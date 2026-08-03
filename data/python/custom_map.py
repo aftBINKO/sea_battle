@@ -2,8 +2,9 @@ import pygame as pg
 import random
 import os
 
-from .main_functions import create_sprite, put_sprite, terminate, get_font, \
-    present, get_events, design_size, content_rect, BoardLayout
+from .main_functions import create_sprite, put_sprite, terminate, present, get_events, \
+    design_size, content_rect, BoardLayout
+from .assets import get_font
 
 display_width = 0
 display_height = 0

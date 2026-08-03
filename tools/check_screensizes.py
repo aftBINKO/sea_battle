@@ -8,8 +8,8 @@ import sys
 
 from harness import report, start
 
-from data.python.main_functions import MAX_ASPECT, MIN_ASPECT, custom_font, design_height, \
-    get_font
+from data.python.main_functions import MAX_ASPECT, MIN_ASPECT, design_height
+from data.python.assets import custom_font, get_font
 from data.python.saves import SCREEN_SIZES, SETTING_VALUES
 
 #: Между стрелками выбора: левая стоит на 450, правая на 900, значение с 500

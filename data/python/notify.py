@@ -9,7 +9,8 @@ import os
 
 import pygame
 
-from .main_functions import custom_font, design_size, fit_size, get_font, load_image, set_overlay
+from .main_functions import design_size, set_overlay
+from .assets import custom_font, fit_size, get_font, load_image
 
 SIZE = (440, 100)
 COLOR = (0, 85, 0)  # тот же зелёный, что у выполненного достижения

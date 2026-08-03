@@ -1,6 +1,6 @@
-from .main_functions import terminate, load_image, create_sprite, add_fon, custom_font, \
-    get_font, scale_logo, present, get_events, design_size, draw_panel, DIFFICULTIES, \
-    put_sprite, fit_size
+from .main_functions import terminate, create_sprite, present, get_events, design_size, \
+    draw_panel, DIFFICULTIES, put_sprite
+from .assets import load_image, add_fon, custom_font, get_font, scale_logo, fit_size
 from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
 

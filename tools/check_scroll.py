@@ -12,7 +12,7 @@ import pygame
 import pygame.surfarray as sa
 
 from data.python import main_functions as mf, play
-from data.python.main_functions import get_font
+from data.python.assets import get_font
 from data.python.saves import get_values
 
 FONT = os.path.join("data", "fonts", "font_2.ttf")
