@@ -10,7 +10,7 @@ from harness import Done, make_menu, patch_events, report, resize, start
 
 import pygame
 
-from data.python import main_functions as mf
+from data.python import window
 from data.python import notify as banner
 from data.python.notify import notify
 
@@ -55,7 +55,7 @@ _flip = pygame.display.flip
 
 
 def flip(*args):
-    if mf._window.get_at((mf.design_size()[0] // 2, 40))[:3] == banner.COLOR:
+    if window._window.get_at((window.design_size()[0] // 2, 40))[:3] == banner.COLOR:
         seen[0] = True
 
     _flip(*args)
@@ -91,7 +91,7 @@ start_tick, seen[0] = pygame.time.get_ticks(), False
 def spin(until):
     while pygame.time.get_ticks() - start_tick < until:
         canvas.fill((0, 0, 0))
-        mf.present()
+        window.present()
         clock.tick(200)
 
 
@@ -102,7 +102,7 @@ spin(banner.HOLD + 2000)
 seen[0] = False  # смотрим только на то, что после срока показа
 for _ in range(20):
     canvas.fill((0, 0, 0))
-    mf.present()
+    window.present()
     clock.tick(200)
 left = not seen[0] and banner._push is None
 
@@ -129,7 +129,7 @@ opened = []
 banner.on_achievements(opened.append)
 banner._push, banner._tick = None, None
 notify("Первый раз...", "achievement_1.png", number=1)
-banner.draw(canvas, mf.design_size())
+banner.draw(canvas, window.design_size())
 banner._push["offset"], banner._push["stage"] = 0.0, "hold"
 
 played = []
@@ -149,7 +149,7 @@ pygame.event.clear()  # в очереди лежит всё, что накопи
 pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=plate.center))
 pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
                                      pos=(plate.centerx, plate.bottom + 200)))
-passed = mf.get_events()
+passed = window.get_events()
 
 print(f"  клик по плашке: {'открыл достижения ' + str(opened) if opened else 'НИЧЕГО НЕ ОТКРЫЛ'}, "
       f"до экрана дошло событий {len(passed)} из 2")
@@ -180,9 +180,9 @@ from data.python import play as play_module
 from harness import SCREENS
 
 for module_name in SCREENS:  # и вложенному экрану достижений тоже
-    __import__(f"data.python.{module_name}", fromlist=["x"]).get_events = mf.get_events
+    __import__(f"data.python.{module_name}", fromlist=["x"]).get_events = window.get_events
 frames = [0]
-_present = mf.present
+_present = window.present
 
 
 def counted_present():
@@ -212,7 +212,7 @@ def open_and_return(number):
 banner.on_achievements(open_and_return)
 banner._push, banner._tick = None, None
 notify("Первый раз...", "achievement_1.png", number=1)
-banner.draw(canvas, mf.design_size())
+banner.draw(canvas, window.design_size())
 banner._push["offset"], banner._push["stage"] = 0.0, "hold"
 
 pygame.event.clear()

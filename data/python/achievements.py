@@ -5,8 +5,8 @@ from datetime import datetime, date
 from threading import Thread
 
 from . import storage
-from .main_functions import terminate, create_sprite, present, get_events, design_size, \
-    put_sprite, draw_panel, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
+from .window import terminate, present, get_events, design_size
+from .draw import create_sprite, put_sprite, draw_panel, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
 from .assets import load_image, custom_font, get_font, fit_size
 from .notify import notify
 from .saves import set_statistic, get_values

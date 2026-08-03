@@ -8,7 +8,7 @@ import sys
 
 from harness import report, start
 
-from data.python.main_functions import MAX_ASPECT, MIN_ASPECT, design_height
+from data.python.window import MAX_ASPECT, MIN_ASPECT, design_height
 from data.python.assets import custom_font, get_font
 from data.python.saves import SCREEN_SIZES, SETTING_VALUES
 

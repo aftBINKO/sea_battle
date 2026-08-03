@@ -70,7 +70,7 @@ FOREIGN = """
 import os, sys, tempfile, zipfile
 sys.path.insert(0, "tools")
 from harness import start
-from data.python import main_functions as mf, saves, storage
+from data.python import window, saves, storage
 
 # Чужая база: с достижениями, которых эта сборка не знает
 save = tempfile.mkdtemp()

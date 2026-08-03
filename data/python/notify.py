@@ -9,7 +9,7 @@ import os
 
 import pygame
 
-from .main_functions import design_size, set_overlay
+from .window import design_size, set_overlay
 from .assets import custom_font, fit_size, get_font, load_image
 
 SIZE = (440, 100)

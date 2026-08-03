@@ -16,7 +16,7 @@ import pygame
 
 sys.path.insert(0, os.getcwd())
 
-from data.python import main_functions as mf
+from data.python import window
 from data.python.saves import extract_files, package, set_values
 
 #: Ширины холста, на которых проверяем вёрстку: от 4:3 до 32:9
@@ -40,21 +40,21 @@ def start(statistic=None):
     # подменяет его, когда подключается её модуль
     extract_files(package(), path, a=True)
 
-    set_values(os.path.join(path, "config.json"), {"version": mf.VERSION})
+    set_values(os.path.join(path, "config.json"), {"version": window.VERSION})
     if statistic:
         set_values(os.path.join(path, "statistic.json"), statistic)
 
     pygame.init()
     pygame.mixer.init()
-    canvas, _ = mf.create_window(path)
+    canvas, _ = window.create_window(path)
 
     return path, canvas
 
 
 def resize(width, height=768):
     """Растянуть окно — то же, что игрок делает мышью"""
-    mf._window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
-    mf._fit_view()
+    window._window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+    window._fit_view()
 
 
 def _quit():

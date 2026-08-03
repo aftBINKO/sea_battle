@@ -11,7 +11,7 @@ from harness import Done, report, resize, start
 
 import pygame
 
-from data.python import main_functions as mf
+from data.python import window
 from data.python import custom_map, play
 
 path, canvas = start()
@@ -59,7 +59,7 @@ def check_place(step):
         if ship.size != game.size - custom_map.SHIP_SEGMENT_GAP:
             bad.append(f"клетка корабля {ship.size} против клетки поля {game.size}")
 
-    print(f"  расстановка, {step}: ширина {mf.design_size()[0]}, клетка {game.size} — "
+    print(f"  расстановка, {step}: ширина {window.design_size()[0]}, клетка {game.size} — "
           f"{'; '.join(bad) if bad else 'всё сходится'}")
     problems.extend(bad)
 

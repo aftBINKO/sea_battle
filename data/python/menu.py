@@ -4,8 +4,8 @@ import pygame
 from cv2 import VideoCapture  # для воспроизведения заставки по кадрам
 
 from . import storage
-from .main_functions import terminate, create_sprite, put_sprite, draw_panel, present, \
-    get_events, design_size, draw_cover
+from .window import terminate, present, get_events, design_size, draw_cover
+from .draw import create_sprite, put_sprite, draw_panel
 from .assets import add_fon, load_image, custom_font, get_font, fit_size
 from .saves import format_xp, get_values, extract_files, package
 

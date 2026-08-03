@@ -8,7 +8,7 @@ sys.path.insert(0, os.getcwd())
 pygame.init()
 pygame.display.set_mode((1366, 768))
 
-from data.python.main_functions import BoardLayout
+from data.python.draw import BoardLayout
 from data.python import custom_map as cm
 
 

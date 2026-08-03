@@ -11,7 +11,7 @@ from harness import Done, report, resize, start
 import pygame
 import pygame.surfarray as sa
 
-from data.python import main_functions as mf, play
+from data.python import window, play
 from data.python.assets import get_font
 from data.python.saves import get_values
 
@@ -37,10 +37,10 @@ def events():
 play.get_events = events
 
 
-def wrap(window, size):
+def wrap(text_frame, size):
     """Тот же перенос по ширине, что и на экране"""
     font = get_font(FONT, size)
-    limit = window.width - 2 * play.MISSION_PAD
+    limit = text_frame.width - 2 * play.MISSION_PAD
     lines, words, i, running = [], MISSION.split(), 0, True
     while running:
         text = ""
@@ -70,8 +70,8 @@ for width in (1024, 1200, 1366, 1700, 2048):
     except (Done, SystemExit):
         pass
 
-    window = play.mission_window(mf.design_size())
-    lines, font = wrap(window, 22)
+    text_frame = play.mission_window(window.design_size())
+    lines, font = wrap(text_frame, 22)
     text = font.render(lines[-1], True, (192, 192, 192))
 
     # Сравнивать надо с тем, что легло на чёрный фон: сама надпись
@@ -81,8 +81,8 @@ for width in (1024, 1200, 1366, 1700, 2048):
     target = sa.array3d(flat)
 
     found = False
-    for y in range(window.y, window.bottom - text.get_height()):
-        area = canvas.subsurface((window.x + play.MISSION_PAD, y, *text.get_size())).copy()
+    for y in range(text_frame.y, text_frame.bottom - text.get_height()):
+        area = canvas.subsurface((text_frame.x + play.MISSION_PAD, y, *text.get_size())).copy()
         if (sa.array3d(area) == target).all():
             found = True
             break

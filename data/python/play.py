@@ -1,5 +1,5 @@
-from .main_functions import terminate, create_sprite, put_sprite, present, get_events, \
-    design_size, draw_panel, content_rect, BoardLayout, DIFFICULTIES
+from .window import terminate, present, get_events, design_size
+from .draw import create_sprite, put_sprite, draw_panel, content_rect, BoardLayout, DIFFICULTIES
 from .assets import load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization

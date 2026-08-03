@@ -12,7 +12,7 @@ from harness import Done, Quit, WIDTHS, make_menu, patch_events, report, resize,
 
 import pygame
 
-from data.python import main_functions as mf
+from data.python import window
 
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 FRAMES = int(sys.argv[2]) if len(sys.argv) > 2 else 400
@@ -39,7 +39,7 @@ def events():
     out = []
     for _ in range(random.randint(0, 3)):
         roll = random.random()
-        position = (random.randrange(mf.design_size()[0]), random.randrange(mf.design_size()[1]))
+        position = (random.randrange(window.design_size()[0]), random.randrange(window.design_size()[1]))
         if roll < 0.45:
             out.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN,
                                           button=random.choice([1, 1, 1, 3, 4, 5]), pos=position))
