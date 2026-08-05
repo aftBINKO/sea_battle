@@ -12,7 +12,7 @@ import os
 from threading import Thread
 
 
-class Settings:
+class Settings(Screen):
     """Настройки"""
     # Список допустимых значений один на всю игру: его же проверяет
     # восстановление сохранений при запуске
@@ -54,7 +54,7 @@ class Settings:
         self.path_config = os.path.join(path, "config.json")
         self.path_statistic = os.path.join(path, "statistic.json")
         self.path_achievements = os.path.join(path, "achievements.sqlite")
-        self.screen, self.fps, self.path, self.size = screen, fps, path, design_size(self.path_config)
+        self.path = path
         for key in SETTING_VALUES:
             allowed, default = SETTING_VALUES[key]
             setattr(self, f"value_{key}",
@@ -68,6 +68,8 @@ class Settings:
 
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
+
+        super().__init__(screen, fps)
 
     @staticmethod
     def choice(values, value, default):
@@ -141,300 +143,186 @@ class Settings:
 
         return "apply" if window_changed else "applied"
 
-    def menu(self):
-        """Меню настроек"""
-        clock = pygame.time.Clock()
-        fon = pygame.transform.scale(load_image("fon_3.png"), self.size)
+    #: Настройки по порядку строк; у каждой пара стрелок
+    OPTIONS = ("screensize", "screenmode", "fps", "difficulty", "theme", "vsync", "smoothing")
 
-        settings_sprites = pygame.sprite.Group()
-
-        x = pygame.sprite.Sprite()
-        create_sprite(x, "x.png", self.size[0] - 100, 50, settings_sprites)
+    def build(self):
+        """Расставить всё, что привязано к краям, под текущую ширину"""
+        self.fon = pygame.transform.scale(load_image("fon_3.png"), self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
-        apply = pygame.sprite.Sprite()
-        create_sprite(apply, "apply.png", self.size[0] - 350, self.size[1] - 150, settings_sprites)
+        if not hasattr(self, "arrows"):
+            self.add_sprites()
 
-        # Пока настройки не тронуты, применять нечего: кнопку гасим, чтобы
-        # нажатие вхолостую не пересоздавало окно
-        apply_active = apply.image
-        apply_idle = apply_active.copy()
-        apply_idle.set_alpha(70)
-
-        arrows = {}
-        for index, name in enumerate(("screensize", "screenmode", "fps", "difficulty", "theme",
-                                      "vsync", "smoothing")):
-            for side, column in (("left", 450), ("right", 900)):
-                arrow = pygame.sprite.Sprite()
-                create_sprite(arrow, f"{side}_arrow.png", column, self.row(index),
-                              settings_sprites)
-                arrows[f"{side}_{name}"] = arrow
-
-        left_screensize, right_screensize = arrows["left_screensize"], arrows["right_screensize"]
-        left_screenmode, right_screenmode = arrows["left_screenmode"], arrows["right_screenmode"]
-        left_fps, right_fps = arrows["left_fps"], arrows["right_fps"]
-        left_difficulty, right_difficulty = arrows["left_difficulty"], arrows["right_difficulty"]
-        left_theme, right_theme = arrows["left_theme"], arrows["right_theme"]
-        left_vsync, right_vsync = arrows["left_vsync"], arrows["right_vsync"]
-        left_smoothing, right_smoothing = arrows["left_smoothing"], arrows["right_smoothing"]
-
-        # download = pygame.sprite.Sprite()
-        # create_sprite(download, "download.png", self.size[0] - 350, 150, settings_sprites)
-
-        # load = pygame.sprite.Sprite()
-        # create_sprite(load, "load.png", self.size[0] - 220, 150, settings_sprites)
-
-        developers = pygame.sprite.Sprite()
-        create_sprite(developers, "developers.png", self.size[0] - 350, self.size[1] - 250,
-                      settings_sprites)
+        put_sprite(self.apply, self.size[0] - 350, self.size[1] - 150)
+        put_sprite(self.developers, self.size[0] - 350, self.size[1] - 250)
 
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
         # при узком окне та налезала на кнопки справа. Шире восьмисот не
         # растягиваем — иначе две кнопки разъезжаются по краям пустой рамки.
-        danger = pygame.Rect(100, self.size[1] - 260, min(developers.rect.left - 120, 800), 200)
+        self.danger = pygame.Rect(100, self.size[1] - 260,
+                                  min(self.developers.rect.left - 120, 800), 200)
 
-        recovery_settings = pygame.sprite.Sprite()
-        create_sprite(recovery_settings, "recovery_settings.png", 0, 0, settings_sprites)
+        # Рядом, если помещаются, иначе одна под другой
+        if self.danger.width >= self.recovery_settings.rect.width * 2 + 40:
+            self.recovery_settings.rect.midleft = (self.danger.x + 15, self.danger.bottom - 45)
+            self.new_game.rect.midright = (self.danger.right - 15, self.danger.bottom - 45)
+        else:
+            self.recovery_settings.rect.center = (self.danger.centerx, self.danger.bottom - 85)
+            self.new_game.rect.center = (self.danger.centerx, self.danger.bottom - 30)
 
-        new_game = pygame.sprite.Sprite()
-        create_sprite(new_game, "new_game.png", 0, 0, settings_sprites)
+    def add_sprites(self):
+        """Кнопки и стрелки выбора; ставятся один раз, дальше только двигаются"""
+        self.apply = pygame.sprite.Sprite()
+        create_sprite(self.apply, "apply.png", 0, 0, self.sprites)
 
-        def relayout():
-            """Расставить всё, что привязано к краям, под текущую ширину"""
-            nonlocal fon, panel, danger
+        # Пока настройки не тронуты, применять нечего: кнопку гасим, чтобы
+        # нажатие вхолостую не пересоздавало окно
+        self.apply_active = self.apply.image
+        self.apply_idle = self.apply_active.copy()
+        self.apply_idle.set_alpha(70)
 
-            fon = pygame.transform.scale(load_image("fon_3.png"), self.size)
-            panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        #: «сторона_настройка» -> стрелка. Раньше на каждую из четырнадцати
+        #: стрелок была своя ветка в разборе клика — по восемь строк каждая.
+        self.arrows = {}
+        for index, name in enumerate(self.OPTIONS):
+            for side, column in (("left", 450), ("right", 900)):
+                arrow = pygame.sprite.Sprite()
+                create_sprite(arrow, f"{side}_arrow.png", column, self.row(index), self.sprites)
+                self.arrows[f"{side}_{name}"] = arrow
 
-            put_sprite(x, self.size[0] - 100, 50)
-            put_sprite(apply, self.size[0] - 350, self.size[1] - 150)
-            put_sprite(developers, self.size[0] - 350, self.size[1] - 250)
+        self.developers = pygame.sprite.Sprite()
+        create_sprite(self.developers, "developers.png", 0, 0, self.sprites)
 
-            danger = pygame.Rect(100, self.size[1] - 260,
-                                 min(developers.rect.left - 120, 800), 200)
+        self.recovery_settings = pygame.sprite.Sprite()
+        create_sprite(self.recovery_settings, "recovery_settings.png", 0, 0, self.sprites)
 
-            # Рядом, если помещаются, иначе одна под другой
-            if danger.width >= recovery_settings.rect.width * 2 + 40:
-                recovery_settings.rect.midleft = (danger.x + 15, danger.bottom - 45)
-                new_game.rect.midright = (danger.right - 15, danger.bottom - 45)
-            else:
-                recovery_settings.rect.center = (danger.centerx, danger.bottom - 85)
-                new_game.rect.center = (danger.centerx, danger.bottom - 30)
+        self.new_game = pygame.sprite.Sprite()
+        create_sprite(self.new_game, "new_game.png", 0, 0, self.sprites)
 
-        relayout()
+    def cycle(self, name, direction):
+        """Переключить настройку по кругу.
 
-        while True:
-            # Ширина холста идёт за окном, поэтому при растягивании
-            # пересобираем всё, что отсчитывается от правого края
-            if self.size != design_size():
-                self.size = design_size()
-                relayout()
+        Имя не step: так уже назван шаг между строками настроек.
+        """
+        values = getattr(self, f"values_{name}")
+        setattr(self, f"value_{name}",
+                (getattr(self, f"value_{name}") + direction) % len(values))
 
-            for event in get_events():
-                if event.type == pygame.QUIT:
-                    terminate()
+    def arrow_hit(self, position):
+        """Какую настройку и в какую сторону крутит клик сюда"""
+        for key, arrow in self.arrows.items():
+            side, name = key.split("_", 1)
 
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if event.button == 1:
-                        if x.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            return
+            # В оконном режиме разрешение не выбирается, и стрелок там нет
+            if name == "screensize" and not self.resizable_window:
+                continue
 
-                        elif self.resizable_window and left_screensize.rect.collidepoint(
-                                event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_screensize > 0:
-                                self.value_screensize -= 1
+            if arrow.rect.collidepoint(position):
+                return name, -1 if side == "left" else 1
 
-                            else:
-                                self.value_screensize = len(self.values_screensize) - 1
+        return None, 0
 
-                        elif self.resizable_window and right_screensize.rect.collidepoint(
-                                event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_screensize < len(self.values_screensize) - 1:
-                                self.value_screensize += 1
+    def handle(self, event):
+        """Стрелки крутят настройки, кнопки применяют и сбрасывают"""
+        if event.type != pygame.MOUSEBUTTONDOWN:
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN and self.changed:
+                pygame.mixer.Sound(self.enter).play()
+                self.close(self.apply())
+            return
 
-                            else:
-                                self.value_screensize = 0
+        if event.button == 1:
+            name, direction = self.arrow_hit(event.pos)
+            if name is not None:
+                pygame.mixer.Sound(self.click).play()
+                self.cycle(name, direction)
 
-                        elif left_screenmode.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_screenmode > 0:
-                                self.value_screenmode -= 1
+            elif self.developers.rect.collidepoint(event.pos):
+                pygame.mixer.Sound(self.enter).play()
+                self.close("developers")
 
-                            else:
-                                self.value_screenmode = len(self.values_screenmode) - 1
+            elif self.apply.rect.collidepoint(event.pos) and self.changed:
+                pygame.mixer.Sound(self.enter).play()
+                self.close(self.apply())
 
-                        elif right_screenmode.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_screenmode < len(self.values_screenmode) - 1:
-                                self.value_screenmode += 1
+        elif event.button == 3:
+            # Правой кнопкой — то, что стирает сохранения: случайно не нажать
+            values = None
+            if self.recovery_settings.rect.collidepoint(event.pos):
+                values = ["config.json"]
+            elif self.new_game.rect.collidepoint(event.pos):
+                values = ["statistic.json", "achievements.sqlite"]
 
-                            else:
-                                self.value_screenmode = 0
+            if values is not None:
+                pygame.mixer.Sound(self.enter).play()
+                extract_files(package(), self.path, *values)
+                terminate()  # сохранения переписаны, читать их заново
 
-                        elif left_fps.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_fps > 0:
-                                self.value_fps -= 1
+    def paint(self):
+        """Меню настроек"""
+        self.apply.image = self.apply_active if self.changed else self.apply_idle
 
-                            else:
-                                self.value_fps = len(self.values_fps) - 1
+        self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
 
-                        elif right_fps.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_fps < len(self.values_fps) - 1:
-                                self.value_fps += 1
+        red = (255, 0, 0)
+        pygame.draw.rect(self.screen, red, self.danger, 4, border_radius=30)
+        title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
+        self.screen.blit(title, title.get_rect(midtop=(self.danger.centerx, self.danger.y + 10)))
 
-                            else:
-                                self.value_fps = 0
+        # Предупреждение в две строки, каждая по ширине рамки: одной
+        # строкой оно вылезало за красную рамку на узком окне
+        for line, offset in (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
+                             ("Игра закроется — запустите её заново", 72)):
+            font = get_font(custom_font(2),
+                            fit_size(line, custom_font(2), 18, self.danger.width - 40, minimum=10))
+            warning = font.render(line, True, red)
+            self.screen.blit(warning,
+                             warning.get_rect(midtop=(self.danger.centerx,
+                                                      self.danger.y + offset)))
 
-                        elif left_difficulty.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_difficulty > 0:
-                                self.value_difficulty -= 1
+        # Стрелки выбора разрешения прячем вместе с самой настройкой
+        for side in ("left", "right"):
+            arrow = self.arrows[f"{side}_screensize"]
+            self.sprites.add(arrow) if self.resizable_window else arrow.remove(self.sprites)
 
-                            else:
-                                self.value_difficulty = len(self.values_difficulty) - 1
+        self.sprites.draw(self.screen)
 
-                        elif right_difficulty.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_difficulty < len(self.values_difficulty) - 1:
-                                self.value_difficulty += 1
+        white, grey = (255, 255, 255), (128, 128, 128)
+        screen_color = white if self.resizable_window else grey
 
-                            else:
-                                self.value_difficulty = 0
+        difficulty_name, difficulty_color = self.difficulty
 
-                        elif left_theme.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_theme > 0:
-                                self.value_theme -= 1
+        # подпись, значение, цвет подписи, цвет значения
+        rows = [
+            ("Размер экрана: ",
+             self.label(self.values_screensize[self.value_screensize])
+             if self.resizable_window else "тянется за край окна",
+             screen_color, screen_color),
+            ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]),
+             white, white),
+            ("FPS: ", str(self.values_fps[self.value_fps]), white, white),
+            ("Сложность: ", difficulty_name, white, difficulty_color),
+            ("Тема: ", self.label(self.values_theme[self.value_theme]), white, white),
+            ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]), white, white),
+            ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]),
+             white, white),
+        ]
 
-                            else:
-                                self.value_theme = len(self.values_theme) - 1
+        version = get_values(self.path_config, "version")[0]
+        text = [["Настройки", white, 50, 50, 50, 1],
+                [f"Версия конфигурационного файла: {version}", grey, 100,
+                 self.panel.y + 10, 25, 2]]
 
-                        elif right_theme.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            if self.value_theme < len(self.values_theme) - 1:
-                                self.value_theme += 1
+        for index, (caption, value, caption_color, value_color) in enumerate(rows):
+            text.append([caption, caption_color, 100, self.row(index), 50, 1])
+            text.append([value, value_color, 500, self.row(index), 50, 2])
 
-                            else:
-                                self.value_theme = 0
-
-                        elif left_vsync.rect.collidepoint(
-                                event.pos) or right_vsync.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            self.value_vsync = 1 - self.value_vsync  # значения всего два
-
-                        elif left_smoothing.rect.collidepoint(
-                                event.pos) or right_smoothing.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            self.value_smoothing = 1 - self.value_smoothing
-
-                        # elif download.rect.collidepoint(event.pos):
-                        #     pygame.mixer.Sound(self.enter).play()
-                        #     self.download()
-                        #
-                        # elif load.rect.collidepoint(event.pos):
-                        #     pygame.mixer.Sound(self.enter).play()
-                        #     self.load()
-
-                        elif developers.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            return "developers"
-
-                        elif apply.rect.collidepoint(event.pos) and self.changed:
-                            pygame.mixer.Sound(self.enter).play()
-                            return self.apply()
-
-                    elif event.button == 3:
-                        result, values = False, None
-                        if recovery_settings.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            result, values = True, ["config.json"]
-
-                        elif new_game.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            result, values = True, ["statistic.json", "achievements.sqlite"]
-
-                        if result:
-                            extract_files(package(), self.path, *values)
-                            terminate()  # сохранения переписаны, читать их заново
-
-                elif event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_ESCAPE:
-                        pygame.mixer.Sound(self.click).play()
-                        return
-
-                    elif event.key == pygame.K_RETURN and self.changed:
-                        pygame.mixer.Sound(self.enter).play()
-                        return self.apply()
-
-            apply.image = apply_active if self.changed else apply_idle
-
-            self.screen.blit(fon, (0, 0))
-            draw_panel(self.screen, panel)
-
-            red = (255, 0, 0)
-            pygame.draw.rect(self.screen, red, danger, 4, border_radius=30)
-            title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
-            self.screen.blit(title, title.get_rect(midtop=(danger.centerx, danger.y + 10)))
-
-            # Предупреждение в две строки, каждая по ширине рамки: одной
-            # строкой оно вылезало за красную рамку на узком окне
-            for line, offset in (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
-                                 ("Игра закроется — запустите её заново", 72)):
-                font = get_font(custom_font(2),
-                                fit_size(line, custom_font(2), 18, danger.width - 40, minimum=10))
-                warning = font.render(line, True, red)
-                self.screen.blit(warning,
-                                 warning.get_rect(midtop=(danger.centerx, danger.y + offset)))
-
-            # Стрелки выбора разрешения прячем вместе с самой настройкой
-            for arrow in (left_screensize, right_screensize):
-                settings_sprites.add(arrow) if self.resizable_window else arrow.remove(
-                    settings_sprites)
-
-            settings_sprites.draw(self.screen)
-
-            white, grey = (255, 255, 255), (128, 128, 128)
-            screen_color = white if self.resizable_window else grey
-
-            difficulty_name, difficulty_color = self.difficulty
-
-            # подпись, значение, цвет подписи, цвет значения
-            rows = [
-                ("Размер экрана: ",
-                 self.label(self.values_screensize[self.value_screensize])
-                 if self.resizable_window else "тянется за край окна",
-                 screen_color, screen_color),
-                ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]),
-                 white, white),
-                ("FPS: ", str(self.values_fps[self.value_fps]), white, white),
-                ("Сложность: ", difficulty_name, white, difficulty_color),
-                ("Тема: ", self.label(self.values_theme[self.value_theme]), white, white),
-                ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]), white, white),
-                ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]),
-                 white, white),
-            ]
-
-            text = [["Настройки", white, 50, 50, 50, 1],
-                    [f"Версия конфигурационного файла: \
-{get_values(self.path_config, 'version')[0]}", grey, 100, panel.y + 10, 25, 2]]
-
-            for index, (caption, value, caption_color, value_color) in enumerate(rows):
-                text.append([caption, caption_color, 100, self.row(index), 50, 1])
-                text.append([value, value_color, 500, self.row(index), 50, 2])
-
-            for i in text:
-                self.screen.blit(
-                    get_font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
-
-            present()
-            clock.tick(self.fps)
+        for i in text:
+            self.screen.blit(
+                get_font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
 
 
 class About(Screen):
