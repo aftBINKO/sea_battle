@@ -15,6 +15,8 @@ from harness import Done, patch_events, resize, start
 
 import pygame
 
+from data.python import window
+
 path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
                       "mission": "5"})
 
@@ -24,13 +26,28 @@ WIDTHS = (1024, 1366, 2048)
 
 
 def events():
-    frame[0] += 1
-    if frame[0] > FRAMES:
-        raise Done
     return []
 
 
 patch_events(events)
+
+# Останавливаемся не на событиях, а перед показом кадра: иначе экран,
+# который рисует часть кадра до разбора событий и часть после, попадает
+# в снимок недорисованным. Здесь холст всегда полон.
+from harness import SCREENS as SCREEN_MODULES
+
+_present = window.present
+
+
+def counted_present():
+    frame[0] += 1
+    if frame[0] > FRAMES:
+        raise Done
+    _present()
+
+
+for _name in SCREEN_MODULES:
+    __import__(f"data.python.{_name}", fromlist=["x"]).present = counted_present
 
 from data.python.achievements import Achievements, Titles
 from data.python.menu import Statistic, Instruction

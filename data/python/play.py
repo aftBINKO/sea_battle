@@ -586,7 +586,7 @@ def mission_window(size):
                    round(size[0] * (right - left)), round(size[1] * (bottom - top)))
 
 
-class Play:
+class Play(Screen):
     """Игра по сюжету"""
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
@@ -596,11 +596,15 @@ class Play:
     def __init__(self, screen, fps, path):
         path_config = os.path.join(path, "config.json")
 
-        self.screen, self.fps, self.size, self.path_statistic = screen, fps, design_size(path_config), os.path.join(
-            path, "statistic.json")
+        self.path_statistic = os.path.join(path, "statistic.json")
 
-    def surrender(self):
-        """Действие "Сдаться\""""
+        super().__init__(screen, fps)
+
+    def surrender_mission(self):
+        """Действие "Сдаться".
+
+        Имя не surrender: так называется спрайт кнопки.
+        """
         pg.mixer.Sound(self.enter).play()
 
         set_statistic(self.path_statistic, "8b", key="mission", add=False)
@@ -618,168 +622,162 @@ class Play:
                 [*DIFFICULTIES[int(get_values(mission_file, "difficulty")[0])],
                  self.size[0] - 190, self.size[1] - 155, 25, 1]]
 
-    def menu(self):
-        """Меню игры"""
-
-        clock = pg.time.Clock()
-
-        menu_sprites = pg.sprite.Group()
-
-        # Приборная панель тянется во всю ширину — иначе по краям чёрные поля
-        mat = pg.sprite.Sprite()
-        mat.image = pg.transform.scale(load_image(f"mat_5_{self.size[1]}.png"), self.size)
-        mat.rect = mat.image.get_rect()
-
-        x = pg.sprite.Sprite()
-        create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
-
-        top = 255 if self.size[1] == 768 else 360
-        q, n, mission_file = top, 0, os.path.join(
+    def build(self):
+        """Приборная панель, кнопки и перенос текста задания по ширине"""
+        self.mission_file = os.path.join(
             os.path.join("data", "missions"),
             "mission_" + get_values(self.path_statistic, "mission")[0] + ".json")
-        mission = get_values(mission_file, "mission")[0]
+        self.mode = get_values(self.mission_file, "mode")[0]
 
-        play, surrender = None, None
-        if get_values(mission_file, "mode")[0] == "normal":
-            play = pg.sprite.Sprite()
-            create_sprite(play, "play.png", self.size[0] - 300, self.size[1] - 100, menu_sprites)
-        elif get_values(mission_file, "mode")[0] == "choice":
-            surrender = pg.sprite.Sprite()
-            create_sprite(surrender, "surrender.png", self.size[0] - 300, self.size[1] - 100,
-                          menu_sprites)
+        # Приборная панель тянется во всю ширину — иначе по краям чёрные поля
+        self.mat = pg.transform.scale(load_image(f"mat_5_{self.size[1]}.png"), self.size)
 
-            play = pg.sprite.Sprite()
-            create_sprite(play, "play_mini.png", self.size[0] - 150, self.size[1] - 100,
-                          menu_sprites)
-        window, t = mission_window(self.size), self.info_texts(mission_file)
-        while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                mat.image = pg.transform.scale(load_image(f"mat_5_{self.size[1]}.png"), self.size)
-                mat.rect = mat.image.get_rect()
-                put_sprite(x, self.size[0] - 100, 50)
-                if surrender is not None:
-                    put_sprite(surrender, self.size[0] - 300, self.size[1] - 100)
-                if play is not None:
-                    put_sprite(play, self.size[0] - (150 if surrender is not None else 300),
-                               self.size[1] - 100)
-                window, t = mission_window(self.size), self.info_texts(mission_file)
-                q, n = top, 0  # перенос строк изменился — прокрутку начинаем заново
+        if not hasattr(self, "buttons"):
+            self.add_buttons()
 
-            self.screen.fill((0, 0, 0))
+        if self.surrender is not None:
+            put_sprite(self.surrender, self.size[0] - 300, self.size[1] - 100)
+        if self.play is not None:
+            put_sprite(self.play, self.size[0] - (150 if self.surrender is not None else 300),
+                       self.size[1] - 100)
 
-            # Текст задания переносится по ширине окна, а не по числу букв:
-            # ширина окна зависит от ширины экрана, и на узком строки
-            # уезжали под приборную панель
-            c = 22 if self.size[1] == 768 else 30
-            font, limit = get_font(self.font_2, c), window.width - 2 * MISSION_PAD
-            texts, words, y, i, running = [], mission.split(), q, 0, True
-            while running:
-                text = ""
+        self.window = mission_window(self.size)
+        self.info = self.info_texts(self.mission_file)
 
-                while True:
-                    try:
-                        if "\\n" in words[i]:
-                            words[i] = words[i].strip("\\n")
-                            break
+        self.wrap()
 
-                        if text and font.size(text + words[i])[0] > limit:
-                            break
+        # Перенос строк изменился — прокрутку начинаем заново
+        self.top = 255 if self.size[1] == 768 else 360
+        self.offset, self.row = self.top, 0
 
-                        text, i = text + words[i] + " ", i + 1
-                    except IndexError:
-                        running = False
+    def add_buttons(self):
+        """Кнопки задания: их набор зависит от режима миссии"""
+        self.play = self.surrender = None
+
+        if self.mode == "normal":
+            self.play = pg.sprite.Sprite()
+            create_sprite(self.play, "play.png", 0, 0, self.sprites)
+
+        elif self.mode == "choice":
+            self.surrender = pg.sprite.Sprite()
+            create_sprite(self.surrender, "surrender.png", 0, 0, self.sprites)
+
+            self.play = pg.sprite.Sprite()
+            create_sprite(self.play, "play_mini.png", 0, 0, self.sprites)
+
+        self.buttons = True
+
+    def wrap(self):
+        """Разбить текст задания на строки по ширине окна.
+
+        Раньше это считалось заново на каждом кадре. Перенос зависит только
+        от ширины, поэтому считаем при пересборке.
+        """
+        mission = get_values(self.mission_file, "mission")[0]
+
+        # Текст задания переносится по ширине окна, а не по числу букв:
+        # ширина окна зависит от ширины экрана, и на узком строки
+        # уезжали под приборную панель
+        self.size_text = 22 if self.size[1] == 768 else 30
+        self.font = get_font(self.font_2, self.size_text)
+        limit = self.window.width - 2 * MISSION_PAD
+
+        self.wrapped, words, i, running = [], mission.split(), 0, True
+        while running:
+            text = ""
+            while True:
+                try:
+                    if "\\n" in words[i]:
+                        words[i] = words[i].strip("\\n")
                         break
 
-                texts.append([text, (192, 192, 192), window.x + MISSION_PAD, y, c])
-                y += c
+                    if text and self.font.size(text + words[i])[0] > limit:
+                        break
 
-            # Сколько строк помещается в окно — от этого зависит прокрутка
-            lines = max(1, (window.bottom - MISSION_PAD - top) // c)
+                    text, i = text + words[i] + " ", i + 1
+                except IndexError:
+                    running = False
+                    break
 
-            for j in texts:
-                self.screen.blit(font.render(j[0], True, j[1]), (j[2], j[3]))
+            self.wrapped.append(text)
 
-            for event in get_events():
-                if event.type == pg.QUIT:
-                    terminate()
+        # Сколько строк помещается в окно — от этого зависит прокрутка
+        top = 255 if self.size[1] == 768 else 360
+        self.lines = max(1, (self.window.bottom - MISSION_PAD - top) // self.size_text)
 
-                elif event.type == pg.MOUSEBUTTONDOWN:
-                    if event.button == 1:
-                        if x.rect.collidepoint(event.pos):
-                            pg.mixer.Sound(self.click).play()
-                            return
+    def scroll(self, step):
+        """Прокрутить текст задания на строку"""
+        if step < 0 and self.row > 0:
+            self.offset, self.row = self.offset + self.size_text, self.row - 1
+        elif step > 0 and self.row + 1 <= len(self.wrapped) - self.lines:
+            self.offset, self.row = self.offset - self.size_text, self.row + 1
 
-                        try:
-                            if play.rect.collidepoint(event.pos):
-                                pg.mixer.Sound(self.enter).play()
-                                return tuple(
-                                    map(int, get_values(mission_file, "reward", "difficulty")))
-                        except AttributeError:
-                            pass
+    def reward(self):
+        """Награда и сложность миссии — с чем уходим в бой"""
+        return tuple(map(int, get_values(self.mission_file, "reward", "difficulty")))
 
-                        try:
-                            if surrender.rect.collidepoint(event.pos):
-                                return self.surrender()
-                        except AttributeError:
-                            pass
+    def handle(self, event):
+        """Кнопки миссии и прокрутка текста"""
+        if event.type == pg.MOUSEBUTTONDOWN:
+            if event.button == 1:
+                if self.play is not None and self.play.rect.collidepoint(event.pos):
+                    pg.mixer.Sound(self.enter).play()
+                    self.close(self.reward())
 
-                    elif event.button == 4:
-                        if n - 1 >= 0:
-                            q, n = q + c, n - 1
+                elif self.surrender is not None and self.surrender.rect.collidepoint(event.pos):
+                    self.close(self.surrender_mission())
 
-                    elif event.button == 5:
-                        if n + 1 <= len(texts) - lines:
-                            q, n = q - c, n + 1
+            elif event.button == 4:
+                self.scroll(-1)
+            elif event.button == 5:
+                self.scroll(1)
 
-                elif event.type == pg.KEYDOWN:
-                    if event.key == pg.K_ESCAPE:
-                        pg.mixer.Sound(self.click).play()
-                        return
+        elif event.type == pg.KEYDOWN:
+            if event.key == pg.K_RETURN and self.mode != "text":
+                pg.mixer.Sound(self.enter).play()
+                self.close(self.reward())
 
-                    elif event.key == pg.K_RETURN and get_values(mission_file, "mode")[0] != "text":
-                        pg.mixer.Sound(self.enter).play()
-                        return tuple(map(int, get_values(mission_file, "reward", "difficulty")))
+            elif event.key == pg.K_BACKSPACE and self.mode == "choice":
+                self.close(self.surrender_mission())
 
-                    elif event.key == pg.K_BACKSPACE and get_values(
-                            mission_file, "mode")[0] == "choice":
-                        return self.surrender()
+            elif event.key == pg.K_UP:
+                self.scroll(-1)
+            elif event.key == pg.K_DOWN:
+                self.scroll(1)
 
-                    elif event.key == pg.K_UP:
-                        if n - 1 >= 0:
-                            q, n = q + c, n - 1
+    def paint(self):
+        """Меню игры"""
+        self.screen.fill((0, 0, 0))
 
-                    elif event.key == pg.K_DOWN:
-                        if n + 1 <= len(texts) - lines:
-                            q, n = q - c, n + 1
+        y = self.offset
+        for line in self.wrapped:
+            self.screen.blit(self.font.render(line, True, (192, 192, 192)),
+                             (self.window.x + MISSION_PAD, y))
+            y += self.size_text
 
-            self.screen.blit(mat.image, mat.rect)
+        self.screen.blit(self.mat, (0, 0))
 
-            # Приборная панель пёстрая, и крестик с кнопками на ней терялись:
-            # под каждую кладём тёмную подложку
-            for sprite in (x, surrender, play):
-                if sprite is not None:
-                    draw_panel(self.screen, sprite.rect.inflate(24, 24), radius=12)
+        # Приборная панель пёстрая, и крестик с кнопками на ней терялись:
+        # под каждую кладём тёмную подложку
+        for sprite in (self.close_button, self.surrender, self.play):
+            if sprite is not None:
+                draw_panel(self.screen, sprite.rect.inflate(24, 24), radius=12)
 
-            menu_sprites.draw(self.screen)
+        self.sprites.draw(self.screen)
 
-            if get_values(mission_file, "mode")[0] != "text":
-                info = pg.Rect(self.size[0] - 320, self.size[1] - 170, 310, 60)
-                draw_panel(self.screen, info, radius=12)
+        if self.mode != "text":
+            info = pg.Rect(self.size[0] - 320, self.size[1] - 170, 310, 60)
+            draw_panel(self.screen, info, radius=12)
 
-                for j in t:
-                    self.screen.blit(
-                        get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+            for j in self.info:
+                self.screen.blit(
+                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
-            self.screen.blit(
-                get_font(self.font_1, 50).render(
-                    get_values(mission_file, "name")[0], True, (255, 255, 255)),
-                (window.x + (21 if self.size[1] == 768 else 10),
-                 200 if self.size[1] == 768 else 300))
-
-            present()
-            clock.tick(self.fps)
+        self.screen.blit(
+            get_font(self.font_1, 50).render(
+                get_values(self.mission_file, "name")[0], True, (255, 255, 255)),
+            (self.window.x + (21 if self.size[1] == 768 else 10),
+             200 if self.size[1] == 768 else 300))
 
 
 class Board:
