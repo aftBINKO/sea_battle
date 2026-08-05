@@ -5,6 +5,7 @@ import os
 from .window import terminate, present, get_events, design_size
 from .draw import create_sprite, put_sprite, content_rect, BoardLayout
 from .assets import get_font
+from .screen import Screen
 
 
 class Placement:
@@ -324,14 +325,15 @@ class Ship(pg.sprite.Sprite):
             return points
 
 
-class Customization:
+class Customization(Screen):
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
+    #: Крестик у расстановки стоит выше обычного
+    close_offset = (100, 30)
+
     def __init__(self, screen, fps, path, theme):
-        self.sc = screen
-        self.fps = fps
         self.path = path
 
         if theme:
@@ -339,16 +341,15 @@ class Customization:
         else:
             self.t = (0, 0, 0), (255, 255, 255)
 
-        self.button_group = pg.sprite.Group()
-
         self.placement = Placement()
-        self.clock = pg.time.Clock()
 
-        self.measure()
-        self.add_cells()
-        self.add_ship()
+        # Крестик тёмной темы — своя картинка; и стоит он выше, чем у прочих
+        self.close_image = "x_black.png" if theme else "x.png"
+
+        super().__init__(screen, fps)
+
         try:
-            self.map_customization()
+            self.menu()
         finally:
             # Экран закрылся — спрайты больше не нужны, а копить их нельзя
             self.placement.release()
@@ -383,7 +384,7 @@ class Customization:
         self.title_font = get_font(self.font_2, int(self.title_height * 0.5))
         self.hint_font = get_font(self.font_2, max(14, int(self.size * 0.38)))
 
-    def relayout(self):
+    def build(self):
         """Пересобрать экран под новую ширину, сохранив расстановку.
 
         Клетка меняет размер вместе с шириной, поэтому корабли не сдвинуть —
@@ -398,23 +399,109 @@ class Customization:
         self.add_cells()
         self.place_fleet(placed)
 
+        if not hasattr(self, "go"):
+            self.add_buttons()
+
+        self.place_buttons()
+
+    def add_buttons(self):
+        """Кнопки под полем; крестик каркас поставил сам"""
+        dark = "_black" if self.t[0] == (255, 255, 255) else ""
+
+        # Кнопки прижаты к нижнему краю, «В бой» — правее как основное действие
+        self.reset = pg.sprite.Sprite()
+        create_sprite(self.reset, f"reset{dark}.png", 0, 0, self.sprites)
+
+        self.go = pg.sprite.Sprite()
+        create_sprite(self.go, "go.png", 0, 0, self.sprites)
+
+        # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё поле
+        self.shuffle_button = pg.sprite.Sprite()
+        create_sprite(self.shuffle_button, f"shuffle{dark}.png", 0, 0, self.sprites)
+
+    def place_buttons(self):
+        """Кнопки — по нижнему краю экрана"""
+        footer = self.height - self.footer_height // 2
+
+        self.reset.rect.midright = (self.width // 2 - 20, footer)
+        self.go.rect.midleft = (self.width // 2 + 20, footer)
+        self.shuffle_button.rect.midright = (self.reset.rect.left - 20, footer)
+
+    def on_close(self, event):
+        """С расстановки уходят из игры, а не возвращают значение"""
+        pg.mixer.Sound(self.click).play()
+        raise SystemExit
+
+    def start_battle(self):
+        """В бой пускаем только с полным флотом"""
+        if self.placement.placed_count == 10:
+            pg.mixer.Sound(self.enter).play()
+            self.close()
+            return True
+
+        return False
+
+    def rebuild_fleet(self):
+        """Сбросить поле и разложить корабли по панели заново"""
+        self.placement.reset()
+        self.add_ship()
+        self.add_cells()
+
+    def handle(self, event):
+        """Кнопки, горячие клавиши и перетаскивание кораблей"""
+        if event.type == pg.KEYDOWN:
+            if event.key == pg.K_r:
+                pg.mixer.Sound(self.click).play()
+                self.rebuild_fleet()
+
+            elif event.key == pg.K_SPACE and not any(
+                    ship.hover for ship in self.placement.ship_group):
+                pg.mixer.Sound(self.click).play()
+                self.shuffle()  # пробел свободен, пока корабль не в руке
+
+            elif event.key == pg.K_RETURN and self.start_battle():
+                return
+
+        elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+            if self.reset.rect.collidepoint(event.pos):
+                pg.mixer.Sound(self.click).play()
+                self.rebuild_fleet()
+
+            elif self.shuffle_button.rect.collidepoint(event.pos):
+                pg.mixer.Sound(self.click).play()
+                self.shuffle()
+
+            elif self.go.rect.collidepoint(event.pos) and self.start_battle():
+                return
+
+        self.placement.cell_group.update(event)
+        self.placement.ship_group.update(self.screen, event)
+
+    def paint(self):
+        """Поле, панель кораблей и подсказки"""
+        self.screen.fill(self.t[0])
+        self.map_draw()
+        self.placement.cell_group.draw(self.screen)
+        self.placement.ship_group.draw(self.screen)
+        self.sprites.draw(self.screen)
+
     def map_draw(self):
         """Поле, панель кораблей и подсказки"""
-        self.layout.draw(self.sc, self.t[1], self.font)
+        self.layout.draw(self.screen, self.t[1], self.font)
 
         title = self.title_font.render("Расставьте корабли", True, self.t[1])
-        self.sc.blit(title, title.get_rect(midleft=(self.board_area.x,
+        self.screen.blit(title, title.get_rect(midleft=(self.board_area.x,
                                                     self.title_height // 2)))
 
         left = 10 - self.placement.placed_count
         counter = self.title_font.render(f"Осталось: {left}" if left else "Все на месте",
                                          True, (0, 255, 0) if not left else self.t[1])
-        self.sc.blit(counter, counter.get_rect(midleft=(self.panel_area.x,
+        self.screen.blit(counter, counter.get_rect(midleft=(self.panel_area.x,
                                                         self.title_height // 2)))
 
-        pg.draw.rect(self.sc, self.t[1], self.panel_rect, 4, border_radius=20)
+        pg.draw.rect(self.screen, self.t[1], self.panel_rect, 4, border_radius=20)
         text = self.font.render("Корабли:", True, self.t[1])
-        self.sc.blit(text, (self.panel_rect.x + self.size // 2, self.panel_rect.y + self.size // 4))
+        self.screen.blit(text, (self.panel_rect.x + self.size // 2, self.panel_rect.y + self.size // 4))
 
         # Подсказки одна под другой от низа панели: раньше их позиции
         # считались от высоты экрана по отдельности и на 1080 менялись местами
@@ -424,100 +511,9 @@ class Customization:
                      "Кубик или пробел — случайная расстановка",
                      "Если корабль не ставится — там его нельзя поставить"):
             hint = self.hint_font.render(line, True, self.t[1])
-            self.sc.blit(hint, (self.panel_rect.x, y))
+            self.screen.blit(hint, (self.panel_rect.x, y))
             y += int(self.hint_font.get_height() * 1.4)
 
-    def map_customization(self):
-        running = True
-
-        dark = "_black" if self.t[0] == (255, 255, 255) else ""
-
-        x = pg.sprite.Sprite()
-        create_sprite(x, f"x{dark}.png", 0, 0, self.button_group)
-
-        # Кнопки прижаты к нижнему краю, «В бой» — правее как основное действие
-        reset = pg.sprite.Sprite()
-        create_sprite(reset, f"reset{dark}.png", 0, 0, self.button_group)
-
-        go = pg.sprite.Sprite()
-        create_sprite(go, "go.png", 0, 0, self.button_group)
-
-        # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё поле
-        shuffle = pg.sprite.Sprite()
-        create_sprite(shuffle, f"shuffle{dark}.png", 0, 0, self.button_group)
-
-        def place_buttons():
-            """Крестик и кнопки — по краям экрана"""
-            footer = self.height - self.footer_height // 2
-
-            put_sprite(x, self.width - 100, 30)
-            reset.rect.midright = (self.width // 2 - 20, footer)
-            go.rect.midleft = (self.width // 2 + 20, footer)
-            shuffle.rect.midright = (reset.rect.left - 20, footer)
-
-        place_buttons()
-
-        while running:
-            for event in get_events():
-                if event.type == pg.QUIT:
-                    terminate()
-
-                if event.type == pg.KEYDOWN:
-                    if event.key == pg.K_ESCAPE:
-                        pg.mixer.Sound(self.click).play()
-                        raise SystemExit
-
-                    elif event.key == pg.K_r:
-                        pg.mixer.Sound(self.click).play()
-                        self.placement.reset()
-                        self.add_ship()
-                        self.add_cells()
-
-                    elif event.key == pg.K_SPACE and not any(
-                            ship.hover for ship in self.placement.ship_group):
-                        pg.mixer.Sound(self.click).play()
-                        self.shuffle()  # пробел свободен, пока корабль не в руке
-
-                    elif event.key == pg.K_RETURN and self.placement.placed_count == 10:
-                        pg.mixer.Sound(self.enter).play()
-                        return
-
-                if event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
-                    if x.rect.collidepoint(event.pos):
-                        pg.mixer.Sound(self.click).play()
-                        raise SystemExit
-
-                    elif reset.rect.collidepoint(event.pos):
-                        pg.mixer.Sound(self.click).play()
-                        self.placement.reset()
-                        self.add_ship()
-                        self.add_cells()
-
-                    elif shuffle.rect.collidepoint(event.pos):
-                        pg.mixer.Sound(self.click).play()
-                        self.shuffle()
-
-                    elif go.rect.collidepoint(event.pos) and self.placement.placed_count == 10:
-                        pg.mixer.Sound(self.enter).play()
-                        return
-
-                self.placement.cell_group.update(event)
-                self.placement.ship_group.update(self.sc, event)
-
-            # Пересборку и заливку фона держим после разбора событий: там
-            # окно могло измениться, и холст с боков чистится чёрным — всё,
-            # что нарисовано до этого, стёрлось бы на кадре растягивания
-            if (self.width, self.height) != design_size():
-                self.relayout()
-                place_buttons()
-
-            self.sc.fill(self.t[0])
-            self.map_draw()
-            self.placement.cell_group.draw(self.sc)
-            self.placement.ship_group.draw(self.sc)
-            self.button_group.draw(self.sc)
-            self.clock.tick(self.fps)
-            present()
 
     def add_ship(self):
         """Разложить корабли в панели: 1x4, 2x3, 3x2, 4x1 по рядам"""

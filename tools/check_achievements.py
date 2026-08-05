@@ -53,7 +53,12 @@ def battle_events():
     return []
 
 
+# Цикл расстановки крутит общий каркас — подменяем события и в нём.
+# Бой пока со своим циклом, поэтому каркасу отдаём события расстановки.
+from data.python import screen as screen_module
+
 custom_map.get_events = place_events
+screen_module.get_events = place_events
 play.get_events = battle_events
 play.GameOver = lambda *a, **k: None  # экран завершения не запускаем
 

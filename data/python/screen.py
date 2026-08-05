@@ -26,7 +26,7 @@ class Screen:
 
     Наследник задаёт `build` (собрать то, что зависит от размера), `paint`
     (нарисовать кадр) и по надобности `handle` (свои события). Возвращает
-    из `menu` то, что положит в `self.result`.
+    из `menu` то, что положит в `self.outcome`.
     """
 
     #: Картинка крестика; тёмная тема подменяет её на x_black.png.
@@ -35,6 +35,9 @@ class Screen:
 
     #: Какие клавиши закрывают экран
     close_keys = CLOSE_KEYS
+
+    #: Откуда отмеряется крестик; у расстановки он стоит выше
+    close_offset = CLOSE_OFFSET
 
     def __init__(self, screen, fps):
         self.screen = screen
@@ -53,15 +56,16 @@ class Screen:
             create_sprite(self.close_button, self.close_image, 0, 0, self.sprites)
             self.place_close()
 
-        #: Что вернуть из menu и пора ли выходить. Экраны вроде титулов
-        #: закрываются не только крестиком: выбор титула тоже выходит.
-        self.result = None
+        #: Что вернуть из menu и пора ли выходить. Имя не result: у
+        #: расстановки так называется метод, отдающий поле бою.
+        self.outcome = None
         self.done = False
 
     def place_close(self):
         """Крестик прижат к правому верхнему углу"""
         if self.close_button is not None:
-            put_sprite(self.close_button, self.size[0] - CLOSE_OFFSET[0], CLOSE_OFFSET[1])
+            put_sprite(self.close_button, self.size[0] - self.close_offset[0],
+                       self.close_offset[1])
 
     # --- то, что доопределяют экраны -------------------------------------
 
@@ -71,9 +75,9 @@ class Screen:
     def handle(self, event):
         """Разобрать событие, до которого каркасу дела нет"""
 
-    def close(self, result=None):
-        """Закрыть экран изнутри handle, вернув result"""
-        self.result = result
+    def close(self, outcome=None):
+        """Закрыть экран изнутри handle, вернув outcome"""
+        self.outcome = outcome
         self.done = True
 
     def paint(self):
@@ -105,7 +109,7 @@ class Screen:
         self.sound.play()
 
     def menu(self):
-        """Крутить экран, пока его не закроют; вернуть self.result.
+        """Крутить экран, пока его не закроют; вернуть self.outcome.
 
         Имя досталось от экранов, которые каркас заменил: их точка входа
         всегда называлась menu(), и зовут её из десятка мест.
@@ -113,23 +117,26 @@ class Screen:
         self.build()
 
         while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                self.place_close()
-                self.build()
-
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
 
                 if self.closes(event):
                     self.on_close(event)
-                    return self.result
+                    return self.outcome
 
                 self.handle(event)
                 if self.done:
-                    return self.result
+                    return self.outcome
+
+            # Ширина холста идёт за окном — пересобираем привязанное к краям.
+            # Проверяем после событий, а не до: окно могло измениться прямо
+            # сейчас, и холст с боков чистится чёрным. Собери мы кадр по
+            # старой вёрстке — он бы наполовину стёрся.
+            if self.size != design_size():
+                self.size = design_size()
+                self.place_close()
+                self.build()
 
             self.paint()
 
