@@ -50,7 +50,10 @@ class Screen:
         create_sprite(self.close_button, self.close_image, 0, 0, self.sprites)
         self.place_close()
 
+        #: Что вернуть из menu и пора ли выходить. Экраны вроде титулов
+        #: закрываются не только крестиком: выбор титула тоже выходит.
         self.result = None
+        self.done = False
 
     def place_close(self):
         """Крестик прижат к правому верхнему углу"""
@@ -64,8 +67,19 @@ class Screen:
     def handle(self, event):
         """Разобрать событие, до которого каркасу дела нет"""
 
+    def close(self, result=None):
+        """Закрыть экран изнутри handle, вернув result"""
+        self.result = result
+        self.done = True
+
     def paint(self):
-        """Нарисовать кадр"""
+        """Нарисовать кадр.
+
+        Спрайты каркас сам не рисует: у экранов они шли то под текстом, то
+        поверх него, и рисуй их каркас в одном месте — где-нибудь порядок
+        бы поехал. Экран зовёт `self.sprites.draw(self.screen)` там, где ему
+        надо.
+        """
         raise NotImplementedError
 
     # --- каркас ----------------------------------------------------------
@@ -76,6 +90,14 @@ class Screen:
             return bool(self.close_button.rect.collidepoint(event.pos))
 
         return event.type == pygame.KEYDOWN and event.key in self.close_keys
+
+    def on_close(self, event):
+        """Что сделать перед выходом. По умолчанию — щёлкнуть.
+
+        Крючок нужен потому, что экраны расходятся: на титрах Esc всегда
+        выходил молча, а крестик щёлкал.
+        """
+        self.sound.play()
 
     def menu(self):
         """Крутить экран, пока его не закроют; вернуть self.result.
@@ -97,13 +119,14 @@ class Screen:
                     terminate()
 
                 if self.closes(event):
-                    self.sound.play()
+                    self.on_close(event)
                     return self.result
 
                 self.handle(event)
+                if self.done:
+                    return self.result
 
             self.paint()
-            self.sprites.draw(self.screen)
 
             present()
             self.clock.tick(self.fps)

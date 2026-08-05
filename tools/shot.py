@@ -1,9 +1,14 @@
-"""Снимок экранов статистики и обучения: печатает хеш холста по ширинам.
+"""Снимок экранов: печатает хеш холста по ширинам.
 
 Нужен, чтобы сверять отрисовку до и после правки: экран крутится заданное
-число кадров, затем с холста снимается контрольная сумма.
+число кадров, затем с холста снимается контрольная сумма. Хеш обязан
+совпасть с прежним коммитом — иначе вёрстка поехала.
+
+Экраны с анимацией, привязанной ко времени, здесь непригодны: их хеш
+меняется от запуска к запуску. Такие отмечены ниже.
 """
 import hashlib
+import os
 import sys
 
 from harness import Done, patch_events, resize, start
@@ -15,6 +20,7 @@ path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
 
 frame = [0]
 FRAMES = 3
+WIDTHS = (1024, 1366, 2048)
 
 
 def events():
@@ -26,14 +32,36 @@ def events():
 
 patch_events(events)
 
+from data.python.achievements import Achievements, Titles
 from data.python.menu import Statistic, Instruction
+from data.python.play import GameOver, Play
+from data.python.settings import Settings, About
 
-for name, make in (("статистика", Statistic), ("обучение", Instruction)):
-    for width in (1024, 1366, 2048):
+SCREENS = (
+    ("статистика", lambda: Statistic(canvas, 200, path).menu()),
+    ("обучение", lambda: Instruction(canvas, 200, path).menu()),
+    ("титры", lambda: About(canvas, 200, os.path.join(path, "config.json")).menu()),
+    ("достижения", lambda: Achievements(canvas, 200, path).menu()),
+    ("титулы", lambda: Titles(canvas, 200, path).menu()),
+    ("настройки", lambda: Settings(canvas, 200, path).menu()),
+    ("задания", lambda: Play(canvas, 200, path).menu()),
+    ("завершение", lambda: GameOver(canvas, 200, path, True, 14, 300, 3)),
+    # Главного меню тут нет: стрелка под кнопками качается по времени, и хеш
+    # у него разный от запуска к запуску.
+)
+
+only = sys.argv[1:]
+
+for name, make in SCREENS:
+    if only and name not in only:
+        continue
+
+    for width in WIDTHS:
         resize(width)
         frame[0] = 0
+        canvas.fill((0, 0, 0))  # чтобы в хеш не попало нарисованное прошлым экраном
         try:
-            make(canvas, 200, path).menu()
+            make()
         except (Done, SystemExit):
             pass
 

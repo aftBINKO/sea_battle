@@ -1,6 +1,7 @@
 from .window import terminate, present, get_events, design_size
 from .draw import create_sprite, draw_panel, DIFFICULTIES, put_sprite
 from .assets import load_image, add_fon, custom_font, get_font, scale_logo, fit_size
+from .screen import Screen
 from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
 
@@ -436,7 +437,7 @@ class Settings:
             clock.tick(self.fps)
 
 
-class About:
+class About(Screen):
     """Титры"""
 
     titles = os.path.join("data", os.path.join("txt", "titles.txt"))
@@ -446,46 +447,52 @@ class About:
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
     def __init__(self, screen, fps, path_config, award=None):
-        self.screen, self.fps, self.path_config = screen, fps, path_config
-        self.size = design_size(path_config)
+        self.path_config = path_config
 
         # Достижения выдаёт сам экран, а не тот, кто его открыл: иначе они
         # доставались игроку только при выходе отсюда, вместе с плашкой
         self.award = award or (lambda *values: None)
 
-    def menu(self):
-        """Меню с информацией"""
-        self.award(1, 35, True)  # «Мы старались» — за то, что заглянул
-        fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
-
-        clock = pygame.time.Clock()
-
-        about_sprites = pygame.sprite.Group()
-
-        x = pygame.sprite.Sprite()
-        create_sprite(x, "x.png", self.size[0] - 100, 50, about_sprites)
+        super().__init__(screen, fps)
 
         with open(self.titles, encoding="utf-8") as titles:
-            titles = titles.read().split("\n")
+            self.titles_text = titles.read().splitlines()
+
+        self.award(1, 35, True)  # «Мы старались» — за то, что заглянул
+
+    def build(self):
+        """Фон, подложка и всё, что прижато к краям холста"""
+        self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+
+        if not hasattr(self, "links"):
+            self.add_sprites()
+
+        put_sprite(self.pygame_sprite, self.size[0] - 200, self.size[1] - 100)
+        put_sprite(self.yandex, self.size[0] - 450, self.size[1] - 100)
+
+    def add_sprites(self):
+        """Иконки со ссылками и логотип студии.
+
+        Раньше на каждую ссылку была своя ветка в разборе клика — пять
+        одинаковых кусков; теперь это список.
+        """
+        self.pygame_sprite = pygame.sprite.Sprite()
+        create_sprite(self.pygame_sprite, "pygame.png", 0, 0, self.sprites)
+
+        self.yandex = pygame.sprite.Sprite()
+        create_sprite(self.yandex, "yandex.png", 0, 0, self.sprites)
 
         discord = pygame.sprite.Sprite()
-        create_sprite(discord, "discord.png", 300, 150, about_sprites)
+        create_sprite(discord, "discord.png", 300, 150, self.sprites)
 
         vk = pygame.sprite.Sprite()
-        create_sprite(vk, "vk.png", 375, 150, about_sprites)
-
-        pygame_sprite = pygame.sprite.Sprite()
-        create_sprite(pygame_sprite, "pygame.png", self.size[0] - 200, self.size[1] - 100,
-                      about_sprites)
-
-        yandex = pygame.sprite.Sprite()
-        create_sprite(yandex, "yandex.png", self.size[0] - 450, self.size[1] - 100, about_sprites)
+        create_sprite(vk, "vk.png", 375, 150, self.sprites)
 
         thank = pygame.sprite.Sprite()
-        create_sprite(thank, "thank.png", 100, 250, about_sprites)
+        create_sprite(thank, "thank.png", 100, 250, self.sprites)
 
         # Логотип студии статичный: анимация из пяти кадров была нарисована
         # под старое лого aft games, а нового набора кадров нет.
@@ -493,85 +500,60 @@ class About:
         # Ширина ограничена соседями: иконки соцсетей начинаются с x = 300
         logo.image = scale_logo("zf.png", 180)
         logo.rect = logo.image.get_rect(midleft=(100, 170))
-        about_sprites.add(logo)
+        self.sprites.add(logo)
 
-        while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
-                panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
-                put_sprite(x, self.size[0] - 100, 50)
-                put_sprite(pygame_sprite, self.size[0] - 200, self.size[1] - 100)
-                put_sprite(yandex, self.size[0] - 450, self.size[1] - 100)
+        #: Иконка, куда она ведёт и за какое достижение. Порядок разбора
+        #: клика тот же, каким он был ветками.
+        self.links = (
+            (discord, "https://discord.gg/scu923dpdA", 32),
+            (vk, "https://vk.ru/aftcis", 32),
+            (self.yandex, "https://yandex.ru", 32),
+            (self.pygame_sprite, "https://www.pygame.org", 32),
+            (thank, "https://www.donationalerts.com/r/binko", 31),
+        )
 
-            for event in get_events():
-                if event.type == pygame.QUIT:
-                    terminate()
+    def on_close(self, event):
+        """Крестик щёлкает, Esc выходит молча — так было и раньше"""
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            pygame.mixer.Sound(self.click).play()
 
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    if x.rect.collidepoint(event.pos):
-                        pygame.mixer.Sound(self.click).play()
-                        return
+    def handle(self, event):
+        """Клик по иконке открывает ссылку в браузере"""
+        if not (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+            return
 
-                    else:
-                        link = None
-                        if discord.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            link = "https://discord.gg/scu923dpdA"
-                            self.award(1, 32, True)
+        for sprite, link, achievement in self.links:
+            if not sprite.rect.collidepoint(event.pos):
+                continue
 
-                        elif vk.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            link = "https://vk.ru/aftcis"
-                            self.award(1, 32, True)
+            pygame.mixer.Sound(self.enter).play()
+            self.award(1, achievement, True)
 
-                        elif yandex.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            link = "https://yandex.ru"
-                            self.award(1, 32, True)
+            # Отдельным потоком: запуск браузера отдаёт управление не сразу,
+            # и игра замирала на секунды ровно в момент клика по ссылке
+            Thread(target=webbrowser.open, args=(link,),
+                   kwargs={"new": 0}, daemon=True).start()
+            return
 
-                        elif pygame_sprite.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            link = "https://www.pygame.org"
-                            self.award(1, 32, True)
+    def paint(self):
+        """Меню с информацией"""
+        self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
+        self.sprites.draw(self.screen)
 
-                        elif thank.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.enter).play()
-                            link = "https://www.donationalerts.com/r/binko"
-                            self.award(1, 31, True)
+        c, y = 15 if self.size[1] == 768 else 25, 250
+        for line in self.titles_text:
+            count = 1
+            for symbol in line:
+                if symbol == "#":
+                    count += 1
+                else:
+                    break
+            text = get_font(self.font_2, c * count).render(
+                line.lstrip("#" * (count - 1) + " "), True, (255, 255, 255))
+            self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, y)))
+            y += c
 
-                        if link is not None:
-                            # Отдельным потоком: запуск браузера отдаёт
-                            # управление не сразу, и игра замирала на
-                            # секунды ровно в момент клика по ссылке
-                            Thread(target=webbrowser.open, args=(link,),
-                                   kwargs={"new": 0}, daemon=True).start()
-
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                    return
-
-            self.screen.blit(fon, (0, 0))
-            draw_panel(self.screen, panel)
-
-            about_sprites.draw(self.screen)
-
-            c, y = 15 if self.size[1] == 768 else 25, 250
-            for line in titles:
-                count = 1
-                for symbol in line:
-                    if symbol == "#":
-                        count += 1
-                    else:
-                        break
-                text = get_font(self.font_2, c * count).render(
-                    line.lstrip("#" * (count - 1) + " "), True, (255, 255, 255))
-                self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, y)))
-                y += c
-
-            self.screen.blit(
-                get_font(self.font_1, 50).render(
-                    "Разработчики", True, (255, 255, 255)), (50, 50))
-
-            present()
-            clock.tick(self.fps)
+        self.screen.blit(
+            get_font(self.font_1, 50).render(
+                "Разработчики", True, (255, 255, 255)), (50, 50))

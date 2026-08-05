@@ -5,6 +5,7 @@ from datetime import datetime, date
 from threading import Thread
 
 from . import storage
+from .screen import Screen
 from .window import terminate, present, get_events, design_size
 from .draw import create_sprite, put_sprite, draw_panel, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
 from .assets import load_image, custom_font, get_font, fit_size
@@ -313,7 +314,7 @@ class Achievements:
         if synced:
             storage.set_sync(self.path_achievements, i, True)
 
-class Titles:
+class Titles(Screen):
     """Титульная"""
 
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -322,125 +323,96 @@ class Titles:
         self.path_config, self.path_achievements, self.path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
-        self.screen, self.fps, self.path = screen, fps, path
-        self.size = design_size(self.path_config)
+        self.path = path
 
         rows, columns = storage.fetch_titles(self.path_achievements)
         # Открытые титулы наверх, дальше по id
         self.titles = sorted(rows, key=lambda row: (int(row[columns["completed"]]),
                                                     -int(row[columns["id"]])), reverse=True)
 
-    def menu(self):
-        """Меню титулов"""
-        fon, s = pygame.transform.scale(load_image("fon_5.png"), self.size), pygame.mixer.Sound(
-            self.click)
+        self.title_sprites = pygame.sprite.Group()
+        super().__init__(screen, fps)
 
-        clock = pygame.time.Clock()
+    def build(self):
+        """Разложить карточки титулов под текущую ширину"""
+        self.fon = pygame.transform.scale(load_image("fon_5.png"), self.size)
+        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
-        menu_sprites = pygame.sprite.Group()
+        for sprite in list(self.title_sprites):
+            sprite.kill()
 
-        # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.text = [["Титульная", (255, 255, 255), 50, 50, 50, 1]]
 
-        x = pygame.sprite.Sprite()
-        create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
+        #: Кнопка -> id титула: надеть и снять
+        self.apply_buttons = {}
+        self.remove_buttons = {}
 
-        title_sprites, text, p, n = pygame.sprite.Group(), [], {}, {}  # p и n — словари кнопок
+        # Сетка два на два по центру экрана. Зазор между карточками
+        # одинаков по обеим осям — берём меньший из того, что позволяют
+        # ширина и высота, иначе по узкой стороне карточки не влезут.
+        field = pygame.Rect(0, TITLES_HEADER, self.size[0],
+                            self.size[1] - TITLES_HEADER - TITLES_FOOTER)
+        gap = max(0, min((field.width - CARD_WIDTH * 2) // 3,
+                         (field.height - CARD_HEIGHT * 2) // 3))
 
-        def relayout():
-            """Разложить карточки титулов под текущую ширину"""
-            nonlocal fon, panel
+        columns = ((self.size[0] - CARD_WIDTH * 2 - gap) // 2,)
+        columns += (columns[0] + CARD_WIDTH + gap,)
+        top = field.y + (field.height - CARD_HEIGHT * 2 - gap) // 2
 
-            fon = pygame.transform.scale(load_image("fon_5.png"), self.size)
-            panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
-            put_sprite(x, self.size[0] - 100, 50)
+        a, b = columns[0], top
+        for title in self.titles:
+            square = pygame.sprite.Sprite()
+            create_sprite(square, f"square_{title[3]}.png", a, b, self.title_sprites)
 
-            for sprite in list(title_sprites):
-                sprite.kill()
-            text.clear()
-            text.append(["Титульная", (255, 255, 255), 50, 50, 50, 1])
-            p.clear()
-            n.clear()
+            image = pygame.sprite.Sprite()
+            create_sprite(image, title[4], a + 25, b + 25, self.title_sprites)
 
-            # Сетка два на два по центру экрана. Зазор между карточками
-            # одинаков по обеим осям — берём меньший из того, что позволяют
-            # ширина и высота, иначе по узкой стороне карточки не влезут.
-            field = pygame.Rect(0, TITLES_HEADER, self.size[0],
-                                self.size[1] - TITLES_HEADER - TITLES_FOOTER)
-            gap = max(0, min((field.width - CARD_WIDTH * 2) // 3,
-                             (field.height - CARD_HEIGHT * 2) // 3))
-
-            columns = ((self.size[0] - CARD_WIDTH * 2 - gap) // 2,)
-            columns += (columns[0] + CARD_WIDTH + gap,)
-            top = field.y + (field.height - CARD_HEIGHT * 2 - gap) // 2
-
-            a, b = columns[0], top
-            for title in self.titles:
-                square = pygame.sprite.Sprite()
-                create_sprite(square, f"square_{title[3]}.png", a, b, title_sprites)
-
-                image = pygame.sprite.Sprite()
-                create_sprite(image, title[4], a + 25, b + 25, title_sprites)
-
-                if title[3] == 1:
-                    if get_values(self.path_statistic, "title")[0] != str(title[0]):
-                        apply = pygame.sprite.Sprite()
-                        create_sprite(apply, "apply_white.png", a + 125, b + 150, title_sprites)
-                        # добавляем в список кнопку и id титула, к которому она принадлежит
-                        p[apply] = title[0]
-                    else:
-                        remove = pygame.sprite.Sprite()
-                        create_sprite(remove, "remove.png", a + 125, b + 150, title_sprites)
-                        n[remove] = title[0]
-
-                text.extend([[title[1], (255, 255, 255), a + 150, b + 25, 50, 1],
-                             [title[2], (192, 192, 192), a + 150, b + 100, 15, 2]])
-
-                if a == columns[0]:
-                    a = columns[1]
+            if title[3] == 1:
+                if get_values(self.path_statistic, "title")[0] != str(title[0]):
+                    apply = pygame.sprite.Sprite()
+                    create_sprite(apply, "apply_white.png", a + 125, b + 150, self.title_sprites)
+                    # добавляем в список кнопку и id титула, к которому она принадлежит
+                    self.apply_buttons[apply] = title[0]
                 else:
-                    a, b = columns[0], top + CARD_HEIGHT + gap
+                    remove = pygame.sprite.Sprite()
+                    create_sprite(remove, "remove.png", a + 125, b + 150, self.title_sprites)
+                    self.remove_buttons[remove] = title[0]
 
-        relayout()
+            self.text.extend([[title[1], (255, 255, 255), a + 150, b + 25, 50, 1],
+                              [title[2], (192, 192, 192), a + 150, b + 100, 15, 2]])
 
-        while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                relayout()
+            if a == columns[0]:
+                a = columns[1]
+            else:
+                a, b = columns[0], top + CARD_HEIGHT + gap
 
-            for event in get_events():
-                if event.type == pygame.QUIT:
-                    terminate()
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if event.button == 1:
-                        if x.rect.collidepoint(event.pos):
-                            s.play()
-                            return
-                        for button in p.keys():
-                            if button.rect.collidepoint(event.pos):
-                                s.play()
-                                set_statistic(self.path_statistic, p[button], key="title",
-                                              add=False)
-                                return "replay"
-                        for button in n.keys():
-                            if button.rect.collidepoint(event.pos):
-                                s.play()
-                                set_statistic(self.path_statistic, "not", key="title", add=False)
-                                return "replay"
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                    s.play()
-                    return
+    def handle(self, event):
+        """Надеть или снять титул: экран после этого перезапускают"""
+        if not (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+            return
 
-            self.screen.blit(fon, (0, 0))
-            draw_panel(self.screen, panel)
+        for button, number in self.apply_buttons.items():
+            if button.rect.collidepoint(event.pos):
+                self.sound.play()
+                set_statistic(self.path_statistic, number, key="title", add=False)
+                self.close("replay")
+                return
 
-            menu_sprites.draw(self.screen)
-            title_sprites.draw(self.screen)
+        for button in self.remove_buttons:
+            if button.rect.collidepoint(event.pos):
+                self.sound.play()
+                set_statistic(self.path_statistic, "not", key="title", add=False)
+                self.close("replay")
+                return
 
-            for j in text:
-                self.screen.blit(
-                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+    def paint(self):
+        """Меню титулов"""
+        self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
 
-            present()
-            clock.tick(self.fps)
+        self.sprites.draw(self.screen)
+        self.title_sprites.draw(self.screen)
+
+        for j in self.text:
+            self.screen.blit(
+                get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))

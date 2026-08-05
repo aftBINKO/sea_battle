@@ -330,6 +330,7 @@ class Statistic(Screen):
         """Меню статистики"""
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)
+        self.sprites.draw(self.screen)
 
         xp, t, g, v, d, il, ca, m = get_values(self.path_statistic, a=True)
         t = storage.title_field(self.path_achievements, t, "name") or "отсутствует"
@@ -402,6 +403,7 @@ class Instruction(Screen):
         """Меню обучения"""
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)
+        self.sprites.draw(self.screen)
 
         for j in self.text:
             self.screen.blit(
