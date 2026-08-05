@@ -8,6 +8,7 @@ from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import create_sprite, put_sprite, draw_panel
 from .assets import add_fon, load_image, custom_font, get_font, fit_size
 from .saves import format_xp, get_values, extract_files, package
+from .screen import Screen
 
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
 #: пикселях за секунду. Раньше стрелка сдвигалась на 2 пикселя за кадр,
@@ -306,84 +307,55 @@ class Menu:
         return self.n
 
 
-class Statistic:
+class Statistic(Screen):
     """Статистика"""
 
-    click = os.path.join("data", os.path.join("sound", "click.ogg"))
+    #: Enter закрывает наравне с Esc: экран только показывает числа
+    close_keys = (pygame.K_ESCAPE, pygame.K_RETURN)
 
     def __init__(self, screen, fps, path):
         self.path_config, self.path_achievements, self.path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
-        self.screen, self.fps, self.size = screen, fps, design_size(self.path_config)
+        super().__init__(screen, fps)
 
-    def menu(self):
-        """Меню статистики"""
-        fon, s = add_fon(get_values(self.path_config, "theme")[0], self.size), pygame.mixer.Sound(
-            self.click)
-
-        clock = pygame.time.Clock()
-
-        menu_sprites = pygame.sprite.Group()
-
-        x = pygame.sprite.Sprite()
-        create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
+    def build(self):
+        """Фон и подложка — оба во всю ширину холста"""
+        self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
-        while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
-                panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
-                put_sprite(x, self.size[0] - 100, 50)
+    def paint(self):
+        """Меню статистики"""
+        self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
 
-            for event in get_events():
-                if event.type == pygame.QUIT:
-                    terminate()
-
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and \
-                        x.rect.collidepoint(event.pos):
-                    s.play()
-                    return
-
-                elif event.type == pygame.KEYDOWN and (
-                        event.key == pygame.K_RETURN or event.key == pygame.K_ESCAPE):
-                    s.play()
-                    return
-
-            self.screen.blit(fon, (0, 0))
-            draw_panel(self.screen, panel)
-            menu_sprites.draw(self.screen)
-
-            xp, t, g, v, d, il, ca, m = get_values(self.path_statistic, a=True)
-            t = storage.title_field(self.path_achievements, t, "name") or "отсутствует"
-            text = [["Статистика", (255, 255, 255), 50, 50, 50, 1],
-                    [f"Всего опыта: {xp} XP", (255, 255, 255), 100, 150, 50, 2],
-                    [f"Уровень: {format_xp(self.path_statistic)[1]}/100", (255, 255, 255), 100, 200,
-                     50, 2], [f"Титул: {t}", (255, 255, 255), 100, 250, 50, 2],
-                    [f"Количество игр: {g}", (255, 255, 255), 100, 300, 50, 2],
-                    [f"Побед: {v}", (255, 255, 255), 100, 350, 50, 2],
-                    [f"Поражений: {d}", (255, 255, 255), 100, 400, 50, 2],
-                    [f"Невозможных уровней выиграно: {il}", (255, 255, 255), 100, 450, 50, 2],
-                    [f"Достижений выполнено: \
+        xp, t, g, v, d, il, ca, m = get_values(self.path_statistic, a=True)
+        t = storage.title_field(self.path_achievements, t, "name") or "отсутствует"
+        text = [["Статистика", (255, 255, 255), 50, 50, 50, 1],
+                [f"Всего опыта: {xp} XP", (255, 255, 255), 100, 150, 50, 2],
+                [f"Уровень: {format_xp(self.path_statistic)[1]}/100", (255, 255, 255), 100, 200,
+                 50, 2], [f"Титул: {t}", (255, 255, 255), 100, 250, 50, 2],
+                [f"Количество игр: {g}", (255, 255, 255), 100, 300, 50, 2],
+                [f"Побед: {v}", (255, 255, 255), 100, 350, 50, 2],
+                [f"Поражений: {d}", (255, 255, 255), 100, 400, 50, 2],
+                [f"Невозможных уровней выиграно: {il}", (255, 255, 255), 100, 450, 50, 2],
+                [f"Достижений выполнено: \
 {ca}/{storage.achievement_count(self.path_achievements)}", (255, 255, 255),
-                     100, 500, 50, 2],
-                    [f"Сюжет: {int(((int(m) - 1) / 8) * 100) if m not in ['8a', '8b'] else 100}%",
-                     (255, 255, 255), 100, 550, 50, 2]]
-            for j in text:
-                self.screen.blit(
-                    get_font(custom_font(j[5]), j[4]).render(
-                        j[0], True, j[1]), (j[2], j[3]))
-
-            present()
-            clock.tick(self.fps)
+                 100, 500, 50, 2],
+                [f"Сюжет: {int(((int(m) - 1) / 8) * 100) if m not in ['8a', '8b'] else 100}%",
+                 (255, 255, 255), 100, 550, 50, 2]]
+        for j in text:
+            self.screen.blit(
+                get_font(custom_font(j[5]), j[4]).render(
+                    j[0], True, j[1]), (j[2], j[3]))
 
 
-class Instruction:
+class Instruction(Screen):
     """Обучение"""
+
+    #: Enter закрывает наравне с Esc: экран только читается
 
     instruction = os.path.join("data", os.path.join("txt", "instruction.txt"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -393,7 +365,7 @@ class Instruction:
 
     def __init__(self, screen, fps, path):
         self.path_config = os.path.join(path, "config.json")
-        self.screen, self.fps, self.size = screen, fps, design_size(self.path_config)
+        super().__init__(screen, fps)
 
     def lines(self):
         """Текст обучения, подогнанный под ширину подложки.
@@ -417,52 +389,20 @@ class Instruction:
 
         return text
 
-    def menu(self):
-        """Меню обучения"""
-        fon, s = pygame.transform.scale(load_image("fon_6.png"), self.size), pygame.mixer.Sound(
-            self.click)
-        text = self.lines()
-
-        clock = pygame.time.Clock()
-
-        menu_sprites = pygame.sprite.Group()
-
-        x = pygame.sprite.Sprite()
-        create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
+    def build(self):
+        """Фон, подложка и текст — всё считается от ширины холста"""
+        self.fon = pygame.transform.scale(load_image("fon_6.png"), self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
-        while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                fon = pygame.transform.scale(load_image("fon_6.png"), self.size)
-                panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
-                put_sprite(x, self.size[0] - 100, 50)
-                text = self.lines()  # размер шрифта считается от ширины
+        self.text = self.lines()  # размер шрифта считается от ширины
 
-            for event in get_events():
-                if event.type == pygame.QUIT:
-                    terminate()
+    def paint(self):
+        """Меню обучения"""
+        self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
 
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and \
-                        x.rect.collidepoint(event.pos):
-                    s.play()
-                    return
-
-                elif event.type == pygame.KEYDOWN and (
-                        event.key == pygame.K_RETURN or event.key == pygame.K_ESCAPE):
-                    s.play()
-                    return
-
-            self.screen.blit(fon, (0, 0))
-            draw_panel(self.screen, panel)
-            menu_sprites.draw(self.screen)
-
-            for j in text:
-                self.screen.blit(
-                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
-
-            present()
-            clock.tick(self.fps)
+        for j in self.text:
+            self.screen.blit(
+                get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))

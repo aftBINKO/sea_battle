@@ -22,7 +22,9 @@ from data.python.saves import extract_files, package, set_values
 #: Ширины холста, на которых проверяем вёрстку: от 4:3 до 32:9
 WIDTHS = (1024, 1200, 1366, 1700, 2048, 2400, 2731)
 
-SCREENS = ("menu", "settings", "achievements", "play", "custom_map")
+#: Модули с циклом кадра — в них подменяется источник событий. screen тут
+#: потому, что общий каркас экрана крутит цикл у себя, а не в модуле экрана.
+SCREENS = ("menu", "settings", "achievements", "play", "custom_map", "screen")
 
 
 class Done(Exception):

@@ -6,7 +6,7 @@
 import os
 import sys
 
-from harness import Done, report, resize, start
+from harness import SCREENS, Done, report, resize, start
 
 import pygame
 
@@ -39,7 +39,7 @@ def events():
     return []
 
 
-for name in ("menu", "settings", "achievements", "play", "custom_map"):
+for name in SCREENS:
     __import__(f"data.python.{name}", fromlist=["x"]).get_events = events
 
 from data.python.achievements import Achievements
