@@ -23,6 +23,9 @@ TITLES_FOOTER = 50
 
 #: Ширина строки достижения. Строка не тянется за экраном: внутри неё
 #: расстояния должны оставаться прежними, а расти должны поля по краям.
+#: Шаг между строками списка: высота строки плюс зазор
+ROW_STEP = 175
+
 ROW_MAX_WIDTH = {768: 1266, 1080: 1820}
 
 #: Отступы внутри строки: от её левого края к номеру, рамке и названию,
@@ -64,7 +67,7 @@ def sort_achievements(rows, columns):
     return sorted(rows, key=key, reverse=True)
 
 
-class Achievements:
+class Achievements(Screen):
     """Достижения"""
 
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -73,8 +76,7 @@ class Achievements:
         self.path_config, self.path_achievements, self.path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
-        self.screen, self.fps, self.path = screen, fps, path
-        self.size = design_size(self.path_config)
+        self.path = path
 
         # Колонки держим при себе и обращаемся к ним по именам: номера уже
         # дважды разъезжались при изменении схемы базы
@@ -84,6 +86,22 @@ class Achievements:
         # Названия титулов читаем один раз. Раньше запрос уходил в базу
         # для каждого достижения на каждом кадре.
         self.title_names = storage.title_names(self.path_achievements)
+
+        #: Доля выполненных, в процентах — считается один раз
+        self.completed = int(
+            len(list(filter(lambda q: q[self.columns["progress"]] == 1,
+                            self.achievements))) / len(self.achievements) * 100)
+
+        self.panel_sprites = pygame.sprite.Group()
+        self.progress_sprites = pygame.sprite.Group()
+        self.top_band = pygame.sprite.Sprite()
+        self.bottom_band = pygame.sprite.Sprite()
+        self.title_page = pygame.sprite.Sprite()
+        self.progress_line = pygame.sprite.Sprite()
+
+        self.row, self.offset = 0, 150
+
+        super().__init__(screen, fps)
 
     def rows_below(self):
         """Докуда доходит прокрутка списка"""
@@ -99,179 +117,151 @@ class Achievements:
 
     def menu(self, focus=None):
         """Меню достижений; focus — с какого достижения открыть список"""
-        fon = pygame.transform.scale(load_image("fon_4.png"), self.size)
+        self.row = self.row_of(focus) if focus is not None else 0
+        self.offset = 150 - ROW_STEP * self.row
 
-        clock = pygame.time.Clock()
+        return super().menu()
 
-        menu_sprites = pygame.sprite.Group()
+    def build(self):
+        """Расставить всё, что зависит от ширины"""
+        self.fon = pygame.transform.scale(load_image("fon_4.png"), self.size)
+
+        # Строка не тянется во всю ширину: внутри неё расстояния должны
+        # оставаться прежними, поэтому она фиксированной ширины и стоит
+        # по центру, а от экрана её отделяют растущие поля.
+        self.row_width = min(self.size[0] - 100, ROW_MAX_WIDTH.get(self.size[1], 1266))
+        self.row_x = (self.size[0] - self.row_width) // 2
 
         # Полосы сверху и снизу — рисованные картинки, их тянем по ширине:
         # родной размер у них ровно под 1366 или 1920, и при другой ширине
         # справа оставалась дыра.
-        m1 = pygame.sprite.Sprite()
-        m2 = pygame.sprite.Sprite()
-        title_page = pygame.sprite.Sprite()
-        progress_line = pygame.sprite.Sprite()
-        progress_sprites = pygame.sprite.Group()
+        top = f"mat_2_{self.size[1]}.png"
+        bottom = f"mat_3_{self.size[1]}.png"
+        create_sprite(self.top_band, top, 0, 0, self.panel_sprites,
+                      (self.size[0], load_image(top).get_height()))
+        create_sprite(self.bottom_band, bottom, 0,
+                      self.size[1] - (100 if self.size[1] == 768 else 250), self.panel_sprites,
+                      (self.size[0], load_image(bottom).get_height()))
+        create_sprite(self.title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
+                      self.panel_sprites)
 
-        completed = int(
-            len(list(filter(lambda q: q[self.columns["progress"]] == 1, self.achievements))) / len(self.achievements) * 100)
+        # Полоса выполнения стоит под строками и по их левому краю
+        create_sprite(self.progress_line, "progress_line.png", self.row_x, self.size[1] - 100,
+                      self.panel_sprites)
 
-        row_x, row_width = 50, self.size[0] - 100
+        for sprite in list(self.progress_sprites):
+            sprite.kill()
+        if self.completed - 4 > 0:  # Учитываем погрешность из-за закруглённых краёв
+            a = self.row_x + 10
+            for _ in range(self.completed - 4):
+                progress = pygame.sprite.Sprite()
+                create_sprite(progress, "progress.png", a, self.size[1] - 100,
+                              self.progress_sprites)
+                a += 5
 
-        def relayout():
-            """Расставить всё, что зависит от ширины"""
-            nonlocal row_x, row_width
+    def scroll(self, step):
+        """Прокрутить список на строку вверх или вниз"""
+        if step < 0 and self.row > 0:
+            self.row, self.offset = self.row - 1, self.offset + ROW_STEP
+        elif step > 0 and self.row + 1 <= self.rows_below():
+            self.row, self.offset = self.row + 1, self.offset - ROW_STEP
 
-            # Строка не тянется во всю ширину: внутри неё расстояния должны
-            # оставаться прежними, поэтому она фиксированной ширины и стоит
-            # по центру, а от экрана её отделяют растущие поля.
-            row_width = min(self.size[0] - 100, ROW_MAX_WIDTH.get(self.size[1], 1266))
-            row_x = (self.size[0] - row_width) // 2
+    def handle(self, event):
+        """Титульная по кнопке, список — колесом и стрелками"""
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            if event.button == 1 and self.title_page.rect.collidepoint(event.pos):
+                self.sound.play()
+                self.close("titles")
+            elif event.button == 4:
+                self.scroll(-1)
+            elif event.button == 5:
+                self.scroll(1)
 
-            top = f"mat_2_{self.size[1]}.png"
-            bottom = f"mat_3_{self.size[1]}.png"
-            create_sprite(m1, top, 0, 0, menu_sprites,
-                          (self.size[0], load_image(top).get_height()))
-            create_sprite(m2, bottom, 0,
-                          self.size[1] - (100 if self.size[1] == 768 else 250), menu_sprites,
-                          (self.size[0], load_image(bottom).get_height()))
-            create_sprite(title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
-                          menu_sprites)
+        elif event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_UP:
+                self.scroll(-1)
+            elif event.key == pygame.K_DOWN:
+                self.scroll(1)
 
-            # Полоса выполнения стоит под строками и по их левому краю
-            create_sprite(progress_line, "progress_line.png", row_x, self.size[1] - 100,
-                          menu_sprites)
+    def paint(self):
+        """Список достижений и полоса выполнения под ним"""
+        self.screen.blit(self.fon, (0, 0))
 
-            for sprite in list(progress_sprites):
-                sprite.kill()
-            if completed - 4 > 0:  # Учитываем погрешность из-за закруглённых краёв
-                a = row_x + 10
-                for _ in range(completed - 4):
-                    progress = pygame.sprite.Sprite()
-                    create_sprite(progress, "progress.png", a, self.size[1] - 100, progress_sprites)
-                    a += 5
+        achievement_sprites, y, text, text_achievements = pygame.sprite.Group(), self.offset, [
+            ["Достижения", (255, 255, 255), 50, 50, 50, 1],
+            [f"{self.completed}%", (0, 0, 0), self.progress_line.rect.right + 25,
+             self.size[1] - 100, 25, 1]], []
+        rows = []
+        row_x, row_width = self.row_x, self.row_width
+        for i, achievement in enumerate(self.achievements, start=1):
+            progress = achievement[self.columns["progress"]]
+            name = achievement[self.columns["name"]]
+            note = achievement[self.columns["description"]]
 
-        relayout()
+            # Подложку строки рисуем: раньше это была картинка под
+            # конкретную высоту экрана и одной фиксированной ширины
+            rows.append((pygame.Rect(row_x, y, row_width, ROW_HEIGHT),
+                         ROW_COLORS[str(progress).split(".")[0]]))
 
-        x = pygame.sprite.Sprite()
-        create_sprite(x, "x.png", self.size[0] - 100, 50, menu_sprites)
+            frame = pygame.sprite.Sprite()
+            create_sprite(frame, f"frame_{achievement[self.columns['difficulty']]}.png", row_x + ROW_FRAME, y + 25,
+                          achievement_sprites)
 
-        f = self.row_of(focus) if focus is not None else 0
-        a = 150 - 175 * f
-        while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                fon = pygame.transform.scale(load_image("fon_4.png"), self.size)
-                relayout()
-                put_sprite(x, self.size[0] - 100, 50)
-
-            for event in get_events():
-                if event.type == pygame.QUIT:
-                    terminate()
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if event.button == 1:
-                        if x.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            return
-                        elif title_page.rect.collidepoint(event.pos):
-                            pygame.mixer.Sound(self.click).play()
-                            return "titles"
-                    elif event.button == 4:
-                        if f - 1 >= 0:
-                            a, f = a + 175, f - 1
-                    elif event.button == 5:
-                        if f + 1 <= self.rows_below():
-                            a, f = a - 175, f + 1
-                elif event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_UP:
-                        if f - 1 >= 0:
-                            a, f = a + 175, f - 1
-                    elif event.key == pygame.K_DOWN:
-                        if f + 1 <= self.rows_below():
-                            a, f = a - 175, f + 1
-                    elif event.key == pygame.K_ESCAPE:
-                        pygame.mixer.Sound(self.click).play()
-                        return
-
-            self.screen.blit(fon, (0, 0))
-
-            achievement_sprites, y, text, text_achievements = pygame.sprite.Group(), a, [
-                ["Достижения", (255, 255, 255), 50, 50, 50, 1],
-                [f"{completed}%", (0, 0, 0), progress_line.rect.right + 25,
-                 self.size[1] - 100, 25, 1]], []
-            rows = []
-            for i, achievement in enumerate(self.achievements, start=1):
-                progress = achievement[self.columns["progress"]]
-                name = achievement[self.columns["name"]]
-                note = achievement[self.columns["description"]]
-
-                # Подложку строки рисуем: раньше это была картинка под
-                # конкретную высоту экрана и одной фиксированной ширины
-                rows.append((pygame.Rect(row_x, y, row_width, ROW_HEIGHT),
-                             ROW_COLORS[str(progress).split(".")[0]]))
-
-                frame = pygame.sprite.Sprite()
-                create_sprite(frame, f"frame_{achievement[self.columns['difficulty']]}.png", row_x + ROW_FRAME, y + 25,
+            try:
+                image = pygame.sprite.Sprite()
+                create_sprite(image, achievement[self.columns["image"]], row_x + ROW_IMAGE, y + 30,
                               achievement_sprites)
+            except TypeError:
+                pass
 
-                try:
-                    image = pygame.sprite.Sprite()
-                    create_sprite(image, achievement[self.columns["image"]], row_x + ROW_IMAGE, y + 30,
-                                  achievement_sprites)
-                except TypeError:
-                    pass
+            progress_x = row_x + row_width - ROW_PROGRESS
+            reward_x = row_x + row_width - ROW_REWARD
+            name_x = row_x + ROW_NAME
 
-                progress_x = row_x + row_width - ROW_PROGRESS
-                reward_x = row_x + row_width - ROW_REWARD
-                name_x = row_x + ROW_NAME
+            # Место под название зависит от ширины окна, поэтому шрифт
+            # подбираем: иначе длинные названия наезжали на «Прогресс»
+            space = progress_x - name_x - 20
+            name_size = fit_size(name, custom_font(1), 50, space)
+            note_size = fit_size(note, custom_font(2), 20, space)
 
-                # Место под название зависит от ширины окна, поэтому шрифт
-                # подбираем: иначе длинные названия наезжали на «Прогресс»
-                space = progress_x - name_x - 20
-                name_size = fit_size(name, custom_font(1), 50, space)
-                note_size = fit_size(note, custom_font(2), 20, space)
+            text_achievements.extend([[str(i), (255, 255, 255), row_x + ROW_NUMBER,
+                                       y + 25, 50, 1],
+                                      [name, (255, 255, 255), name_x, y + 25,
+                                       name_size, 1],
+                                      [note, (192, 192, 192), name_x, y + 100,
+                                       note_size, 2],
+                                      ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
+                                      [f"{int(progress * 100)}%", (255, 255, 255),
+                                       progress_x, y + 45, 40, 1],
+                                      ["Награда", (192, 192, 192), reward_x, y + 10, 25, 2],
+                                      [f"{achievement[self.columns['experience']]} XP", (255, 255, 255),
+                                       reward_x, y + 45, 40, 1],
+                                      [achievement[self.columns['date_of_completion']], (255, 255, 255),
+                                       progress_x, y + 100, 25, 2]])
+            if achievement[self.columns["title"]] is not None:
+                text_achievements.append([self.title_names[achievement[self.columns["title"]]], (255, 255, 0),
+                                          reward_x, y + 100, 25, 1])
+            y += ROW_STEP
 
-                text_achievements.extend([[str(i), (255, 255, 255), row_x + ROW_NUMBER,
-                                           y + 25, 50, 1],
-                                          [name, (255, 255, 255), name_x, y + 25,
-                                           name_size, 1],
-                                          [note, (192, 192, 192), name_x, y + 100,
-                                           note_size, 2],
-                                          ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
-                                          [f"{int(progress * 100)}%", (255, 255, 255),
-                                           progress_x, y + 45, 40, 1],
-                                          ["Награда", (192, 192, 192), reward_x, y + 10, 25, 2],
-                                          [f"{achievement[self.columns['experience']]} XP", (255, 255, 255),
-                                           reward_x, y + 45, 40, 1],
-                                          [achievement[self.columns['date_of_completion']], (255, 255, 255),
-                                           progress_x, y + 100, 25, 2]])
-                if achievement[self.columns["title"]] is not None:
-                    text_achievements.append([self.title_names[achievement[self.columns["title"]]], (255, 255, 0),
-                                              reward_x, y + 100, 25, 1])
-                y += 175
+        for rect, color in rows:
+            draw_panel(self.screen, rect, color, ROW_RADIUS)
 
-            for rect, color in rows:
-                draw_panel(self.screen, rect, color, ROW_RADIUS)
+        achievement_sprites.draw(self.screen)
 
-            achievement_sprites.draw(self.screen)
+        for j in text_achievements:
+            self.screen.blit(
+                get_font(custom_font(j[5]), j[4]).render(
+                    j[0], True, j[1]), (j[2], j[3]))
 
-            for j in text_achievements:
-                self.screen.blit(
-                    get_font(custom_font(j[5]), j[4]).render(
-                        j[0], True, j[1]), (j[2], j[3]))
+        # Крестик рисуется последним из полос: он лежит поверх верхней
+        self.panel_sprites.draw(self.screen)
+        self.sprites.draw(self.screen)
+        self.progress_sprites.draw(self.screen)
 
-            menu_sprites.draw(self.screen)
-            progress_sprites.draw(self.screen)
-
-            for j in text:
-                self.screen.blit(
-                    get_font(custom_font(j[5]), j[4]).render(
-                        j[0], True, j[1]), (j[2], j[3]))
-
-            present()
-            clock.tick(self.fps)
+        for j in text:
+            self.screen.blit(
+                get_font(custom_font(j[5]), j[4]).render(
+                    j[0], True, j[1]), (j[2], j[3]))
 
     def set_progress(self, number, i, add=False, user=None):
         """Установить прогресс"""
