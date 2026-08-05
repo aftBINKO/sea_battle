@@ -29,7 +29,8 @@ class Screen:
     из `menu` то, что положит в `self.result`.
     """
 
-    #: Картинка крестика; тёмная тема подменяет её на x_black.png
+    #: Картинка крестика; тёмная тема подменяет её на x_black.png.
+    #: None — крестика у экрана нет, как на экране завершения партии.
     close_image = "x.png"
 
     #: Какие клавиши закрывают экран
@@ -46,9 +47,11 @@ class Screen:
         self.sound = pygame.mixer.Sound(CLICK)
 
         self.sprites = pygame.sprite.Group()
-        self.close_button = pygame.sprite.Sprite()
-        create_sprite(self.close_button, self.close_image, 0, 0, self.sprites)
-        self.place_close()
+        self.close_button = None
+        if self.close_image is not None:
+            self.close_button = pygame.sprite.Sprite()
+            create_sprite(self.close_button, self.close_image, 0, 0, self.sprites)
+            self.place_close()
 
         #: Что вернуть из menu и пора ли выходить. Экраны вроде титулов
         #: закрываются не только крестиком: выбор титула тоже выходит.
@@ -57,7 +60,8 @@ class Screen:
 
     def place_close(self):
         """Крестик прижат к правому верхнему углу"""
-        put_sprite(self.close_button, self.size[0] - CLOSE_OFFSET[0], CLOSE_OFFSET[1])
+        if self.close_button is not None:
+            put_sprite(self.close_button, self.size[0] - CLOSE_OFFSET[0], CLOSE_OFFSET[1])
 
     # --- то, что доопределяют экраны -------------------------------------
 
@@ -87,7 +91,8 @@ class Screen:
     def closes(self, event):
         """Закрывает ли экран это событие: крестик или клавиша выхода"""
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            return bool(self.close_button.rect.collidepoint(event.pos))
+            return (self.close_button is not None
+                    and bool(self.close_button.rect.collidepoint(event.pos)))
 
         return event.type == pygame.KEYDOWN and event.key in self.close_keys
 

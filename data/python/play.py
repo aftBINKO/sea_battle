@@ -3,6 +3,7 @@ from .draw import create_sprite, put_sprite, draw_panel, content_rect, BoardLayo
 from .assets import load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
+from .screen import Screen
 import pygame as pg
 import os
 import random
@@ -232,19 +233,19 @@ class Cell(pg.sprite.Sprite):
                 state.open_cell_player.append(self.pos)
 
 
-class GameOver:
+class GameOver(Screen):
     """Завершение игры"""
 
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
 
-    def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None):
-        self.screen = screen
-        self.fps = fps
+    #: Крестика нет: с этого экрана уходят кнопкой «В главное меню» или Enter
+    close_image = None
+    close_keys = (pg.K_RETURN,)
 
+    def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None):
         self.path_config, path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "statistic.json")
 
-        self.size = design_size(self.path_config)
         self.win = win
         self.score = score
         self.xp = xp
@@ -264,6 +265,14 @@ class GameOver:
         if difficulty == 5 and win:
             set_statistic(path_statistic, 1, key="impossible_levels")
 
+        super().__init__(screen, fps)
+
+        self.in_main_menu = pg.sprite.Sprite()
+        create_sprite(self.in_main_menu, "in_main_menu.png", 0, 0, self.sprites)
+
+        #: Счёт набегает на глазах, а не появляется готовым
+        self.shown = 0
+
         self.menu()
 
     def result_texts(self):
@@ -279,62 +288,44 @@ class GameOver:
 
         return texts
 
-    def menu(self):
-        """Меню завершения игры"""
-        fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
-
-        clock = pg.time.Clock()
-
-        game_over_sprites = pg.sprite.Group()
+    def build(self):
+        """Фон, подложка и кнопка возврата — всё от размера холста"""
+        self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        panel = pg.Rect(50, 50, self.size[0] - 100, self.size[1] - 100)
+        self.panel = pg.Rect(50, 50, self.size[0] - 100, self.size[1] - 100)
 
-        in_main_menu = pg.sprite.Sprite()
-        create_sprite(in_main_menu, "in_main_menu.png", self.size[0] // 2 - 125, self.size[1] - 150,
-                      game_over_sprites)
+        put_sprite(self.in_main_menu, self.size[0] // 2 - 125, self.size[1] - 150)
+        self.texts = self.result_texts()
 
-        texts = self.result_texts()
+    def on_close(self, event):
+        """Уходя, звучим как подтверждение, а не как щелчок"""
+        pg.mixer.Sound(self.enter).play()
 
-        score, n = self.score * 5, 0
-        while True:
-            # Ширина холста идёт за окном — пересобираем привязанное к краям
-            if self.size != design_size():
-                self.size = design_size()
-                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
-                panel = pg.Rect(50, 50, self.size[0] - 100, self.size[1] - 100)
-                put_sprite(in_main_menu, self.size[0] // 2 - 125, self.size[1] - 150)
-                texts = self.result_texts()
+    def handle(self, event):
+        """Кнопка «В главное меню» закрывает экран наравне с Enter"""
+        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
+                and self.in_main_menu.rect.collidepoint(event.pos):
+            self.on_close(event)
+            self.close()
 
-            for event in get_events():
-                if event.type == pg.QUIT:
-                    terminate()
-                elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
-                        and in_main_menu.rect.collidepoint(event.pos):
-                    pg.mixer.Sound(self.enter).play()
-                    return
-                elif event.type == pg.KEYDOWN and event.key == pg.K_RETURN:
-                    pg.mixer.Sound(self.enter).play()
-                    return
+    def paint(self):
+        """Меню завершения игры"""
+        self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
 
-            self.screen.blit(fon, (0, 0))
-            draw_panel(self.screen, panel)
+        self.sprites.draw(self.screen)
 
-            game_over_sprites.draw(self.screen)
-
-            for text in texts:
-                self.screen.blit(text[0], text[1])
-
-            if n < score:
-                n += 1
-            line = [str(n), self.size[1] // 2, 25, 2]
-            text = get_font(custom_font(line[3]), line[2]).render(
-                line[0], True, (255, 255, 255))
-            text = [text, text.get_rect(center=(self.size[0] // 2, line[1]))]
+        for text in self.texts:
             self.screen.blit(text[0], text[1])
 
-            present()
-            clock.tick(self.fps)
+        # Счёт набегает по единице за кадр, пока не дойдёт до итогового
+        if self.shown < self.score * 5:
+            self.shown += 1
+        line = [str(self.shown), self.size[1] // 2, 25, 2]
+        text = get_font(custom_font(line[3]), line[2]).render(
+            line[0], True, (255, 255, 255))
+        self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[1])))
 
 
 class PlayWithBot:
