@@ -180,6 +180,15 @@ def create_window(path):
 
     if screenmode == "noframe":
         flags = pygame.NOFRAME
+
+        # Окно без рамки делаем во весь экран и в левый верхний угол — как
+        # в прочих играх: оно перекрывает панель задач и ведёт себя почти
+        # как полноэкранное. Раньше оно было размером с выбранное разрешение
+        # и вставало где придётся, поэтому половина игры уезжала за экран.
+        desktops = pygame.display.get_desktop_sizes()
+        if desktops:
+            size = desktops[0]
+        pygame.display.set_window_position((0, 0))
     elif screenmode == "fullscreen":
         flags = pygame.FULLSCREEN
     else:
@@ -203,7 +212,11 @@ def create_window(path):
     # экраном, координаты мыши перестают совпадать с картинкой, и кнопки
     # нажимаются только после перезапуска. До 1.4 аргумента здесь не было и
     # переключение разрешения работало.
-    if get_setting(path_config, "vsync", False):
+    # Просим синхронизацию только там, где она поддерживается. У окна с
+    # рамкой её нет, и запрос роняет SDL насмерть — не исключением, которое
+    # можно поймать, а падением всего процесса: так игра умирала при
+    # переключении с безрамочного режима на оконный.
+    if get_setting(path_config, "vsync", False) and flags != pygame.RESIZABLE:
         try:
             _window = pygame.display.set_mode(size, flags, vsync=1)
         except pygame.error:
