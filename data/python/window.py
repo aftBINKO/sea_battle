@@ -39,11 +39,6 @@ DESIGN_HEIGHTS = (768, 1080, 1440)
 DESIGN_THRESHOLDS = (900, 1260)
 
 
-#: Меньше этого списка не показываем: значит, драйвер перечислил режимы
-#: неполно, и урезать выбор по нему нельзя
-MIN_OFFERED_SIZES = 3
-
-
 def available_sizes(sizes):
     """Из перечисленных разрешений — те, что монитор действительно умеет.
 
@@ -60,10 +55,10 @@ def available_sizes(sizes):
 
     supported = [size for size in sizes if tuple(map(int, size.split("x"))) in modes]
 
-    # Скупому драйверу не верим: он может назвать один-два режима, и игрок
-    # остался бы почти без выбора. Урезаем список, только когда осталось из
-    # чего выбирать.
-    return supported if len(supported) >= MIN_OFFERED_SIZES else list(sizes)
+    # Показываем ровно то, что монитор умеет. Лишний пункт в списке хуже
+    # короткого списка: выбрав его, игрок получит не тот режим и не поймёт,
+    # почему настройка «не применилась».
+    return supported or list(sizes)
 
 
 def design_height(height):
@@ -232,13 +227,26 @@ def create_window(path):
     return _canvas, int(fps)
 
 
+def window_size():
+    """Настоящий размер окна, в координатах которого приходит мышь.
+
+    У поверхности и у окна размеры совпадают не всегда: с включённой
+    вертикальной синхронизацией pygame создаёт масштабируемое окно, и тогда
+    поверхность мельче. События мыши при этом приходят в координатах окна —
+    считая по поверхности, все нажатия улетали бы мимо.
+    """
+    real = pygame.display.get_window_size()
+
+    return real if real and real[0] and real[1] else _window.get_size()
+
+
 def canvas_rect():
     """Куда используемая часть холста ложится в окне.
 
     Пропорции совпадают с окном, поэтому обычно она занимает его целиком.
     Поля остаются, только если окно вытянуто сильнее допустимого.
     """
-    window_width, window_height = _window.get_size()
+    window_width, window_height = window_size()
     view_width, view_height = _view
 
     scale = min(window_width / view_width, window_height / view_height)
@@ -281,7 +289,7 @@ def present():
 
 def to_canvas(position):
     """Точка окна в координатах холста"""
-    if _window.get_size() == _view:
+    if window_size() == _view:
         return position
 
     rect = canvas_rect()
