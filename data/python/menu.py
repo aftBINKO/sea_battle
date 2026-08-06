@@ -43,7 +43,7 @@ def arrow_offset():
     return travelled if travelled <= ARROW_TRAVEL else 2 * ARROW_TRAVEL - travelled
 
 
-class Menu:
+class Menu(Screen):
     """Главное меню"""
 
     sound_screensaver = os.path.join("data", os.path.join("sound", "screensaver.wav"))
@@ -56,7 +56,9 @@ class Menu:
         self.path_config, self.path_achievements, self.path_statistic, self.path = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json"), path
-        self.screen, self.fps, self.size, self.n = screen, fps, design_size(self.path_config), 0
+        self.n = 0
+
+        super().__init__(screen, fps)
         self.path_screensaver = os.path.join("data",
                                              os.path.join("video", f"screensaver{self.size[1]}.mp4"))
         # Ник есть только там, где игра знает игрока по имени — то есть в
@@ -101,202 +103,193 @@ class Menu:
             present()
         s.stop()
 
-    def menu(self):
-        """Меню"""
+    #: Крестика нет: из меню выходят в игру или из игры
+    close_image = None
+    close_keys = ()
+
+    def build(self):
+        """Всё, что привязано к краям холста, плюс сама карусель кнопок"""
+        self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
+
         if int(get_values(self.path_statistic, "mission")[0]) > 1:
             bot, farm = "Play_With_Bot", "Farm"
         else:
             bot, farm = None, None
-        buttons_tuple = ("Play", bot, farm, "Settings", "Achievements", "Statistic", "Instruction")
-        fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
+        self.actions = ("Play", bot, farm, "Settings", "Achievements", "Statistic",
+                        "Instruction")
 
-        clock = pygame.time.Clock()
+        if not hasattr(self, "buttons"):
+            self.add_sprites()
 
-        menu_sprites = pygame.sprite.Group()
-
-        x = 300 * self.n
-
-        buttons = pygame.sprite.Sprite()
-        create_sprite(buttons, "buttons.png", self.size[0] / 2 - 125 - x,
-                      self.size[1] - (200 if self.size[1] == 768 else 300), menu_sprites)
+        band_y = self.size[1] - (200 if self.size[1] == 768 else 300)
 
         # Полосу рисуем, а не грузим: порядок важен — карусель уже добавлена,
         # полоса ложится поверх неё, а рамка выреза придёт следом.
-        mat = pygame.sprite.Sprite()
-        mat.image = band_surface(self.size[0])
-        mat.rect = mat.image.get_rect(
-            topleft=(0, self.size[1] - (200 if self.size[1] == 768 else 300)))
-        menu_sprites.add(mat)
+        self.band.image = band_surface(self.size[0])
+        self.band.rect = self.band.image.get_rect(topleft=(0, band_y))
 
-        frame = pygame.sprite.Sprite()
-        create_sprite(frame, "frame_6.png", self.size[0] / 2 - 125,
-                      self.size[1] - (200 if self.size[1] == 768 else 300), menu_sprites)
+        put_sprite(self.frame, self.size[0] / 2 - 125, band_y)
+        if self.title_sprite is not None:
+            put_sprite(self.title_sprite, self.size[0] - 100, self.size[1] - 100)
 
-        base = c = (250 if self.size[1] == 768 else 350)
-        down_arrow = pygame.sprite.Sprite()
-        create_sprite(down_arrow, "down_arrow.png", self.size[0] / 2 - 25,
-                      self.size[1] - (250 if self.size[1] == 768 else 350), menu_sprites)
+        self.base = 250 if self.size[1] == 768 else 350
 
-        title, t = get_values(self.path_statistic, "title")[0], pygame.sprite.Sprite()
-        if title != "not":
-            create_sprite(t, storage.title_field(self.path_achievements, title, "image"),
-                          self.size[0] - 100, self.size[1] - 100, menu_sprites)
-
-        left, right, text_menu = False, False, [
-            ["Sea Battle", (255, 255, 255), 50, 200 if self.size[1] == 768 else 300, 50, 1]]
-
+        self.text_menu = [["Sea Battle", (255, 255, 255), 50,
+                           200 if self.size[1] == 768 else 300, 50, 1]]
         if not int(get_values(self.path_statistic, "mission")[0]) > 1:
-            text_menu.append(
+            self.text_menu.append(
                 ['Чтобы открыть все режимы, пройди "Пролог"', (255, 255, 255), 0,
                  self.size[1] - (150 if self.size[1] == 768 else 250), 25, 2])
         if self.offline:
-            text_menu.append(['offline', (255, 255, 255), 0, self.size[1] - 25, 25, 2])
-        while True:
-            # Ширина холста идёт за пропорцией окна, поэтому всё, что
-            # привязано к краям, пересобираем, когда окно потянули
-            if self.size != design_size():
-                self.size = design_size()
-                fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
-                mat.image = band_surface(self.size[0])
-                mat.rect = mat.image.get_rect(topleft=(0, mat.rect.y))
-                put_sprite(frame, self.size[0] / 2 - 125, frame.rect.y)
-                if title != "not":
-                    put_sprite(t, self.size[0] - 100, self.size[1] - 100)
+            self.text_menu.append(['offline', (255, 255, 255), 0, self.size[1] - 25, 25, 2])
 
-            if right:
-                if x < (300 * self.n) - 1:
-                    x += 150
+        # Карусель и стрелки раскладываются раз в кадр; после пересборки их
+        # надо разложить сразу, иначе кадр растягивания выйдет со старыми
+        self.update()
 
-                else:
-                    x += 1  # корректировка
-                    right = False
+    def add_sprites(self):
+        """Спрайты меню в порядке отрисовки: карусель, полоса, рамка, стрелка"""
+        self.buttons = pygame.sprite.Sprite()
+        create_sprite(self.buttons, "buttons.png", 0, 0, self.sprites)
 
-            if left:
-                if x > (300 * self.n) + 1:
-                    x -= 150
+        self.band = pygame.sprite.Sprite()
+        self.band.image = band_surface(self.size[0])
+        self.band.rect = self.band.image.get_rect()
+        self.sprites.add(self.band)
 
-                else:
-                    x -= 1
-                    left = False
+        self.frame = pygame.sprite.Sprite()
+        create_sprite(self.frame, "frame_6.png", 0, 0, self.sprites)
 
-            c = base - arrow_offset()
+        self.down_arrow = pygame.sprite.Sprite()
+        create_sprite(self.down_arrow, "down_arrow.png", 0, 0, self.sprites)
 
-            put_sprite(buttons, self.size[0] / 2 - 125 - x,
-                       self.size[1] - (200 if self.size[1] == 768 else 300))
+        title = get_values(self.path_statistic, "title")[0]
+        self.title_sprite = None
+        if title != "not":
+            self.title_sprite = pygame.sprite.Sprite()
+            create_sprite(self.title_sprite,
+                          storage.title_field(self.path_achievements, title, "image"),
+                          0, 0, self.sprites)
 
-            put_sprite(down_arrow, self.size[0] / 2 - 25, self.size[1] - c)
+        #: Карусель едет к позиции выбранной кнопки; x — где она сейчас
+        self.x = 300 * self.n
+        self.left = self.right = False
 
-            arrow_sprites = pygame.sprite.Group()
+        self.arrow_sprites = pygame.sprite.Group()
+        self.left_arrow = pygame.sprite.Sprite()
+        self.right_arrow = pygame.sprite.Sprite()
 
-            left_arrow = pygame.sprite.Sprite()
-            if self.n - 1 >= 0:
-                create_sprite(left_arrow, "left_arrow.png", self.size[0] / 2 - 175,
-                              self.size[1] - (200 if self.size[1] == 768 else 300), arrow_sprites)
+    def update(self):
+        """Довезти карусель до выбранной кнопки и разложить стрелки"""
+        if self.right:
+            if self.x < (300 * self.n) - 1:
+                self.x += 150
             else:
-                left_arrow.kill()
+                self.x += 1  # корректировка
+                self.right = False
 
-            right_arrow = pygame.sprite.Sprite()
-            if self.n + 1 <= len(buttons_tuple):
-                create_sprite(right_arrow, "right_arrow.png", self.size[0] / 2 + 125,
-                              self.size[1] - (200 if self.size[1] == 768 else 300), arrow_sprites)
+        if self.left:
+            if self.x > (300 * self.n) + 1:
+                self.x -= 150
             else:
-                right_arrow.kill()
+                self.x -= 1
+                self.left = False
 
-            try:
-                for event in get_events():
-                    if event.type == pygame.QUIT:
-                        terminate()
+        band_y = self.size[1] - (200 if self.size[1] == 768 else 300)
+        put_sprite(self.buttons, self.size[0] / 2 - 125 - self.x, band_y)
+        put_sprite(self.down_arrow, self.size[0] / 2 - 25,
+                   self.size[1] - (self.base - arrow_offset()))
 
-                    elif event.type == pygame.MOUSEBUTTONDOWN:
-                        if event.button == 1:
-                            s = pygame.mixer.Sound(self.click)
+        # Стрелки прокрутки: их нет по краям списка, поэтому собираем заново
+        self.arrow_sprites.empty()
+        if self.n - 1 >= 0:
+            create_sprite(self.left_arrow, "left_arrow.png", self.size[0] / 2 - 175,
+                          band_y, self.arrow_sprites)
+        if self.n + 1 <= len(self.actions):
+            create_sprite(self.right_arrow, "right_arrow.png", self.size[0] / 2 + 125,
+                          band_y, self.arrow_sprites)
 
-                            try:
-                                if left_arrow.rect.collidepoint(event.pos):
-                                    s.play()
-                                    x = 300 * self.n + 1
-                                    left = True
-                                    self.n -= 1
-                            except AttributeError:
-                                pass
+    def turn(self, step):
+        """Пролистнуть карусель на кнопку влево или вправо"""
+        if step < 0 and self.n - 1 >= 0:
+            self.x, self.left, self.n = 300 * self.n + 1, True, self.n - 1
+        elif step > 0 and self.n + 1 <= len(self.actions):
+            self.x, self.right, self.n = 300 * self.n - 1, True, self.n + 1
 
-                            try:
-                                if right_arrow.rect.collidepoint(event.pos):
-                                    s.play()
-                                    x = 300 * self.n - 1
-                                    right = True
-                                    self.n += 1
-                            except AttributeError:
-                                pass
+    def choose(self):
+        """Нажали на кнопку в вырезе: уходим в выбранный режим"""
+        pygame.mixer.Sound(self.enter).play()
+        if self.n == len(self.actions):
+            terminate()  # последняя кнопка карусели — выход из игры
 
-                            try:
-                                if t.rect.collidepoint(event.pos):
-                                    s.play()
-                                    return "Titles"
-                            except AttributeError:
-                                pass
+        self.close(self.actions[self.n])
 
-                            if frame.rect.collidepoint(event.pos):
-                                pygame.mixer.Sound(self.enter).play()
-                                if self.n == len(buttons_tuple):
-                                    terminate()
-                                return buttons_tuple[self.n]
+    def handle(self, event):
+        """Карусель, титул в углу и выбор режима"""
+        try:
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    if self.left_arrow.alive() and self.left_arrow.rect.collidepoint(event.pos):
+                        self.sound.play()
+                        self.turn(-1)
 
-                        elif event.button == 4 and self.n - 1 >= 0:
-                            x = 300 * self.n + 1
-                            left = True
-                            self.n -= 1
+                    elif self.right_arrow.alive() and \
+                            self.right_arrow.rect.collidepoint(event.pos):
+                        self.sound.play()
+                        self.turn(1)
 
-                        elif event.button == 5 and self.n + 1 <= len(buttons_tuple):
-                            x = 300 * self.n - 1
-                            right = True
-                            self.n += 1
+                    elif self.title_sprite is not None and \
+                            self.title_sprite.rect.collidepoint(event.pos):
+                        self.sound.play()
+                        self.close("Titles")
 
-                    elif event.type == pygame.KEYDOWN:
-                        s = pygame.mixer.Sound(self.click)
-                        if event.key == pygame.K_LEFT and self.n - 1 >= 0:
-                            s.play()
-                            x = 300 * self.n + 1
-                            left = True
-                            self.n -= 1
+                    elif self.frame.rect.collidepoint(event.pos):
+                        self.choose()
 
-                        elif event.key == pygame.K_RIGHT and self.n + 1 <= len(buttons_tuple):
-                            s.play()
-                            x = 300 * self.n - 1
-                            right = True
-                            self.n += 1
+                elif event.button == 4:
+                    self.turn(-1)
+                elif event.button == 5:
+                    self.turn(1)
 
-                        elif event.key == pygame.K_RETURN:
-                            pygame.mixer.Sound(self.enter).play()
-                            if self.n == len(buttons_tuple):
-                                terminate()
-                            return buttons_tuple[self.n]
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_LEFT:
+                    if self.n - 1 >= 0:
+                        self.sound.play()
+                    self.turn(-1)
 
-                        elif event.key in (pygame.K_ESCAPE, pygame.K_q):
-                            terminate()
+                elif event.key == pygame.K_RIGHT:
+                    if self.n + 1 <= len(self.actions):
+                        self.sound.play()
+                    self.turn(1)
 
-            except pygame.error:
-                terminate()
+                elif event.key == pygame.K_RETURN:
+                    self.choose()
 
-            self.screen.blit(fon, (0, 0))
-            menu_sprites.draw(self.screen)
-            arrow_sprites.draw(self.screen)
-            text = format_xp(self.path_statistic)[0].split("\n")
-            y = 0
-            for line in text:
-                self.screen.blit(
-                    get_font(self.font_1, 50).render(line, True, (255, 255, 255)), (0, y))
-                y += 50
-            for j in text_menu:
-                self.screen.blit(
-                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+                elif event.key in (pygame.K_ESCAPE, pygame.K_q):
+                    terminate()
 
-            if self.nickname:
-                text = get_font(self.font_1, 50).render(self.nickname, True, (255, 255, 255))
-                self.screen.blit(text, text.get_rect(topright=(self.size[0], 0)))
+        except pygame.error:
+            terminate()  # окна уже нет — доигрывать нечего
 
-            present()
-            clock.tick(self.fps)
+    def paint(self):
+        """Меню"""
+        self.screen.blit(self.fon, (0, 0))
+        self.sprites.draw(self.screen)
+        self.arrow_sprites.draw(self.screen)
+
+        y = 0
+        for line in format_xp(self.path_statistic)[0].split("\n"):
+            self.screen.blit(
+                get_font(self.font_1, 50).render(line, True, (255, 255, 255)), (0, y))
+            y += 50
+
+        for j in self.text_menu:
+            self.screen.blit(
+                get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+
+        if self.nickname:
+            text = get_font(self.font_1, 50).render(self.nickname, True, (255, 255, 255))
+            self.screen.blit(text, text.get_rect(topright=(self.size[0], 0)))
 
     def set_n(self, n):
         """Поставить элемент"""

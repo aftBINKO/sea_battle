@@ -72,6 +72,18 @@ def patch_events(events, keep_terminate=False):
             module.terminate = _quit
 
 
+def set_events(events, *names):
+    """Подменить источник событий в названных модулях и обязательно в каркасе.
+
+    Цикл кадра у большинства экранов живёт в screen.py, поэтому подмена в
+    одном лишь модуле экрана до него не доходит — проверка тогда не получает
+    ни одного события и виснет насмерть. На этом обожглись четыре проверки
+    подряд, поэтому каркас добавляется здесь, а не на местах.
+    """
+    for name in set(names) | {"screen"}:
+        __import__(f"data.python.{name}", fromlist=["x"]).get_events = events
+
+
 def make_menu(canvas, fps, path):
     """Главное меню; ник и метка offline — как в сборке для GameJolt"""
     from data.python.menu import Menu

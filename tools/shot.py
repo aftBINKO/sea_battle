@@ -11,7 +11,8 @@ import hashlib
 import os
 import sys
 
-from harness import Done, patch_events, resize, start
+from harness import Done, make_menu, patch_events, resize, start
+from data.python.saves import set_values
 
 import pygame
 
@@ -19,6 +20,10 @@ from data.python import window
 
 path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
                       "mission": "5"})
+
+# Тему закрепляем: при "by_time_of_day" фон меняется с дневного на ночной по
+# часам, и хеши четырёх экранов зависели бы от того, когда их сняли.
+set_values(os.path.join(path, "config.json"), {"theme": "day"})
 
 frame = [0]
 FRAMES = 3
@@ -53,6 +58,11 @@ from data.python.achievements import Achievements, Titles
 from data.python.menu import Statistic, Instruction
 from data.python.play import GameOver, Play
 from data.python.settings import Settings, About
+from data.python import menu as menu_module
+
+# Стрелка под кнопками меню качается по времени, и хеш от этого
+# разный от запуска к запуску. Замораживаем её на месте.
+menu_module.arrow_offset = lambda: 0
 
 SCREENS = (
     ("статистика", lambda: Statistic(canvas, 200, path).menu()),
@@ -63,8 +73,7 @@ SCREENS = (
     ("настройки", lambda: Settings(canvas, 200, path).menu()),
     ("задания", lambda: Play(canvas, 200, path).menu()),
     ("завершение", lambda: GameOver(canvas, 200, path, True, 14, 300, 3)),
-    # Главного меню тут нет: стрелка под кнопками качается по времени, и хеш
-    # у него разный от запуска к запуску.
+    ("меню", lambda: make_menu(canvas, 200, path).menu()),
 )
 
 only = sys.argv[1:]

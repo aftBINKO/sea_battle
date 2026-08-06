@@ -72,6 +72,14 @@ class Screen:
     def build(self):
         """Собрать заново всё, что зависит от размера холста"""
 
+    def update(self):
+        """Раз в кадр до разбора событий.
+
+        Сюда идёт то, что должно быть готово к моменту клика: главное
+        меню так двигает карусель кнопок и раскладывает стрелки, по
+        которым тут же и кликают.
+        """
+
     def handle(self, event):
         """Разобрать событие, до которого каркасу дела нет"""
 
@@ -117,6 +125,8 @@ class Screen:
         self.build()
 
         while True:
+            self.update()
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
@@ -142,3 +152,8 @@ class Screen:
 
             present()
             self.clock.tick(self.fps)
+
+            # Экран мог решиться и вне разбора событий: бой заканчивается
+            # ходом бота, а не кликом игрока
+            if self.done:
+                return self.outcome

@@ -6,7 +6,7 @@
 import os
 import sys
 
-from harness import SCREENS, Done, report, resize, start
+from harness import SCREENS, Done, report, resize, set_events, start
 
 import pygame
 
@@ -113,12 +113,7 @@ def link_events():
     return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(140, 265))]
 
 
-# Цикл титров крутит общий каркас, поэтому подменяем события и в нём:
-# подмены в одном лишь модуле экрана клик уже не доносит
-from data.python import screen as screen_module
-
-settings_module.get_events = link_events
-screen_module.get_events = link_events
+set_events(link_events, "settings")
 settings_module.webbrowser.open = lambda *a, **k: None  # браузер открывать незачем
 
 banner._push = None

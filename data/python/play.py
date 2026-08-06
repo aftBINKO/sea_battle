@@ -328,7 +328,10 @@ class GameOver(Screen):
         self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[1])))
 
 
-class PlayWithBot:
+class PlayWithBot(Screen):
+    #: Крестик в бою стоит выше и правее обычного
+    close_offset = (75, 30)
+
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
@@ -356,16 +359,15 @@ class PlayWithBot:
 
         self.all_sprites_1 = pg.sprite.Group()
         self.all_sprites_2 = pg.sprite.Group()
-        self.button_group = pg.sprite.Group()
 
-        self.sc = screen
-        self.fps = fps
         self.path = path
         self.xp = xp
         self.difficulty = difficulty
         self.mission = mission
         self.name = name
-        self.clock = pg.time.Clock()
+        # Крестик тёмной темы — своя картинка; и стоит он выше, чем у прочих
+        self.close_image = "x_black.png" if self.t[0] == (255, 255, 255) else "x.png"
+        super().__init__(screen, fps)
 
         # Свой список клеток кораблей: sunk_around по ходу партии вычёркивает
         # потопленные из battle.ship_cells_player, а рисовать их надо до конца боя
@@ -377,9 +379,11 @@ class PlayWithBot:
         # свёрстаны под другую сетку и в бою оказались бы не на своих местах.
         self.ships = self.build_ships(self.ship_cells)
 
+        self.last_shot = pg.time.get_ticks()
+
         self.add_cell()
         try:
-            self.main()
+            self.menu()
         finally:
             # Экран закрылся — спрайты больше не нужны, а копить их нельзя
             self.release()
@@ -391,7 +395,7 @@ class PlayWithBot:
         Такие кольца разбирает только сборщик циклического мусора, и на
         тысяче колец сразу pygame-ce падает с access violation.
         """
-        for group in (self.all_sprites_1, self.all_sprites_2, self.button_group,
+        for group in (self.all_sprites_1, self.all_sprites_2, self.sprites,
                       self.ships, self.battle.bot_hit_group):
             for sprite in group.sprites():
                 sprite.kill()
@@ -475,87 +479,72 @@ class PlayWithBot:
 
         return ships
 
-    def main(self):
-        running = True
-        self.last_shot = pg.time.get_ticks()
+    def build(self):
+        """Пересобрать оба поля под новую ширину, сохранив ход партии"""
+        self.relayout()
 
-        x = pg.sprite.Sprite()
-        create_sprite(x, "x" + ("_black" if self.t[0] == (255, 255, 255) else "") + ".png",
-                      self.width - 75, 30, self.button_group)
+    def handle(self, event):
+        """Выстрел игрока — единственное, что зависит от события"""
+        if self.battle.turn % 2 == 0:
+            self.all_sprites_2.update(self.board_bot, event)
+            self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
 
-        while running:
-            for event in get_events():
-                if event.type == pg.QUIT:
-                    terminate()
+    def bot_turn(self):
+        """Ход бота и проверка победы — вне разбора событий.
 
-                a = event.type == pg.KEYDOWN and event.key == pg.K_ESCAPE
-                b = event.type == pg.MOUSEBUTTONDOWN and event.button == 1 and x.rect.collidepoint(
-                    event.pos)
-                if a or b:
-                    pg.mixer.Sound(self.click).play()
-                    return
+        Раньше они стояли внутри, и без движений мыши игра просто замирала.
+        Победу проверяем до хода, чтобы бот не стрелял по решённой партии.
+        """
+        state = self.battle
+        if state.hits_by_player < 20 and state.hits_by_bot < 20 and state.turn % 2 == 1 and (
+                pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
+            shot = self.bot.shoot(state.open_cell_bot)
+            if shot is not None:
+                self.all_sprites_1.update(self.board, shot, BOT_SHOT)
+                self.all_sprites_1.update(self.board, state.sunk_around(1), AROUND_OWN)
+            self.last_shot = pg.time.get_ticks()
 
-                # Выстрел игрока — единственное, что зависит от события
-                if self.battle.turn % 2 == 0:
-                    self.all_sprites_2.update(self.board_bot, event)
-                    self.all_sprites_2.update(self.board, self.battle.sunk_around(),
-                                              AROUND_ENEMY)
+        if state.hits_by_player != 20 and state.hits_by_bot != 20:
+            return
 
-            # Пересборку и заливку фона держим после разбора событий: там
-            # окно могло измениться, и холст с боков чистится чёрным — всё,
-            # что нарисовано до этого, стёрлось бы на кадре растягивания
-            if (self.width, self.height) != design_size():
-                self.relayout()
-                put_sprite(x, self.width - 75, 30)
+        win = state.hits_by_player == 20
+        if self.xp == "Farm":
+            self.xp = state.hits_by_player * [0, 5, 10, 20, 40, 500][self.difficulty]
+            win = None
+        elif not win:
+            self.xp = 0
 
-            self.sc.fill(self.t[0])
+        self.finished = True
+        self.close(GameOver(self.screen, self.fps, self.path, win, state.hits_by_player,
+                            self.xp, self.difficulty, mission=self.mission))
 
-            # Ход бота и проверка победы вне разбора событий: раньше они
-            # стояли внутри, и без движений мыши игра просто замирала.
-            # Победу проверяем до хода, чтобы бот не стрелял по решённой партии.
-            state = self.battle
-            if state.hits_by_player < 20 and state.hits_by_bot < 20 and state.turn % 2 == 1 and (
-                    pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
-                shot = self.bot.shoot(state.open_cell_bot)
-                if shot is not None:
-                    self.all_sprites_1.update(self.board, shot, BOT_SHOT)
-                    self.all_sprites_1.update(self.board, state.sunk_around(1), AROUND_OWN)
-                self.last_shot = pg.time.get_ticks()
+    def paint(self):
+        """Оба поля со всем, что на них стоит"""
+        self.screen.fill(self.t[0])
 
-            if state.hits_by_player == 20 or state.hits_by_bot == 20:
-                win = state.hits_by_player == 20
-                if self.xp == "Farm":
-                    self.xp = state.hits_by_player * [0, 5, 10, 20, 40, 500][self.difficulty]
-                    win = None
-                elif not win:
-                    self.xp = 0
+        self.bot_turn()
+        if self.done:
+            return  # партия кончилась, рисовать поверх экрана завершения нечего
 
-                self.finished = True
-                return GameOver(self.sc, self.fps, self.path, win, state.hits_by_player, self.xp,
-                                self.difficulty, mission=self.mission)
+        self.map_draw()
 
-            self.map_draw()
-
-            self.all_sprites_1.draw(self.sc)
-            self.all_sprites_2.draw(self.sc)
-            self.button_group.draw(self.sc)
-            self.ships.draw(self.sc)
-            self.battle.bot_hit_group.draw(self.sc)
-
-            self.clock.tick(self.fps)
-            present()
+        self.all_sprites_1.draw(self.screen)
+        self.all_sprites_2.draw(self.screen)
+        self.sprites.draw(self.screen)
+        self.ships.draw(self.screen)
+        self.battle.bot_hit_group.draw(self.screen)
 
     def map_draw(self):
         """Оба поля, подписи и разделитель"""
-        pg.draw.line(self.sc, self.t[1], (self.width // 2, 0),
+        pg.draw.line(self.screen, self.t[1], (self.width // 2, 0),
                      (self.width // 2, self.height), 4)
 
         for layout, caption in ((self.layout, self.name), (self.layout_bot, "Противник")):
-            layout.draw(self.sc, self.t[1], self.font)
+            layout.draw(self.screen, self.t[1], self.font)
 
             # Подпись по центру своего поля и выше подписей столбцов
             text = self.title_font.render(caption, True, self.t[1])
-            self.sc.blit(text, text.get_rect(
+            self.screen.blit(text, text.get_rect(
                 center=(layout.rect.centerx, self.title_height // 2)))
 
     def add_cell(self):
@@ -782,7 +771,7 @@ class Play(Screen):
 
 class Board:
     def __init__(self, screen, fps):
-        self.sc = screen
+        self.screen = screen
         self.fps = fps
 
         # Берём используемую часть холста, а не всю поверхность: она шире
@@ -800,17 +789,17 @@ class Board:
 
         for i in range(10):
             text = self.font.render(str(i), True, (255, 255, 255))
-            self.sc.blit(text, (i * self.size + x + 15 + self.co, 3 + y))
+            self.screen.blit(text, (i * self.size + x + 15 + self.co, 3 + y))
 
         for i, pp in enumerate(slo):
             text = self.font.render(pp, True, (255, 255, 255))
-            self.sc.blit(text, (x, i * self.size + y + 10 + self.co))
+            self.screen.blit(text, (x, i * self.size + y + 10 + self.co))
 
         for i in range(10):
             for g in range(10):
-                pg.draw.rect(self.sc, (255, 255, 255), (i * self.size + x + self.co,
+                pg.draw.rect(self.screen, (255, 255, 255), (i * self.size + x + self.co,
                                                         g * self.size + y + self.co,
                                                         self.size, self.size), 1)
-        pg.draw.rect(self.sc, (255, 255, 255), (x + self.co,
+        pg.draw.rect(self.screen, (255, 255, 255), (x + self.co,
                                                 y + self.co,
                                                 self.size * 10, self.size * 10), 4)

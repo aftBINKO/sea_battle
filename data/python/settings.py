@@ -64,7 +64,6 @@ class Settings(Screen):
             self.values_vsync, bool(get_setting(self.path_config, "vsync", False)), False)
         self.value_smoothing = self.choice(
             self.values_smoothing, bool(get_setting(self.path_config, "smoothing", True)), True)
-        self.update = pygame.USEREVENT + 1, 1
 
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
@@ -156,7 +155,7 @@ class Settings(Screen):
         if not hasattr(self, "arrows"):
             self.add_sprites()
 
-        put_sprite(self.apply, self.size[0] - 350, self.size[1] - 150)
+        put_sprite(self.apply_button, self.size[0] - 350, self.size[1] - 150)
         put_sprite(self.developers, self.size[0] - 350, self.size[1] - 250)
 
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
@@ -175,12 +174,13 @@ class Settings(Screen):
 
     def add_sprites(self):
         """Кнопки и стрелки выбора; ставятся один раз, дальше только двигаются"""
-        self.apply = pygame.sprite.Sprite()
-        create_sprite(self.apply, "apply.png", 0, 0, self.sprites)
+        # Имя не apply: так называется метод, применяющий настройки
+        self.apply_button = pygame.sprite.Sprite()
+        create_sprite(self.apply_button, "apply.png", 0, 0, self.sprites)
 
         # Пока настройки не тронуты, применять нечего: кнопку гасим, чтобы
         # нажатие вхолостую не пересоздавало окно
-        self.apply_active = self.apply.image
+        self.apply_active = self.apply_button.image
         self.apply_idle = self.apply_active.copy()
         self.apply_idle.set_alpha(70)
 
@@ -243,7 +243,7 @@ class Settings(Screen):
                 pygame.mixer.Sound(self.enter).play()
                 self.close("developers")
 
-            elif self.apply.rect.collidepoint(event.pos) and self.changed:
+            elif self.apply_button.rect.collidepoint(event.pos) and self.changed:
                 pygame.mixer.Sound(self.enter).play()
                 self.close(self.apply())
 
@@ -262,7 +262,7 @@ class Settings(Screen):
 
     def paint(self):
         """Меню настроек"""
-        self.apply.image = self.apply_active if self.changed else self.apply_idle
+        self.apply_button.image = self.apply_active if self.changed else self.apply_idle
 
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)

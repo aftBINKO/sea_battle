@@ -7,7 +7,7 @@
 import random
 import sys
 
-from harness import Done, report, resize, start
+from harness import Done, report, resize, set_events, start
 
 import pygame
 
@@ -84,11 +84,7 @@ def place_events():
     raise Done
 
 
-# Цикл расстановки крутит общий каркас — подменяем события и в нём
-from data.python import screen as screen_module
-
-custom_map.get_events = place_events
-screen_module.get_events = place_events
+set_events(place_events, "custom_map")
 resize(1366)
 try:
     Probe(canvas, 200, path, True)
@@ -210,8 +206,7 @@ def battle_events():
     return []
 
 
-play.get_events = battle_events
-screen_module.get_events = battle_events
+set_events(battle_events, "play")
 play.GameOver = lambda *a, **k: None
 frame[0] = 0
 resize(1366)

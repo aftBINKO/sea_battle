@@ -11,6 +11,7 @@ import sys
 #: Порядок от быстрого к долгому: разбор кода, вёрстка, поведение, фаззинг
 CHECKS = (
     ("несуществующие поля объектов", ["check_attrs.py", "data/python"]),
+    ("перекрытые методы", ["check_shadow.py"]),
     ("геометрия расстановки", ["check_place.py"]),
     ("полноэкранные разрешения", ["check_screensizes.py"]),
     ("запросы к GameJolt", ["check_gamejolt.py"]),

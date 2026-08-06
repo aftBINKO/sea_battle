@@ -12,12 +12,11 @@
 """
 import sys
 
-from harness import Done, report, resize, start
+from harness import Done, report, resize, set_events, start
 
 import pygame
 
 from data.python import play
-from data.python import screen as screen_module
 
 path, canvas = start({"mission": "2"})
 
@@ -35,9 +34,7 @@ def events():
     return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=WHEEL_DOWN, pos=(10, 10))]
 
 
-# Цикл заданий крутит общий каркас, поэтому события подменяем и в нём
-play.get_events = events
-screen_module.get_events = events
+set_events(events, "play")
 
 holder = {}
 

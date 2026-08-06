@@ -5,7 +5,7 @@ finished у PlayWithBot должен подняться только в трет
 """
 import sys
 
-from harness import report, resize, start
+from harness import report, resize, set_events, start
 
 import pygame
 
@@ -53,13 +53,18 @@ def battle_events():
     return []
 
 
-# Цикл расстановки крутит общий каркас — подменяем события и в нём.
-# Бой пока со своим циклом, поэтому каркасу отдаём события расстановки.
-from data.python import screen as screen_module
+def events():
+    """Пока идёт расстановка — её события, дальше — события боя.
 
-custom_map.get_events = place_events
-screen_module.get_events = place_events
-play.get_events = battle_events
+    Оба экрана крутит общий каркас, то есть источник событий у них один и
+    тот же; развилка по тому, дошли ли уже до боя. Раньше бою события
+    подменялись отдельно, через его собственный модуль, — после перевода
+    боя на каркас он стал получать события расстановки и не закрывался.
+    """
+    return battle_events() if "self" in holder else place_events()
+
+
+set_events(events, "custom_map", "play")
 play.GameOver = lambda *a, **k: None  # экран завершения не запускаем
 
 problems = []
