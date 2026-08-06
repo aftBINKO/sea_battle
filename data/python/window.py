@@ -174,10 +174,19 @@ def create_window(path):
 
     # Вертикальная синхронизация поддерживается не всяким драйвером —
     # если не вышло, открываем окно без неё, а не падаем.
-    vsync = 1 if get_setting(path_config, "vsync", False) else 0
-    try:
-        _window = pygame.display.set_mode(size, flags, vsync=vsync)
-    except pygame.error:
+    #
+    # Когда она выключена, аргумента vsync вообще не передаём. Он требует
+    # масштабируемого окна, и одно его присутствие уводит создание окна на
+    # другой путь: в полноэкранном режиме поверхность расходится с физическим
+    # экраном, координаты мыши перестают совпадать с картинкой, и кнопки
+    # нажимаются только после перезапуска. До 1.4 аргумента здесь не было и
+    # переключение разрешения работало.
+    if get_setting(path_config, "vsync", False):
+        try:
+            _window = pygame.display.set_mode(size, flags, vsync=1)
+        except pygame.error:
+            _window = pygame.display.set_mode(size, flags)
+    else:
         _window = pygame.display.set_mode(size, flags)
 
     pygame.display.set_caption("Sea Battle")

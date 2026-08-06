@@ -33,6 +33,18 @@ def load_image(name):
     return image
 
 
+def forget_images(*, fonts=False):
+    """Забыть готовые к выводу картинки.
+
+    Они хранятся после convert_alpha, а эта подготовка привязана к текущему
+    экрану: пересоздали видеоподсистему — и картинки стали негодными. Шрифты
+    от экрана не зависят, их держим.
+    """
+    _image_cache.clear()
+    if fonts:
+        _font_cache.clear()
+
+
 def get_font(path, size):
     """Шрифт из кэша: pygame.font.Font заново читает ttf при каждом вызове"""
     key = (path, size)

@@ -8,7 +8,7 @@ from datetime import datetime
 from sys import exit
 
 from data.python import storage
-from data.python.window import create_window
+from data.python.window import create_window, terminate
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_values, set_statistic, \
     repair_saves, sync_achievement_texts, package
@@ -116,7 +116,13 @@ def run():
         if result == "Settings":
             while True:  # цикл был создан для того, чтобы выходить из подменю в меню настройки
                 about, result_settings = About(screen, fps, path_config, award), settings.menu()
-                if result_settings == "apply":
+                if result_settings == "restart":
+                    # Разрешение в полноэкранном режиме SDL применяет только
+                    # при запуске. Настройки уже сохранены — закрываемся,
+                    # игрока об этом предупредили на самом экране.
+                    terminate()
+
+                elif result_settings == "apply":
                     screen, fps = create_window(path)  # обновляем экран
                     break
                 elif result_settings == "developers":

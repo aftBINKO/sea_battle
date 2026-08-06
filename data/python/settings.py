@@ -138,9 +138,26 @@ class Settings(Screen):
         # Окно пересоздаём, только если поменялось то, что его задаёт: иначе
         # «Применить» без единой правки гасило экран на пару секунд
         window_changed = any(values[key] != self.saved[key] for key in self.WINDOW_SETTINGS)
+        restart = self.needs_restart(values)
         self.saved = values
 
+        if restart:
+            return "restart"
+
         return "apply" if window_changed else "applied"
+
+    def needs_restart(self, values=None):
+        """Нужен ли перезапуск, чтобы разрешение вступило в силу.
+
+        Режим монитора SDL меняет только при запуске: на живом окне второй
+        вызов set_mode он пропускает, и в полноэкранном режиме выбранное
+        разрешение не применялось вовсе. В окне и без рамки размер меняется
+        на лету — там перезапуск ни к чему.
+        """
+        values = values or self.values()
+
+        return (values["screenmode"] == "fullscreen"
+                and values["screensize"] != self.saved["screensize"])
 
     #: Настройки по порядку строк; у каждой пара стрелок
     OPTIONS = ("screensize", "screenmode", "fps", "difficulty", "theme", "vsync", "smoothing")
@@ -312,6 +329,12 @@ class Settings(Screen):
         ]
 
         version = get_values(self.path_config, "version")[0]
+        # Предупреждаем до нажатия, а не после: перезапуск — не сюрприз
+        if self.needs_restart():
+            note = get_font(custom_font(2), 25).render(
+                "потребуется перезапуск игры", True, (255, 165, 0))
+            self.screen.blit(note, (960, self.row(0) + 12))
+
         text = [["Настройки", white, 50, 50, 50, 1],
                 [f"Версия конфигурационного файла: {version}", grey, 100,
                  self.panel.y + 10, 25, 2]]
