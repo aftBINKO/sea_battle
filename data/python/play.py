@@ -563,16 +563,24 @@ class PlayWithBot(Screen):
 #: рамка едет вместе с картинкой, и текст должен ехать за рамкой.
 MISSION_WINDOW = (49 / 1366, 685 / 1366, 199 / 768, 702 / 768)
 
-#: Отступ текста от рамки окна задания
-MISSION_PAD = 6
-
-
 def mission_window(size):
     """Прямоугольник окна с текстом задания на экране заданного размера"""
     left, right, top, bottom = MISSION_WINDOW
 
     return pg.Rect(round(size[0] * left), round(size[1] * top),
                    round(size[0] * (right - left)), round(size[1] * (bottom - top)))
+
+
+#: Отступ текста от рамки окна задания — долей его ширины, а не числом.
+#: Числом он не поспевал за окном: на 1366 это была почти сотая ширины, на
+#: 2560 — половина сотой, и текст ложился впритык к рамке, а местами за неё.
+MISSION_PAD_RATIO = 0.02
+
+
+def mission_pad(size):
+    """Безопасная зона от рамки окна задания до текста"""
+    return round(mission_window(size).width * MISSION_PAD_RATIO)
+
 
 
 class Play(Screen):
@@ -632,6 +640,7 @@ class Play(Screen):
                        self.size[1] - 100)
 
         self.window = mission_window(self.size)
+        self.pad = mission_pad(self.size)
         self.info = self.info_texts(self.mission_file)
 
         self.wrap()
@@ -670,7 +679,7 @@ class Play(Screen):
         # уезжали под приборную панель
         self.size_text = tuned(self.size[1], 22, 30)
         self.font = get_font(self.font_2, self.size_text)
-        limit = self.window.width - 2 * MISSION_PAD
+        limit = self.window.width - 2 * self.pad
 
         self.wrapped, words, i, running = [], mission.split(), 0, True
         while running:
@@ -693,7 +702,7 @@ class Play(Screen):
 
         # Сколько строк помещается в окно — от этого зависит прокрутка
         top = tuned(self.size[1], 255, 360)
-        self.lines = max(1, (self.window.bottom - MISSION_PAD - top) // self.size_text)
+        self.lines = max(1, (self.window.bottom - self.pad - top) // self.size_text)
 
     def scroll(self, step):
         """Прокрутить текст задания на строку"""
@@ -751,10 +760,17 @@ class Play(Screen):
         """Меню игры"""
         self.screen.fill((0, 0, 0))
 
+        # Рисуем только то, что помещается в окно. Раньше строки клались все
+        # подряд, и нижняя обрезалась рамкой пополам: за краем окна их просто
+        # закрывала приборная панель, а на границе — нет.
+        top = self.window.y + self.pad
+        bottom = self.window.bottom - self.pad
+
         y = self.offset
         for line in self.wrapped:
-            self.screen.blit(self.font.render(line, True, (192, 192, 192)),
-                             (self.window.x + MISSION_PAD, y))
+            if y >= top and y + self.size_text <= bottom:
+                self.screen.blit(self.font.render(line, True, (192, 192, 192)),
+                                 (self.window.x + self.pad, y))
             y += self.size_text
 
         self.screen.blit(self.mat, (0, 0))

@@ -67,9 +67,9 @@ for width in (1024, 1200, 1366, 1700, 2048):
     bad = []
     if game.row != last:
         bad.append(f"долистали до {game.row} из {last}")
-    if bottom > game.window.bottom - play.MISSION_PAD:
+    if bottom > game.window.bottom - game.pad:
         bad.append(f"последняя строка на {bottom}, окно кончается "
-                   f"на {game.window.bottom - play.MISSION_PAD}")
+                   f"на {game.window.bottom - game.pad}")
 
     print(f"  ширина {width}: строк {len(game.wrapped)}, влезает {game.lines}, "
           f"долистали до {game.row} — {'; '.join(bad) if bad else 'до конца'}")
