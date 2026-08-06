@@ -27,7 +27,12 @@ set_values(os.path.join(path, "config.json"), {"theme": "day"})
 
 frame = [0]
 FRAMES = 3
-WIDTHS = (1024, 1366, 2048)
+
+#: Ширина окна и его высота. Высота выбирает высоту холста: экраны свёрстаны
+#: под 768 и 1080, и сверять надо обе — правка вёрстки легко чинит одну и
+#: ломает другую.
+VIEWS = ((1024, 768), (1366, 768), (2048, 768),
+         (1600, 1080), (1920, 1080), (2560, 1080))
 
 
 def events():
@@ -82,8 +87,8 @@ for name, make in SCREENS:
     if only and name not in only:
         continue
 
-    for width in WIDTHS:
-        resize(width)
+    for width, height in VIEWS:
+        resize(width, height)
         frame[0] = 0
         canvas.fill((0, 0, 0))  # чтобы в хеш не попало нарисованное прошлым экраном
         try:
@@ -91,6 +96,7 @@ for name, make in SCREENS:
         except (Done, SystemExit):
             pass
 
-        view = canvas.subsurface((0, 0, width, 768))
+        canvas_width, canvas_height = window.design_size()
+        view = canvas.subsurface((0, 0, canvas_width, canvas_height))
         digest = hashlib.sha256(pygame.image.tobytes(view, "RGB")).hexdigest()[:16]
-        print(f"  {name:11} {width}: {digest}")
+        print(f"  {name:11} {width}x{height}: {digest}")

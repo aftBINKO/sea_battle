@@ -1,0 +1,91 @@
+"""Экраны собираются на высоте холста, под которую их не верстали.
+
+Вёрстку подбирали руками под 768 и 1080, а подложки под них и нарисованы.
+Третья высота нужна ради нативных 2K: холст 1440 вместо растянутого 1080.
+Проверяем, что на ней ничего не падает и содержимое остаётся в пределах
+холста — точные координаты там иные, и это нормально.
+"""
+import os
+import sys
+
+from harness import Done, patch_events, report, start
+
+import pygame
+
+from data.python import window
+from data.python.saves import set_values
+
+#: Высота, под которую не верстали: подложки берутся от 1080 и тянутся
+HEIGHT = 1440
+
+path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
+                      "mission": "5"})
+set_values(os.path.join(path, "config.json"),
+           {"theme": "day", "screensize": f"2560x{HEIGHT}", "screenmode": "fullscreen"})
+
+_drawn = window.design_height
+window.design_height = lambda height: HEIGHT if height >= 1200 else _drawn(height)
+canvas, _ = window.create_window(path)
+
+frame = [0]
+
+
+def events():
+    frame[0] += 1
+    if frame[0] > 3:
+        raise Done
+    return []
+
+
+patch_events(events)
+
+from data.python.achievements import Achievements, Titles
+from data.python.menu import Statistic, Instruction
+from data.python.play import GameOver, Play
+from data.python.settings import Settings, About
+
+SCREENS = (
+    ("статистика", lambda: Statistic(canvas, 200, path).menu()),
+    ("обучение", lambda: Instruction(canvas, 200, path).menu()),
+    ("титры", lambda: About(canvas, 200, os.path.join(path, "config.json")).menu()),
+    ("достижения", lambda: Achievements(canvas, 200, path).menu()),
+    ("титулы", lambda: Titles(canvas, 200, path).menu()),
+    ("настройки", lambda: Settings(canvas, 200, path).menu()),
+    ("задания", lambda: Play(canvas, 200, path).menu()),
+    ("завершение", lambda: GameOver(canvas, 200, path, True, 14, 300, 3)),
+)
+
+size = window.design_size()
+problems = []
+print(f"  холст {size[0]}x{size[1]}")
+
+if size[1] != HEIGHT:
+    problems.append(f"холст {size[1]}, а не {HEIGHT}")
+
+for name, make in SCREENS:
+    frame[0] = 0
+    canvas.fill((0, 0, 0))
+
+    try:
+        make()
+    except (Done, SystemExit):
+        pass
+    except Exception as error:
+        problems.append(f"{name}: {type(error).__name__}: {error}")
+        print(f"  {name}: ПАДЕНИЕ {type(error).__name__}: {error}")
+        continue
+
+    # Экран должен занять холст, а не оставить его чёрным: пустой кадр
+    # означает, что вёрстка уехала за край.
+    view = canvas.subsurface((0, 0, *size))
+    filled = pygame.transform.average_color(view)[:3]
+    if sum(filled) == 0:
+        problems.append(f"{name}: пустой кадр")
+        print(f"  {name}: ПУСТОЙ КАДР")
+    else:
+        print(f"  {name}: рисуется")
+
+    if os.environ.get("SHOT_DIR"):
+        pygame.image.save(view, os.path.join(os.environ["SHOT_DIR"], f"{name}.png"))
+
+sys.exit(report(f"высота холста {HEIGHT}", problems))

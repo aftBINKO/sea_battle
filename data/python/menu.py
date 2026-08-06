@@ -5,7 +5,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
-from .draw import create_sprite, put_sprite, draw_panel
+from .draw import tuned, create_sprite, put_sprite, draw_panel
 from .assets import add_fon, load_image, custom_font, get_font, fit_size
 from .saves import format_xp, get_values, extract_files, package
 from .screen import Screen
@@ -121,7 +121,7 @@ class Menu(Screen):
         if not hasattr(self, "buttons"):
             self.add_sprites()
 
-        band_y = self.size[1] - (200 if self.size[1] == 768 else 300)
+        band_y = self.size[1] - tuned(self.size[1], 200, 300)
 
         # Полосу рисуем, а не грузим: порядок важен — карусель уже добавлена,
         # полоса ложится поверх неё, а рамка выреза придёт следом.
@@ -132,14 +132,14 @@ class Menu(Screen):
         if self.title_sprite is not None:
             put_sprite(self.title_sprite, self.size[0] - 100, self.size[1] - 100)
 
-        self.base = 250 if self.size[1] == 768 else 350
+        self.base = tuned(self.size[1], 250, 350)
 
         self.text_menu = [["Sea Battle", (255, 255, 255), 50,
-                           200 if self.size[1] == 768 else 300, 50, 1]]
+                           tuned(self.size[1], 200, 300), 50, 1]]
         if not int(get_values(self.path_statistic, "mission")[0]) > 1:
             self.text_menu.append(
                 ['Чтобы открыть все режимы, пройди "Пролог"', (255, 255, 255), 0,
-                 self.size[1] - (150 if self.size[1] == 768 else 250), 25, 2])
+                 self.size[1] - tuned(self.size[1], 150, 250), 25, 2])
         if self.offline:
             self.text_menu.append(['offline', (255, 255, 255), 0, self.size[1] - 25, 25, 2])
 
@@ -195,7 +195,7 @@ class Menu(Screen):
                 self.x -= 1
                 self.left = False
 
-        band_y = self.size[1] - (200 if self.size[1] == 768 else 300)
+        band_y = self.size[1] - tuned(self.size[1], 200, 300)
         put_sprite(self.buttons, self.size[0] / 2 - 125 - self.x, band_y)
         put_sprite(self.down_arrow, self.size[0] / 2 - 25,
                    self.size[1] - (self.base - arrow_offset()))
@@ -372,7 +372,7 @@ class Instruction(Screen):
         with open(self.instruction, encoding="utf-8") as f:
             rows = f.read().split("\n")
 
-        c = 25 if self.size[1] == 768 else 35
+        c = tuned(self.size[1], 25, 35)
         widest = max(rows, key=lambda row: get_font(self.font_2, c).size(row)[0])
         c = fit_size(widest, self.font_2, c, self.size[0] - 200, minimum=12)
 

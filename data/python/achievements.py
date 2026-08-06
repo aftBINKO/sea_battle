@@ -7,8 +7,8 @@ from threading import Thread
 from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
-from .draw import create_sprite, put_sprite, draw_panel, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
-from .assets import load_image, custom_font, get_font, fit_size
+from .draw import tuned, create_sprite, put_sprite, draw_panel, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
+from .assets import by_height, load_image, custom_font, get_font, fit_size
 from .notify import notify
 from .saves import set_statistic, get_values
 
@@ -26,7 +26,9 @@ TITLES_FOOTER = 50
 #: Шаг между строками списка: высота строки плюс зазор
 ROW_STEP = 175
 
-ROW_MAX_WIDTH = {768: 1266, 1080: 1820}
+#: Предельная ширина строки: она не тянется во всю ширину холста, а стоит
+#: по центру. Подобрана под 768 и 1080, для прочих высот считается по ним.
+ROW_MAX_WIDTH = (1266, 1820)
 
 #: Отступы внутри строки: от её левого края к номеру, рамке и названию,
 #: от правого — к колонкам «Прогресс» и «Награда»
@@ -99,13 +101,15 @@ class Achievements(Screen):
         self.title_page = pygame.sprite.Sprite()
         self.progress_line = pygame.sprite.Sprite()
 
-        self.row, self.offset = 0, 150
+        #: Первая видимая строка списка; отступ до неё считает build
+        self.row = 0
+        self.offset = 0
 
         super().__init__(screen, fps)
 
     def rows_below(self):
         """Докуда доходит прокрутка списка"""
-        return max(0, len(self.achievements) - (2 if self.size[1] == 768 else 3))
+        return max(0, len(self.achievements) - tuned(self.size[1], 2, 3))
 
     def row_of(self, number):
         """Номер строки достижения — чтобы открыть список сразу на нём"""
@@ -118,7 +122,6 @@ class Achievements(Screen):
     def menu(self, focus=None):
         """Меню достижений; focus — с какого достижения открыть список"""
         self.row = self.row_of(focus) if focus is not None else 0
-        self.offset = 150 - ROW_STEP * self.row
 
         return super().menu()
 
@@ -129,25 +132,32 @@ class Achievements(Screen):
         # Строка не тянется во всю ширину: внутри неё расстояния должны
         # оставаться прежними, поэтому она фиксированной ширины и стоит
         # по центру, а от экрана её отделяют растущие поля.
-        self.row_width = min(self.size[0] - 100, ROW_MAX_WIDTH.get(self.size[1], 1266))
+        self.row_width = min(self.size[0] - 100, tuned(self.size[1], *ROW_MAX_WIDTH))
         self.row_x = (self.size[0] - self.row_width) // 2
 
         # Полосы сверху и снизу — рисованные картинки, их тянем по ширине:
         # родной размер у них ровно под 1366 или 1920, и при другой ширине
         # справа оставалась дыра.
-        top = f"mat_2_{self.size[1]}.png"
-        bottom = f"mat_3_{self.size[1]}.png"
-        create_sprite(self.top_band, top, 0, 0, self.panel_sprites,
-                      (self.size[0], load_image(top).get_height()))
-        create_sprite(self.bottom_band, bottom, 0,
-                      self.size[1] - (100 if self.size[1] == 768 else 250), self.panel_sprites,
-                      (self.size[0], load_image(bottom).get_height()))
+        top, top_scale = by_height("mat_2", self.size[1])
+        bottom, bottom_scale = by_height("mat_3", self.size[1])
+        self.top_band.image = pygame.transform.scale(
+            top, (self.size[0], round(top.get_height() * top_scale)))
+        self.top_band.rect = self.top_band.image.get_rect()
+        self.panel_sprites.add(self.top_band)
+
+        self.bottom_band.image = pygame.transform.scale(
+            bottom, (self.size[0], round(bottom.get_height() * bottom_scale)))
+        self.bottom_band.rect = self.bottom_band.image.get_rect(
+            topleft=(0, self.size[1] - self.bottom_band.image.get_height()))
+        self.panel_sprites.add(self.bottom_band)
         create_sprite(self.title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
                       self.panel_sprites)
 
         # Полоса выполнения стоит под строками и по их левому краю
         create_sprite(self.progress_line, "progress_line.png", self.row_x, self.size[1] - 100,
                       self.panel_sprites)
+
+        self.place_rows()
 
         for sprite in list(self.progress_sprites):
             sprite.kill()
@@ -159,12 +169,25 @@ class Achievements(Screen):
                               self.progress_sprites)
                 a += 5
 
+    def place_rows(self):
+        """Где начинается список: сразу под верхней полосой.
+
+        Раньше отступ был числом 150 — высотой полосы, одинаковой на 768 и
+        1080. На высоте, под которую полосу не рисовали, она растягивается,
+        и первая строка уезжала под неё.
+        """
+        self.offset = self.top_band.image.get_height() - ROW_STEP * self.row
+
     def scroll(self, step):
         """Прокрутить список на строку вверх или вниз"""
         if step < 0 and self.row > 0:
-            self.row, self.offset = self.row - 1, self.offset + ROW_STEP
+            self.row -= 1
         elif step > 0 and self.row + 1 <= self.rows_below():
-            self.row, self.offset = self.row + 1, self.offset - ROW_STEP
+            self.row += 1
+        else:
+            return
+
+        self.place_rows()
 
     def handle(self, event):
         """Титульная по кнопке, список — колесом и стрелками"""

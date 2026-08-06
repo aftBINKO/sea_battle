@@ -1,5 +1,5 @@
 from .window import terminate, present, get_events, design_size
-from .draw import create_sprite, draw_panel, DIFFICULTIES, put_sprite
+from .draw import tuned, create_sprite, draw_panel, DIFFICULTIES, put_sprite
 from .assets import load_image, add_fon, custom_font, get_font, scale_logo, fit_size
 from .screen import Screen
 from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
@@ -429,7 +429,7 @@ class About(Screen):
         draw_panel(self.screen, self.panel)
         self.sprites.draw(self.screen)
 
-        c, y = 15 if self.size[1] == 768 else 25, 250
+        c, y = tuned(self.size[1], 15, 25), 250
         for line in self.titles_text:
             count = 1
             for symbol in line:

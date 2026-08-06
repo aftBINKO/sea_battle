@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size
-from .draw import create_sprite, put_sprite, draw_panel, content_rect, BoardLayout, DIFFICULTIES
-from .assets import load_image, add_fon, custom_font, get_font
+from .draw import tuned, create_sprite, put_sprite, draw_panel, content_rect, BoardLayout, DIFFICULTIES
+from .assets import by_height, load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
 from .screen import Screen
@@ -619,7 +619,8 @@ class Play(Screen):
         self.mode = get_values(self.mission_file, "mode")[0]
 
         # Приборная панель тянется во всю ширину — иначе по краям чёрные поля
-        self.mat = pg.transform.scale(load_image(f"mat_5_{self.size[1]}.png"), self.size)
+        panel, _ = by_height("mat_5", self.size[1])
+        self.mat = pg.transform.scale(panel, self.size)
 
         if not hasattr(self, "buttons"):
             self.add_buttons()
@@ -636,7 +637,7 @@ class Play(Screen):
         self.wrap()
 
         # Перенос строк изменился — прокрутку начинаем заново
-        self.top = 255 if self.size[1] == 768 else 360
+        self.top = tuned(self.size[1], 255, 360)
         self.offset, self.row = self.top, 0
 
     def add_buttons(self):
@@ -667,7 +668,7 @@ class Play(Screen):
         # Текст задания переносится по ширине окна, а не по числу букв:
         # ширина окна зависит от ширины экрана, и на узком строки
         # уезжали под приборную панель
-        self.size_text = 22 if self.size[1] == 768 else 30
+        self.size_text = tuned(self.size[1], 22, 30)
         self.font = get_font(self.font_2, self.size_text)
         limit = self.window.width - 2 * MISSION_PAD
 
@@ -691,7 +692,7 @@ class Play(Screen):
             self.wrapped.append(text)
 
         # Сколько строк помещается в окно — от этого зависит прокрутка
-        top = 255 if self.size[1] == 768 else 360
+        top = tuned(self.size[1], 255, 360)
         self.lines = max(1, (self.window.bottom - MISSION_PAD - top) // self.size_text)
 
     def scroll(self, step):
@@ -700,6 +701,18 @@ class Play(Screen):
             self.offset, self.row = self.offset + self.size_text, self.row - 1
         elif step > 0 and self.row + 1 <= len(self.wrapped) - self.lines:
             self.offset, self.row = self.offset - self.size_text, self.row + 1
+
+    def name_indent(self):
+        """Отступ названия миссии от левого края окна.
+
+        Он подгоняет надпись под вырез в картинке приборной панели, поэтому
+        считается от неё, а не по общей вёрстке: выше 1080 берётся та же
+        картинка, растянутая по высоте, — с ней растёт и отступ.
+        """
+        if self.size[1] <= 1080:
+            return tuned(self.size[1], 21, 10)
+
+        return round(10 * self.size[1] / 1080)
 
     def reward(self):
         """Награда и сложность миссии — с чем уходим в бой"""
@@ -765,8 +778,8 @@ class Play(Screen):
         self.screen.blit(
             get_font(self.font_1, 50).render(
                 get_values(self.mission_file, "name")[0], True, (255, 255, 255)),
-            (self.window.x + (21 if self.size[1] == 768 else 10),
-             200 if self.size[1] == 768 else 300))
+            (self.window.x + self.name_indent(),
+             tuned(self.size[1], 200, 300)))
 
 
 class Board:

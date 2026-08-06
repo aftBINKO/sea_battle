@@ -55,6 +55,23 @@ def fit_size(text, path, size, width, minimum=14):
     return size
 
 
+#: Высоты холста, под которые нарисованы подложки. Файлы лежат как
+#: mat_5_768.png и mat_5_1080.png — по картинке на высоту.
+DRAWN_HEIGHTS = (768, 1080)
+
+
+def by_height(name, height):
+    """Подложка под текущую высоту холста и во сколько раз её растянуть.
+
+    Нарисованы они под 768 и 1080; для любой другой высоты берём ближайшую
+    нарисованную и тянем. Иначе каждая новая высота требовала бы новых
+    картинок — а нужна она ровно затем, чтобы их не рисовать.
+    """
+    drawn = min(DRAWN_HEIGHTS, key=lambda option: abs(option - height))
+
+    return load_image(f"{name}_{drawn}.png"), height / drawn
+
+
 def scale_logo(name, width):
     """Логотип заданной ширины с сохранением пропорции.
 
