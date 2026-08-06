@@ -181,14 +181,16 @@ def create_window(path):
     if screenmode == "noframe":
         flags = pygame.NOFRAME
 
-        # Окно без рамки делаем во весь экран и в левый верхний угол — как
-        # в прочих играх: оно перекрывает панель задач и ведёт себя почти
-        # как полноэкранное. Раньше оно было размером с выбранное разрешение
-        # и вставало где придётся, поэтому половина игры уезжала за экран.
+        # Размер берём из настройки, а окно ставим по центру экрана. Само
+        # по себе оно встаёт куда придётся, и на большом столе половина игры
+        # уезжала за край. Выбрав разрешение во весь экран, игрок получит
+        # то же, что в полноэкранном режиме, — с перекрытой панелью задач.
         desktops = pygame.display.get_desktop_sizes()
         if desktops:
-            size = desktops[0]
-        pygame.display.set_window_position((0, 0))
+            desktop_width, desktop_height = desktops[0]
+            pygame.display.set_window_position(
+                (max(0, (desktop_width - size[0]) // 2),
+                 max(0, (desktop_height - size[1]) // 2)))
     elif screenmode == "fullscreen":
         flags = pygame.FULLSCREEN
     else:
