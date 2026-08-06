@@ -1,4 +1,4 @@
-from .window import terminate, present, get_events, design_size
+from .window import terminate, present, get_events, design_size, available_sizes
 from .draw import tuned, create_sprite, draw_panel, DIFFICULTIES, put_sprite
 from .assets import load_image, add_fon, custom_font, get_font, scale_logo, fit_size
 from .screen import Screen
@@ -55,10 +55,21 @@ class Settings(Screen):
         self.path_statistic = os.path.join(path, "statistic.json")
         self.path_achievements = os.path.join(path, "achievements.sqlite")
         self.path = path
+
+        # Разрешения показываем только те, что монитор умеет: чужое система
+        # всё равно подменит ближайшим, а игрок будет думать, что выбрал его
+        self.values_screensize = available_sizes(SETTING_VALUES["screensize"][0])
+
         for key in SETTING_VALUES:
             allowed, default = SETTING_VALUES[key]
             setattr(self, f"value_{key}",
                     self.choice(allowed, get_values(self.path_config, key)[0], default))
+
+        # Номер разрешения считаем по показанному списку, а не по полному:
+        # он короче, и индекс из полного в него не попадает
+        self.value_screensize = self.choice(
+            self.values_screensize, get_values(self.path_config, "screensize")[0],
+            SETTING_VALUES["screensize"][1])
 
         self.value_vsync = self.choice(
             self.values_vsync, bool(get_setting(self.path_config, "vsync", False)), False)
@@ -82,7 +93,14 @@ class Settings(Screen):
         try:
             return values.index(value)
         except ValueError:
+            pass
+
+        try:
             return values.index(default)
+        except ValueError:
+            # Исходного значения тоже нет — например, список разрешений урезан
+            # до тех, что умеет монитор, и привычного среди них не оказалось
+            return 0
 
     def row(self, index):
         """Вертикальная позиция строки настроек по её номеру"""
