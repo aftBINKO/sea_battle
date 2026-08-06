@@ -28,11 +28,12 @@ set_values(os.path.join(path, "config.json"), {"theme": "day"})
 frame = [0]
 FRAMES = 3
 
-#: Ширина окна и его высота. Высота выбирает высоту холста: экраны свёрстаны
-#: под 768 и 1080, и сверять надо обе — правка вёрстки легко чинит одну и
-#: ломает другую.
+#: Ширина окна и его высота. Высота выбирает высоту холста; сверять надо все
+#: три — правка вёрстки легко чинит одну и ломает другую. 768 и 1080
+#: подобраны вручную, 1440 считается по ним.
 VIEWS = ((1024, 768), (1366, 768), (2048, 768),
-         (1600, 1080), (1920, 1080), (2560, 1080))
+         (1600, 1080), (1920, 1080), (2560, 1080),
+         (2560, 1440))
 
 
 def events():
@@ -83,6 +84,20 @@ SCREENS = (
 
 only = sys.argv[1:]
 
+# Экран завершения при каждом создании дописывает опыт и партии в сохранение,
+# а меню и статистика показывают их. Из-за этого хеш зависел бы от того,
+# сколько экранов и видов отрисовали до него. Возвращаем сохранение в
+# исходное перед каждым экраном.
+STATISTIC = os.path.join(path, "statistic.json")
+with open(STATISTIC, encoding="utf-8") as source:
+    PRISTINE = source.read()
+
+
+def reset_save():
+    with open(STATISTIC, "w", encoding="utf-8") as target:
+        target.write(PRISTINE)
+
+
 for name, make in SCREENS:
     if only and name not in only:
         continue
@@ -90,6 +105,7 @@ for name, make in SCREENS:
     for width, height in VIEWS:
         resize(width, height)
         frame[0] = 0
+        reset_save()
         canvas.fill((0, 0, 0))  # чтобы в хеш не попало нарисованное прошлым экраном
         try:
             make()

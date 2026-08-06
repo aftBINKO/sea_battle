@@ -8,7 +8,7 @@ import sys
 
 from harness import report, start
 
-from data.python.window import MAX_ASPECT, MIN_ASPECT, design_height
+from data.python.window import DESIGN_HEIGHTS, MAX_ASPECT, MIN_ASPECT, design_height
 from data.python.assets import custom_font, get_font
 from data.python.saves import SCREEN_SIZES, SETTING_VALUES
 
@@ -36,7 +36,7 @@ for size, aspect in SCREEN_SIZES.items():
     left, right = (int(part) for part in aspect.split(":"))
     if abs(ratio - left / right) > ASPECT_TOLERANCE:
         bad.append(f"подпись {aspect} не совпадает с {ratio:.3f}")
-    if design_height(height) not in (768, 1080):
+    if design_height(height) not in DESIGN_HEIGHTS:
         bad.append(f"холст {design_height(height)}")
     if room > LABEL_ROOM:
         bad.append(f"подпись {room} px не влезает в {LABEL_ROOM}")
