@@ -346,7 +346,15 @@ class About(Screen):
         with open(self.titles, encoding="utf-8") as titles:
             self.titles_text = titles.read().splitlines()
 
+    def menu(self):
+        """Достижение даём при открытии экрана, а не при создании объекта.
+
+        run.py заводит титры заранее, ещё до входа в настройки, — из
+        конструктора «Мы старались» доставалось бы за настройки.
+        """
         self.award(1, 35, True)  # «Мы старались» — за то, что заглянул
+
+        return super().menu()
 
     def build(self):
         """Фон, подложка и всё, что прижато к краям холста"""

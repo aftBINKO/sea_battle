@@ -12,6 +12,7 @@ import sys
 CHECKS = (
     ("несуществующие поля объектов", ["check_attrs.py", "data/python"]),
     ("перекрытые методы", ["check_shadow.py"]),
+    ("повторное открытие экрана", ["check_reenter.py"]),
     ("геометрия расстановки", ["check_place.py"]),
     ("полноэкранные разрешения", ["check_screensizes.py"]),
     ("высота холста 1440", ["check_height.py"]),
