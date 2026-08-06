@@ -10,6 +10,15 @@ from .assets import add_fon, load_image, custom_font, get_font, fit_size
 from .saves import format_xp, get_values, extract_files, package
 from .screen import Screen
 
+#: Высоты, под которые снята заставка
+VIDEO_HEIGHTS = (768, 1080)
+
+
+def nearest_video(height):
+    """Высота ролика, ближайшая к высоте холста"""
+    return min(VIDEO_HEIGHTS, key=lambda option: abs(option - height))
+
+
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
 #: пикселях за секунду. Раньше стрелка сдвигалась на 2 пикселя за кадр,
 #: поэтому при 120 кадрах качалась вчетверо быстрее, чем при 30.
@@ -59,8 +68,12 @@ class Menu(Screen):
         self.n = 0
 
         super().__init__(screen, fps)
-        self.path_screensaver = os.path.join("data",
-                                             os.path.join("video", f"screensaver{self.size[1]}.mp4"))
+        # Ролик снят под 768 и 1080; для высоты, под которую его не снимали,
+        # берём ближайшую снятую — кадры всё равно растягиваются под экран.
+        # Раньше имя складывалось из текущей высоты, и на 1440 заставки
+        # просто не было: файла с таким именем нет.
+        self.path_screensaver = os.path.join(
+            "data", os.path.join("video", f"screensaver{nearest_video(self.size[1])}.mp4"))
         # Ник есть только там, где игра знает игрока по имени — то есть в
         # сборке для GameJolt и только после входа. Метка offline тоже: без
         # GameJolt сообщать не о чем.

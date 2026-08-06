@@ -89,4 +89,26 @@ for name, make in SCREENS:
     if os.environ.get("SHOT_DIR"):
         pygame.image.save(view, os.path.join(os.environ["SHOT_DIR"], f"{name}.png"))
 
+# Ресурсы, которые подбираются по высоте холста, должны находиться на каждой
+# высоте. Заставку на 1440 как раз потеряли: имя файла складывалось из высоты,
+# а ролика с такой высотой нет.
+print()
+print("=== ресурсы под каждую высоту ===")
+from data.python.menu import nearest_video
+from data.python.assets import by_height
+
+for height in window.DESIGN_HEIGHTS:
+    video = os.path.join("data", "video", f"screensaver{nearest_video(height)}.mp4")
+    if not os.path.exists(video):
+        problems.append(f"высота {height}: нет заставки {video}")
+    print(f"  {height}: заставка {os.path.basename(video)} "
+          f"{'есть' if os.path.exists(video) else 'НЕ НАЙДЕНА'}")
+
+    for name in ("mat_2", "mat_3", "mat_5"):
+        try:
+            by_height(name, height)
+        except Exception as error:
+            problems.append(f"высота {height}: подложка {name} — {error}")
+            print(f"  {height}: подложка {name} — НЕ НАЙДЕНА")
+
 sys.exit(report(f"высота холста {HEIGHT}", problems))
