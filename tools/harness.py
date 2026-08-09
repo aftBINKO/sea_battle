@@ -24,6 +24,9 @@ WIDTHS = (1024, 1200, 1366, 1700, 2048, 2400, 2731)
 
 #: Модули с циклом кадра — в них подменяется источник событий. screen тут
 #: потому, что общий каркас экрана крутит цикл у себя, а не в модуле экрана.
+#: Самая высокая проверяемая высота холста
+TALLEST = 1440
+
 SCREENS = ("menu", "settings", "achievements", "play", "custom_map", "screen")
 
 
@@ -50,7 +53,15 @@ def start(statistic=None):
     pygame.mixer.init()
     canvas, _ = window.create_window(path)
 
-    return path, canvas
+    # Холст заводим высотой с самый большой экран, какой проверяем. Драйвер
+    # без окна сообщает «рабочий стол» 1024x768, и поверхность выходила такой
+    # же: виды 1080, 1200 и 1440 на деле рисовались на холсте 768, менялась
+    # только ширина. Проверки высоты при этом ничего не проверяли.
+    window._canvas = pygame.Surface((round(TALLEST * window.MAX_ASPECT), TALLEST))
+    window._view = None
+    window._fit_view()
+
+    return path, window._canvas
 
 
 def resize(width, height=768):

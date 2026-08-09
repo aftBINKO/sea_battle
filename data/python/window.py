@@ -133,8 +133,13 @@ def _fit_view():
     if _locked:
         return _view
 
-    height = _canvas.get_height()
     window_width, window_height = _window.get_size()
+
+    # Высоту берём у окна, а не у поверхности холста: её тянут мышью, и
+    # раньше картинка так и оставалась прежней высоты, растягиваясь под окно.
+    # Поверхность заведена с запасом, поэтому пересоздавать её не нужно —
+    # берём столько, сколько от неё требуется.
+    height = min(design_height(window_height), _canvas.get_height())
     aspect = min(max(window_width / window_height, MIN_ASPECT), MAX_ASPECT)
 
     width = min(round(height * aspect), _canvas.get_width())
@@ -234,12 +239,13 @@ def create_window(path):
     pygame.display.set_caption("Sea Battle")
     pygame.display.set_icon(load_image("icon.png"))
 
-    # Холст сразу самой большой ширины: поверхность не пересоздаётся при
-    # растягивании окна, поэтому ссылки экранов на неё не протухают —
-    # меняется только используемая часть.
-    # Высоту берём у самого окна: в полноэкранном режиме драйвер мог дать
-    # не то разрешение, которое просили, а в оконном его задают мышью
-    height = design_height(_window.get_height())
+    # Холст заводим сразу с запасом — по самому большому экрану и по самой
+    # широкой пропорции. Поверхность тогда не приходится пересоздавать при
+    # растягивании окна, и ссылки экранов на неё не протухают: меняется
+    # только та её часть, которую используют.
+    desktops = pygame.display.get_desktop_sizes()
+    height = max(design_height(_window.get_height()),
+                 *(design_height(desktop[1]) for desktop in desktops or [(0, 0)]))
     _canvas = pygame.Surface((round(height * MAX_ASPECT), height))
     _smooth = get_setting(path_config, "smoothing", True)
     _fit_view()
