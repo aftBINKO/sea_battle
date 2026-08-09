@@ -99,10 +99,35 @@ def custom_font(x):
     return os.path.join("data", os.path.join("fonts", f"font_{x}.ttf"))
 
 
+def cover(name, size):
+    """Фон, вписанный в размер без искажения пропорции.
+
+    Раньше картинку просто растягивали под окно, и в узком или низком окне
+    она комично сплющивалась. Теперь она увеличивается по большей стороне,
+    а лишнее обрезается поровну с двух сторон — так фон всегда выглядит
+    самим собой, меняется только то, сколько его видно.
+    """
+    source = load_image(name)
+    source_width, source_height = source.get_size()
+
+    scale = max(size[0] / source_width, size[1] / source_height)
+    scaled = pygame.transform.smoothscale(
+        source, (max(size[0], round(source_width * scale)),
+                 max(size[1], round(source_height * scale))))
+
+    width, height = scaled.get_size()
+
+    return scaled.subsurface(((width - size[0]) // 2, (height - size[1]) // 2, *size))
+
+
+def day_time(theme_value):
+    """Дневной ли сейчас фон при выбранной теме"""
+    if theme_value == "day":
+        return True
+
+    return theme_value == "by_time_of_day" and 8 <= datetime.datetime.now().hour <= 18
+
+
 def add_fon(theme_value, size):
     """Функция ставит фон"""
-    return pygame.transform.scale(load_image("fon_2.png"), size) if not (theme_value == "day" or (
-            theme_value == "by_time_of_day" and 8 <= int(
-        datetime.datetime.now().time().strftime("%H")
-    ) <= 18)) else pygame.transform.scale(
-        load_image("fon_1.png"), size)
+    return cover("fon_1.png" if day_time(theme_value) else "fon_2.png", size)

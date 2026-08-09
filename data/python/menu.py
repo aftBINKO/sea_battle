@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel
-from .assets import add_fon, load_image, custom_font, get_font, fit_size
+from .assets import cover, add_fon, load_image, custom_font, get_font, fit_size
 from .saves import format_xp, get_values, extract_files, package
 from .screen import Screen
 
@@ -398,7 +398,7 @@ class Instruction(Screen):
 
     def build(self):
         """Фон, подложка и текст — всё считается от ширины холста"""
-        self.fon = pygame.transform.scale(load_image("fon_6.png"), self.size)
+        self.fon = cover("fon_6.png", self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)

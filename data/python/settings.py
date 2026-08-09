@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size, available_sizes
 from .draw import tuned, create_sprite, draw_panel, DIFFICULTIES, put_sprite
-from .assets import load_image, add_fon, custom_font, get_font, scale_logo, fit_size
+from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, fit_size
 from .screen import Screen
 from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
@@ -182,7 +182,7 @@ class Settings(Screen):
 
     def build(self):
         """Расставить всё, что привязано к краям, под текущую ширину"""
-        self.fon = pygame.transform.scale(load_image("fon_3.png"), self.size)
+        self.fon = cover("fon_3.png", self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)

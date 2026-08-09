@@ -8,7 +8,7 @@ from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
 from .draw import tuned, create_sprite, put_sprite, draw_panel, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT
-from .assets import by_height, load_image, custom_font, get_font, fit_size
+from .assets import cover, by_height, load_image, custom_font, get_font, fit_size
 from .notify import notify
 from .saves import set_statistic, get_values
 
@@ -127,7 +127,7 @@ class Achievements(Screen):
 
     def build(self):
         """Расставить всё, что зависит от ширины"""
-        self.fon = pygame.transform.scale(load_image("fon_4.png"), self.size)
+        self.fon = cover("fon_4.png", self.size)
 
         # Строка не тянется во всю ширину: внутри неё расстояния должны
         # оставаться прежними, поэтому она фиксированной ширины и стоит
@@ -348,7 +348,7 @@ class Titles(Screen):
 
     def build(self):
         """Разложить карточки титулов под текущую ширину"""
-        self.fon = pygame.transform.scale(load_image("fon_5.png"), self.size)
+        self.fon = cover("fon_5.png", self.size)
         self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         for sprite in list(self.title_sprites):
