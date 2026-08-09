@@ -113,4 +113,75 @@ if game.wrapped[game.row] != words:
     problems.append(f"вернулись к 1366, а строка другая: {game.wrapped[game.row]!r}")
 print(f"  вернулись к 1366: {game.wrapped[game.row][:40]!r}")
 
+# Полоса прокрутки: стрелки, жёлоб и ползунок. Заодно считаем щелчки — по
+# ним игрок и понимает, что нажатие дошло; на упоре щёлкать не за что.
+print()
+print("=== полоса прокрутки ===")
+
+resize(1366)
+game.size = play.design_size()
+game.build()
+game.show_row(0)  # предыдущая проверка оставила прокрутку не в начале
+
+clicks = [0]
+game.sound = type("Клик", (), {"play": lambda self: clicks.__setitem__(0, clicks[0] + 1)})()
+
+last = max(0, len(game.wrapped) - game.lines)
+
+
+def press(pos, button=1, kind=pygame.MOUSEBUTTONDOWN):
+    game.handle(pygame.event.Event(kind, button=button, pos=pos))
+
+
+def expect(what, row, sound=True):
+    heard = clicks[0]
+    clicks[0] = 0
+
+    bad = []
+    if game.row != row:
+        bad.append(f"{what}: строка {game.row} вместо {row}")
+    if bool(heard) != sound:
+        bad.append(f"{what}: щелчков {heard}, ожидали {'один' if sound else 'ни одного'}")
+
+    print(f"  {what}: строка {game.row}, щелчков {heard}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
+
+if not game.scrollable():
+    problems.append("полоса прокрутки не появилась там, где текст не помещается")
+else:
+    press(game.up.center)
+    expect("стрелка вверх в самом начале", 0, sound=False)
+
+    press(game.down.center)
+    expect("стрелка вниз", 1)
+
+    press(game.up.center)
+    expect("стрелка вверх", 0)
+
+    press((game.track.centerx, game.thumb().bottom + 2))
+    expect("жёлоб ниже ползунка", min(game.lines, last))
+
+    press((game.track.centerx, game.thumb().y - 2))
+    expect("жёлоб выше ползунка", 0)
+
+    press(game.thumb().center)
+    expect("взяли ползунок", 0)
+
+    game.handle(pygame.event.Event(pygame.MOUSEMOTION,
+                                   pos=(game.track.centerx, game.track.bottom)))
+    expect("потянули ползунок вниз", last, sound=False)
+
+    press(game.thumb().center, kind=pygame.MOUSEBUTTONUP)
+    game.handle(pygame.event.Event(pygame.MOUSEMOTION,
+                                   pos=(game.track.centerx, game.track.y)))
+    expect("отпустили и повели мышь", last, sound=False)
+
+    game.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
+    expect("клавиша вниз в самом конце", last, sound=False)
+
+    game.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_UP, mod=0, unicode=""))
+    expect("клавиша вверх", last - 1)
+
 sys.exit(report("прокрутка задания", problems))

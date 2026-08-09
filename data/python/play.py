@@ -642,6 +642,21 @@ INFO_TEXT = 25
 #: непрозрачную.
 INFO_COLOR = (0, 0, 0, 200)
 
+#: Полоса прокрутки: ширина под холст 768 и 1080. Она же сторона квадратной
+#: кнопки со стрелкой — на 768 это 18 пикселей, попасть мышью можно.
+SCROLL_WIDTH = (18, 25)
+
+#: Цвета полосы: жёлоб, ползунок, стрелка и стрелка, которой некуда вести
+SCROLL_TRACK = (0, 0, 0, 200)
+SCROLL_THUMB = (150, 150, 150, 255)
+SCROLL_ARROW = (220, 220, 220)
+SCROLL_ARROW_DIM = (90, 90, 90)
+
+
+def scroll_width(height):
+    """Ширина полосы прокрутки на холсте такой высоты"""
+    return tuned(height, *SCROLL_WIDTH)
+
 
 class Play(Screen):
     """Игра по сюжету"""
@@ -731,11 +746,47 @@ class Play(Screen):
         self.info = self.info_texts(self.mission_file)
 
         self.wrap()
+        self.place_scrollbar()
+
+        # Ползунок не тянут: мышь могли отпустить и за пределами окна
+        self.dragging = None
 
         # На каком слове стоял читатель. Номер строки для этого не годится:
         # другая ширина окна разложит текст на другое число строк, и та же
         # третья строка окажется совсем в другом месте рассказа.
         self.scroll_to(getattr(self, "anchor", 0))
+
+    def place_scrollbar(self):
+        """Полоса прокрутки в правом поле окна задания.
+
+        Место под неё в строке отводится всегда, а показывается она, только
+        когда текст не помещается. Иначе перенос строк зависел бы от того,
+        нужна ли полоса, а нужна она — от переноса.
+        """
+        width = scroll_width(self.size[1])
+        left = self.window.right - self.side - width
+        bottom = self.window.bottom - self.pad
+
+        self.bar = pg.Rect(left, self.top, width, max(1, bottom - self.top))
+        self.up = pg.Rect(left, self.bar.y, width, width)
+        self.down = pg.Rect(left, self.bar.bottom - width, width, width)
+        self.track = pg.Rect(left, self.up.bottom, width,
+                             self.down.top - self.up.bottom)
+
+    def scrollable(self):
+        """Есть ли что прокручивать и куда положить полосу"""
+        return len(self.wrapped) > self.lines and self.track.height > 0
+
+    def thumb(self):
+        """Ползунок: длиной в видимую долю текста, на месте прокрутки"""
+        height = max(self.track.width,
+                     round(self.track.height * self.lines / len(self.wrapped)))
+        last = max(1, len(self.wrapped) - self.lines)
+
+        return pg.Rect(self.track.x,
+                       self.track.y + round((self.track.height - height)
+                                            * self.row / last),
+                       self.track.width, height)
 
     def add_buttons(self):
         """Кнопки задания: их набор зависит от режима миссии"""
@@ -767,7 +818,12 @@ class Play(Screen):
         # уезжали под приборную панель
         self.size_text = tuned(self.size[1], 22, 30)
         self.font = get_font(self.font_2, self.size_text)
-        limit = self.window.width - 2 * self.side
+        # Полторы ширины полосы прокрутки — сама полоса и зазор до текста.
+        # Отводим их всегда, даже когда полосы нет: иначе на грани, где текст
+        # почти помещается, её появление сужало бы строку, от чего строк
+        # становилось больше — и полоса оказывалась нужна ещё сильнее.
+        limit = (self.window.width - 2 * self.side
+                 - round(scroll_width(self.size[1]) * 1.5))
 
         # Вместе со строками запоминаем, с какого слова каждая начинается:
         # по нему прокрутка находит своё место, когда окно другой ширины
@@ -808,23 +864,64 @@ class Play(Screen):
         текста стало бы видно больше, а прокрутка стояла бы на прежнем месте
         и внизу зияла бы пустота.
         """
-        self.anchor = word
-
         row = 0
         while row + 1 < len(self.starts) and self.starts[row + 1] <= word:
             row += 1
 
-        self.row = min(row, max(0, len(self.wrapped) - self.lines))
+        self.show_row(row)
+        self.anchor = word
+
+    def show_row(self, row):
+        """Поставить эту строку первой видимой, не выходя за края текста"""
+        self.row = min(max(row, 0), max(0, len(self.wrapped) - self.lines))
         self.offset = self.top - self.row * self.size_text
+        self.anchor = self.starts[self.row]
 
     def scroll(self, step):
         """Прокрутить текст задания на строку"""
-        if step < 0 and self.row > 0:
-            self.offset, self.row = self.offset + self.size_text, self.row - 1
-        elif step > 0 and self.row + 1 <= len(self.wrapped) - self.lines:
-            self.offset, self.row = self.offset - self.size_text, self.row + 1
+        self.show_row(self.row + step)
 
-        self.anchor = self.starts[self.row]
+    def step(self, lines):
+        """Прокрутить на несколько строк и щёлкнуть, если сдвинулись.
+
+        Молча щёлкать в конце текста нельзя: звук означает, что что-то
+        произошло, а на упоре не происходит ничего.
+        """
+        was = self.row
+        self.show_row(self.row + lines)
+
+        if self.row != was:
+            self.sound.play()
+
+    def grab(self, pos):
+        """Нажатие на полосу прокрутки: стрелка, страница или ползунок"""
+        if self.up.collidepoint(pos):
+            self.step(-1)
+        elif self.down.collidepoint(pos):
+            self.step(1)
+        elif self.track.collidepoint(pos):
+            thumb = self.thumb()
+
+            if pos[1] < thumb.y:
+                self.step(-self.lines)
+            elif pos[1] >= thumb.bottom:
+                self.step(self.lines)
+            else:
+                # Взялись за сам ползунок — запоминаем, за какое его место,
+                # иначе он подпрыгнул бы серединой под курсор
+                self.dragging = pos[1] - thumb.y
+                self.sound.play()
+
+    def drag_to(self, y):
+        """Перетащить ползунок так, чтобы взятое место шло за курсором"""
+        span = self.track.height - self.thumb().height
+        last = max(0, len(self.wrapped) - self.lines)
+
+        if span <= 0:
+            return
+
+        moved = min(max(y - self.dragging - self.track.y, 0), span)
+        self.show_row(round(last * moved / span))
 
     def reward(self):
         """Награда и сложность миссии — с чем уходим в бой"""
@@ -841,10 +938,21 @@ class Play(Screen):
                 elif self.surrender is not None and self.surrender.rect.collidepoint(event.pos):
                     self.close(self.surrender_mission())
 
+                elif self.scrollable():
+                    self.grab(event.pos)
+
+            # Колесо не щёлкает: щелчок на каждый зубец превратился бы в
+            # треск, а прокрутку колесом и так видно по ползунку
             elif event.button == 4:
                 self.scroll(-1)
             elif event.button == 5:
                 self.scroll(1)
+
+        elif event.type == pg.MOUSEBUTTONUP and event.button == 1:
+            self.dragging = None
+
+        elif event.type == pg.MOUSEMOTION and self.dragging is not None:
+            self.drag_to(event.pos[1])
 
         elif event.type == pg.KEYDOWN:
             if event.key == pg.K_RETURN and self.mode != "text":
@@ -855,9 +963,9 @@ class Play(Screen):
                 self.close(self.surrender_mission())
 
             elif event.key == pg.K_UP:
-                self.scroll(-1)
+                self.step(-1)
             elif event.key == pg.K_DOWN:
-                self.scroll(1)
+                self.step(1)
 
     def paint(self):
         """Меню игры"""
@@ -879,6 +987,9 @@ class Play(Screen):
                                  (self.window.x + self.side, y))
             y += self.size_text
 
+        if self.scrollable():
+            self.paint_scrollbar()
+
         # Приборная панель пёстрая, и крестик с кнопками на ней терялись:
         # под каждую кладём тёмную подложку
         for sprite in (self.close_button, self.surrender, self.play):
@@ -898,6 +1009,30 @@ class Play(Screen):
             self.title_font.render(
                 get_values(self.mission_file, "name")[0], True, (255, 255, 255)),
             (self.window.x + self.side, self.window.y + self.pad))
+
+    def paint_scrollbar(self):
+        """Жёлоб, ползунок и две стрелки"""
+        radius = self.bar.width // 3
+
+        draw_panel(self.screen, self.bar, SCROLL_TRACK, radius=radius)
+        draw_panel(self.screen, self.thumb().inflate(-4, -4), SCROLL_THUMB,
+                   radius=radius)
+
+        self.paint_arrow(self.up, -1)
+        self.paint_arrow(self.down, 1)
+
+    def paint_arrow(self, rect, step):
+        """Стрелка в квадрате; тусклая, если в эту сторону уже некуда"""
+        pad = max(2, rect.width // 4)
+        near, far = (rect.y + pad, rect.bottom - pad) if step > 0 \
+            else (rect.bottom - pad, rect.y + pad)
+
+        able = self.row > 0 if step < 0 else self.row < len(self.wrapped) - self.lines
+
+        pg.draw.polygon(self.screen,
+                        SCROLL_ARROW if able else SCROLL_ARROW_DIM,
+                        [(rect.centerx, far), (rect.right - pad, near),
+                         (rect.x + pad, near)])
 
 
 class Board:
