@@ -604,6 +604,10 @@ def mission_pad(size):
 #: обрезается, как обычный фон, а поле для текста нарисовано в ней самой.
 MISSION_PANEL = "mat_new.png"
 
+#: Зазор между кнопками под панелью и размер плашки со сведениями
+BUTTON_GAP = 20
+INFO_SIZE = (310, 60)
+
 
 class Play(Screen):
     """Игра по сюжету"""
@@ -631,15 +635,15 @@ class Play(Screen):
         return "replay"
 
     def info_texts(self, mission_file):
-        """Заголовок и сведения о задании, привязанные к правому краю"""
+        """Заголовок экрана и сведения о задании под панелью"""
+        left = self.info_rect.x + 15
         return [["Задания", (255, 255, 255), 50, 50, 50, 1],
-                ["Награда:", (255, 255, 255), self.size[0] - 300, self.size[1] - 130, 25, 1],
-                [f"{get_values(mission_file, 'reward')[0]} XP", (255, 255, 255),
-                 self.size[0] - 215,
-                 self.size[1] - 130, 25, 1],
-                ["Сложность:", (255, 255, 255), self.size[0] - 300, self.size[1] - 155, 25, 1],
+                ["Сложность:", (255, 255, 255), left, self.info_rect.y + 5, 25, 1],
                 [*DIFFICULTIES[int(get_values(mission_file, "difficulty")[0])],
-                 self.size[0] - 190, self.size[1] - 155, 25, 1]]
+                 left + 110, self.info_rect.y + 5, 25, 1],
+                ["Награда:", (255, 255, 255), left, self.info_rect.y + 30, 25, 1],
+                [f"{get_values(mission_file, 'reward')[0]} XP", (255, 255, 255),
+                 left + 110, self.info_rect.y + 30, 25, 1]]
 
     def build(self):
         """Приборная панель, кнопки и перенос текста задания по ширине"""
@@ -654,14 +658,30 @@ class Play(Screen):
         if not hasattr(self, "buttons"):
             self.add_buttons()
 
-        if self.surrender is not None:
-            put_sprite(self.surrender, self.size[0] - 300, self.size[1] - 100)
-        if self.play is not None:
-            put_sprite(self.play, self.size[0] - (150 if self.surrender is not None else 300),
-                       self.size[1] - 100)
-
+        # Поле панели считаем до кнопок: они встают под ним, и без него
+        # расставлять их не от чего
         self.window = mission_window(self.size)
         self.pad = mission_pad(self.size)
+
+        # Кнопки и сведения о задании — под полем панели, по середине экрана.
+        # Раньше они жались к правому краю: на широком экране уезжали от
+        # текста далеко в сторону.
+        # Сведения о задании — сразу под полем, кнопки под ними. Считать их
+        # от низа кнопок нельзя: блок заезжал внутрь поля и накрывал текст.
+        self.info_rect = pg.Rect(0, 0, *INFO_SIZE)
+        self.info_rect.midtop = (self.size[0] // 2, self.window.bottom + BUTTON_GAP)
+
+        buttons = [button for button in (self.surrender, self.play) if button is not None]
+        if buttons:
+            widths = [button.rect.width for button in buttons]
+            total = sum(widths) + BUTTON_GAP * (len(buttons) - 1)
+            x = self.size[0] // 2 - total // 2
+            top = self.info_rect.bottom + BUTTON_GAP
+
+            for button in buttons:
+                put_sprite(button, x, top)
+                x += button.rect.width + BUTTON_GAP
+
         self.info = self.info_texts(self.mission_file)
 
         self.wrap()
@@ -669,7 +689,8 @@ class Play(Screen):
         # Текст начинается под названием, внутри поля панели. Раньше начало
         # отсчитывалось от холста, и с полем оно сходилось только на тех двух
         # высотах, под которые подбирали.
-        self.top = self.window.y + self.pad + self.size_text
+        self.title_font = get_font(self.font_1, 50)
+        self.top = self.window.y + self.pad + self.title_font.get_height()
 
         # Перенос строк изменился — прокрутку начинаем заново
         self.offset, self.row = self.top, 0
@@ -726,7 +747,7 @@ class Play(Screen):
             self.wrapped.append(text)
 
         # Сколько строк помещается в окно — от этого зависит прокрутка
-        top = self.window.y + self.pad + self.size_text
+        top = self.window.y + self.pad + get_font(self.font_1, 50).get_height()
         self.lines = max(1, (self.window.bottom - self.pad - top) // self.size_text)
 
     def scroll(self, step):
@@ -798,8 +819,7 @@ class Play(Screen):
         self.sprites.draw(self.screen)
 
         if self.mode != "text":
-            info = pg.Rect(self.size[0] - 320, self.size[1] - 170, 310, 60)
-            draw_panel(self.screen, info, radius=12)
+            draw_panel(self.screen, self.info_rect, radius=12)
 
             for j in self.info:
                 self.screen.blit(
