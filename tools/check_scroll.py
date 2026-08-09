@@ -75,4 +75,42 @@ for width in (1024, 1200, 1366, 1700, 2048):
           f"долистали до {game.row} — {'; '.join(bad) if bad else 'до конца'}")
     problems.extend(bad)
 
+# Прочитанное место переживает изменение размера окна. Номером строки его не
+# удержать: другая ширина переносит текст иначе, и прокрутка уносилась к
+# началу. Держим слово, на котором стоит верхняя строка, — и здесь же следим,
+# чтобы оно не отползало от растягивания туда-сюда.
+print()
+print("=== место чтения переживает изменение размера ===")
+
+resize(1366)
+frame[0] = 0
+try:
+    Probe(canvas, 200, path).menu()
+except (Done, SystemExit):
+    pass
+
+game = holder["self"]
+for _ in range(len(game.wrapped)):
+    game.scroll(-1)
+for _ in range(5):
+    game.scroll(1)
+
+anchor = game.anchor
+words = game.wrapped[game.row]
+
+for width in (2048, 1024, 1700, 1366):
+    resize(width)
+    game.size = play.design_size()
+    game.build()
+
+    where = "" if game.anchor == anchor else f"якорь {game.anchor} вместо {anchor}"
+    print(f"  ширина {width}: строка {game.row}, якорь {game.anchor} "
+          f"{'— ' + where if where else '— на месте'}")
+    if where:
+        problems.append(where)
+
+if game.wrapped[game.row] != words:
+    problems.append(f"вернулись к 1366, а строка другая: {game.wrapped[game.row]!r}")
+print(f"  вернулись к 1366: {game.wrapped[game.row][:40]!r}")
+
 sys.exit(report("прокрутка задания", problems))

@@ -732,8 +732,10 @@ class Play(Screen):
 
         self.wrap()
 
-        # Перенос строк изменился — прокрутку начинаем заново
-        self.offset, self.row = self.top, 0
+        # На каком слове стоял читатель. Номер строки для этого не годится:
+        # другая ширина окна разложит текст на другое число строк, и та же
+        # третья строка окажется совсем в другом месте рассказа.
+        self.scroll_to(getattr(self, "anchor", 0))
 
     def add_buttons(self):
         """Кнопки задания: их набор зависит от режима миссии"""
@@ -767,8 +769,13 @@ class Play(Screen):
         self.font = get_font(self.font_2, self.size_text)
         limit = self.window.width - 2 * self.side
 
-        self.wrapped, words, i, running = [], mission.split(), 0, True
+        # Вместе со строками запоминаем, с какого слова каждая начинается:
+        # по нему прокрутка находит своё место, когда окно другой ширины
+        # разложило текст иначе
+        self.wrapped, self.starts = [], []
+        words, i, running = mission.split(), 0, True
         while running:
+            self.starts.append(i)
             text = ""
             while True:
                 try:
@@ -790,12 +797,34 @@ class Play(Screen):
         self.lines = max(
             1, (self.window.bottom - self.pad - self.top) // self.size_text)
 
+    def scroll_to(self, word):
+        """Показать текст, начиная со строки, в которую попало это слово.
+
+        Слово запоминаем как есть, а не пересчитываем из начала найденной
+        строки: строка почти всегда начинается раньше, и от пересчёта
+        прокрутка отползала бы к началу с каждым изменением размера.
+
+        Дальше последней страницы не уводим: иначе после растягивания окна
+        текста стало бы видно больше, а прокрутка стояла бы на прежнем месте
+        и внизу зияла бы пустота.
+        """
+        self.anchor = word
+
+        row = 0
+        while row + 1 < len(self.starts) and self.starts[row + 1] <= word:
+            row += 1
+
+        self.row = min(row, max(0, len(self.wrapped) - self.lines))
+        self.offset = self.top - self.row * self.size_text
+
     def scroll(self, step):
         """Прокрутить текст задания на строку"""
         if step < 0 and self.row > 0:
             self.offset, self.row = self.offset + self.size_text, self.row - 1
         elif step > 0 and self.row + 1 <= len(self.wrapped) - self.lines:
             self.offset, self.row = self.offset - self.size_text, self.row + 1
+
+        self.anchor = self.starts[self.row]
 
     def reward(self):
         """Награда и сложность миссии — с чем уходим в бой"""
