@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size
 from .draw import tuned, create_sprite, put_sprite, draw_panel, content_rect, BoardLayout, DIFFICULTIES
-from .assets import by_height, load_image, add_fon, custom_font, get_font
+from .assets import by_height, cover_geometry, cover_surface, load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
 from .screen import Screen
@@ -564,11 +564,28 @@ class PlayWithBot(Screen):
 MISSION_WINDOW = (49 / 1366, 685 / 1366, 199 / 768, 702 / 768)
 
 def mission_window(size):
-    """Прямоугольник окна с текстом задания на экране заданного размера"""
-    left, right, top, bottom = MISSION_WINDOW
+    """Прямоугольник окна с текстом задания на экране заданного размера.
 
-    return pg.Rect(round(size[0] * left), round(size[1] * top),
-                   round(size[0] * (right - left)), round(size[1] * (bottom - top)))
+    Окно вырезано в самой картинке панели, а её теперь не растягивают, а
+    обрезают по краям. Поэтому место выреза считается по той же картинке и
+    тому же обрезанию: доли берутся от неё, а не от холста.
+    """
+    left, right, top, bottom = MISSION_WINDOW
+    panel, _ = by_height("mat_5", size[1])
+    panel_width, panel_height = panel.get_size()
+
+    scale, offset_x, offset_y = cover_geometry((panel_width, panel_height), size)
+    width, height = panel_width * scale, panel_height * scale
+
+    window = pg.Rect(round(width * left) - offset_x, round(height * top) - offset_y,
+                     round(width * (right - left)), round(height * (bottom - top)))
+
+    # На узком экране обрезка уводит вырез за край, и текст уезжал бы вместе
+    # с ним. Держим окно внутри холста: с картинкой, нарисованной под нужную
+    # пропорцию, прижимать будет нечего, а пока — лучше сдвинуть, чем срезать.
+    window.clamp_ip(pg.Rect(0, 0, *size))
+
+    return window
 
 
 #: Отступ текста от рамки окна задания — долей его ширины, а не числом.
@@ -628,7 +645,7 @@ class Play(Screen):
 
         # Приборная панель тянется во всю ширину — иначе по краям чёрные поля
         panel, _ = by_height("mat_5", self.size[1])
-        self.mat = pg.transform.scale(panel, self.size)
+        self.mat = cover_surface(panel, self.size)
 
         if not hasattr(self, "buttons"):
             self.add_buttons()

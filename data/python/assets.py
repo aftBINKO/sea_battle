@@ -99,6 +99,30 @@ def custom_font(x):
     return os.path.join("data", os.path.join("fonts", f"font_{x}.ttf"))
 
 
+def cover_geometry(source_size, size):
+    """Во сколько раз увеличить картинку при обрезке и насколько сдвинуть.
+
+    Нужна не только самой обрезке: если на картинке что-то нарисовано — как
+    вырез окна на приборной панели, — его место на экране считается по этим
+    же числам, иначе нарисованное и наложенное разъедутся.
+    """
+    scale = max(size[0] / source_size[0], size[1] / source_size[1])
+    width = max(size[0], round(source_size[0] * scale))
+    height = max(size[1], round(source_size[1] * scale))
+
+    return scale, (width - size[0]) // 2, (height - size[1]) // 2
+
+
+def cover_surface(source, size):
+    """Обрезать уже загруженную картинку под размер"""
+    scale, offset_x, offset_y = cover_geometry(source.get_size(), size)
+    width = max(size[0], round(source.get_width() * scale))
+    height = max(size[1], round(source.get_height() * scale))
+
+    return pygame.transform.smoothscale(source, (width, height)).subsurface(
+        (offset_x, offset_y, *size))
+
+
 def cover(name, size):
     """Фон, вписанный в размер без искажения пропорции.
 
@@ -107,17 +131,7 @@ def cover(name, size):
     а лишнее обрезается поровну с двух сторон — так фон всегда выглядит
     самим собой, меняется только то, сколько его видно.
     """
-    source = load_image(name)
-    source_width, source_height = source.get_size()
-
-    scale = max(size[0] / source_width, size[1] / source_height)
-    scaled = pygame.transform.smoothscale(
-        source, (max(size[0], round(source_width * scale)),
-                 max(size[1], round(source_height * scale))))
-
-    width, height = scaled.get_size()
-
-    return scaled.subsurface(((width - size[0]) // 2, (height - size[1]) // 2, *size))
+    return cover_surface(load_image(name), size)
 
 
 def day_time(theme_value):
