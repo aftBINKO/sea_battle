@@ -97,7 +97,11 @@ print("=== ресурсы под каждую высоту ===")
 from data.python.menu import nearest_video
 from data.python.assets import by_height
 
-for height in window.DESIGN_HEIGHTS:
+# Проверяем все высоты, какие даёт список разрешений, а не только те,
+# под которые рисовали: холст теперь равен высоте экрана
+from data.python.saves import SCREEN_SIZES
+
+for height in sorted({window.design_height(int(s.split('x')[1])) for s in SCREEN_SIZES}):
     video = os.path.join("data", "video", f"screensaver{nearest_video(height)}.mp4")
     if not os.path.exists(video):
         problems.append(f"высота {height}: нет заставки {video}")
