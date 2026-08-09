@@ -580,12 +580,12 @@ def mission_window(size):
     window = pg.Rect(round(width * left) - offset_x, round(height * top) - offset_y,
                      round(width * (right - left)), round(height * (bottom - top)))
 
-    # На узком экране обрезка уводит вырез за край, и текст уезжал бы вместе
-    # с ним. Держим окно внутри холста: с картинкой, нарисованной под нужную
-    # пропорцию, прижимать будет нечего, а пока — лучше сдвинуть, чем срезать.
-    window.clamp_ip(pg.Rect(0, 0, *size))
+    # На узком экране обрезка уводит часть выреза за край. Берём ровно то,
+    # что видно: сдвигать окно внутрь нельзя — вырез остаётся на месте, и
+    # текст поехал бы по нарисованной панели мимо чёрного поля.
+    visible = window.clip(pg.Rect(0, 0, *size))
 
-    return window
+    return visible if visible.width and visible.height else window
 
 
 #: Отступ текста от рамки окна задания — долей его ширины, а не числом.
