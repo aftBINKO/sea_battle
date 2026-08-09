@@ -159,6 +159,21 @@ def _fit_view():
     return _view
 
 
+def centre_window():
+    """Совместить центр окна с центром экрана.
+
+    Звать только после set_mode: до него позиция достаётся прежнему окну.
+    """
+    desktops = pygame.display.get_desktop_sizes()
+    if not desktops:
+        return
+
+    desktop_width, desktop_height = desktops[0]
+    width, height = _window.get_size()
+    pygame.display.set_window_position((max(0, (desktop_width - width) // 2),
+                                        max(0, (desktop_height - height) // 2)))
+
+
 def create_window(path):
     """Функция создаёт окно pygame"""
     global _window, _canvas, _smooth, _screenmode
@@ -181,16 +196,6 @@ def create_window(path):
     if screenmode == "noframe":
         flags = pygame.NOFRAME
 
-        # Размер берём из настройки, а окно ставим по центру экрана. Само
-        # по себе оно встаёт куда придётся, и на большом столе половина игры
-        # уезжала за край. Выбрав разрешение во весь экран, игрок получит
-        # то же, что в полноэкранном режиме, — с перекрытой панелью задач.
-        desktops = pygame.display.get_desktop_sizes()
-        if desktops:
-            desktop_width, desktop_height = desktops[0]
-            pygame.display.set_window_position(
-                (max(0, (desktop_width - size[0]) // 2),
-                 max(0, (desktop_height - size[1]) // 2)))
     elif screenmode == "fullscreen":
         flags = pygame.FULLSCREEN
     else:
@@ -225,6 +230,13 @@ def create_window(path):
             _window = pygame.display.set_mode(size, flags)
     else:
         _window = pygame.display.set_mode(size, flags)
+
+    # Безрамочное окно ставим по центру экрана — и только после того, как оно
+    # создано. Раньше позиция задавалась до set_mode, то есть доставалась ещё
+    # старому окну, а новое система размещала по своему усмотрению: после
+    # перехода из полноэкранного оно оказывалось сдвинутым вниз.
+    if flags == pygame.NOFRAME:
+        centre_window()
 
     pygame.display.set_caption("Sea Battle")
     pygame.display.set_icon(load_image("icon.png"))
