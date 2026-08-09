@@ -564,7 +564,13 @@ class PlayWithBot(Screen):
 #: Где на приборной панели лежит поле для текста задания — долями самой
 #: картинки. Замерено по ней: центральное тёмное поле mat_new.png. Оно по
 #: центру, поэтому при обрезке под любую пропорцию остаётся на виду.
-MISSION_WINDOW = (426 / 1672, 1257 / 1672, 167 / 941, 730 / 941)
+#:
+#: Поле на картинке — не прямоугольник, а восьмиугольник: сверху оно
+#: 468..1200, посередине расходится до 419..1262, снизу опять сходится.
+#: Границы обошли по пикселям, строка за строкой, и взяли самое узкое место —
+#: на глаз выходило по бокам на четыре десятка пикселей шире, и текст верхних
+#: строк ложился на скошенный угол.
+MISSION_WINDOW = (470 / 1672, 1199 / 1672, 168 / 941, 750 / 941)
 
 def mission_panel():
     """Картинка приборной панели"""
@@ -585,8 +591,13 @@ def mission_window(size):
     scale, offset_x, offset_y = cover_geometry(panel.get_size(), size)
     width, height = panel.get_width() * scale, panel.get_height() * scale
 
-    return pg.Rect(round(width * left) - offset_x, round(height * top) - offset_y,
-                   round(width * (right - left)), round(height * (bottom - top)))
+    window = pg.Rect(round(width * left) - offset_x, round(height * top) - offset_y,
+                     round(width * (right - left)), round(height * (bottom - top)))
+
+    # Растянутое до 32:9 окно обрезает панель так, что поле целиком уходит за
+    # верх и низ экрана. Оставляем видимую часть: текст в ней всё же читается,
+    # а без обрезки он рисовался бы там, где экрана нет.
+    return window.clip(pg.Rect(0, 0, *size))
 
 
 #: Отступ текста от рамки окна задания — долей его ширины, а не числом.
@@ -595,9 +606,8 @@ def mission_window(size):
 MISSION_PAD_RATIO = 0.02
 
 #: Сбоку отступ шире: углы поля на панели срезаны наискось, и строка, дотянув
-#: до самого края, заходила на срез. Срез отъедает около двадцатой ширины —
-#: столько и оставляем.
-MISSION_SIDE_RATIO = 0.05
+#: до самого края, заходила на срез.
+MISSION_SIDE_RATIO = 0.035
 
 
 def mission_pad(size):
@@ -614,9 +624,27 @@ def mission_side(size):
 #: обрезается, как обычный фон, а поле для текста нарисовано в ней самой.
 MISSION_PANEL = "mat_new.png"
 
-#: Зазор между кнопками под панелью и размер плашки со сведениями
+#: Зазор между кнопками под панелью
 BUTTON_GAP = 20
-INFO_SIZE = (310, 60)
+
+#: Плашка со сложностью и наградой: размер и кегль растут вместе с холстом.
+#: Постоянными они терялись — на 2560 плашка в 310 пикселей вместе с
+#: двадцатипятиточечными буквами читалась как пятнышко у края экрана.
+INFO_SIZE_768 = (310, 60)
+INFO_SIZE_1080 = (436, 84)
+INFO_TEXT_768 = 25
+INFO_TEXT_1080 = 35
+
+#: Плашка лежит на самой панели, а та в этом месте почти чёрная. При
+#: половинной прозрачности подложка на ней пропадала — берём почти
+#: непрозрачную.
+INFO_COLOR = (0, 0, 0, 200)
+
+
+def info_size(height):
+    """Размер плашки со сведениями о задании на холсте такой высоты"""
+    return (tuned(height, INFO_SIZE_768[0], INFO_SIZE_1080[0]),
+            tuned(height, INFO_SIZE_768[1], INFO_SIZE_1080[1]))
 
 
 class Play(Screen):
@@ -646,14 +674,22 @@ class Play(Screen):
 
     def info_texts(self, mission_file):
         """Заголовок экрана и сведения о задании под панелью"""
-        left = self.info_rect.x + 15
+        # Внутри плашки всё долями её сторон: сама плашка растёт вместе с
+        # холстом, и отступы в пикселях от неё отставали
+        plate = self.info_rect
+        left = plate.x + round(plate.width * 0.05)
+        column = plate.x + round(plate.width * 0.4)
+        upper = plate.y + round(plate.height * 0.08)
+        lower = plate.y + round(plate.height * 0.5)
+        size = tuned(self.size[1], INFO_TEXT_768, INFO_TEXT_1080)
+
         return [["Задания", (255, 255, 255), 50, 50, 50, 1],
-                ["Сложность:", (255, 255, 255), left, self.info_rect.y + 5, 25, 1],
+                ["Сложность:", (255, 255, 255), left, upper, size, 1],
                 [*DIFFICULTIES[int(get_values(mission_file, "difficulty")[0])],
-                 left + 110, self.info_rect.y + 5, 25, 1],
-                ["Награда:", (255, 255, 255), left, self.info_rect.y + 30, 25, 1],
+                 column, upper, size, 1],
+                ["Награда:", (255, 255, 255), left, lower, size, 1],
                 [f"{get_values(mission_file, 'reward')[0]} XP", (255, 255, 255),
-                 left + 110, self.info_rect.y + 30, 25, 1]]
+                 column, lower, size, 1]]
 
     def build(self):
         """Приборная панель, кнопки и перенос текста задания по ширине"""
@@ -674,19 +710,21 @@ class Play(Screen):
         self.pad = mission_pad(self.size)
         self.side = mission_side(self.size)
 
-        # Сведения и кнопки — одной строкой под полем панели, прижатой к его
-        # правому краю. В столбик они не годятся: на 2560x1080 панель
-        # обрезается сверху и снизу, под полем остаётся полторы сотни
-        # пикселей, и нижняя кнопка уходила за край экрана.
+        # Сведения и кнопки — одной строкой под полем панели, по середине
+        # холста. В столбик они не годятся: на 2560x1080 панель обрезается
+        # сверху и снизу, под полем остаётся полторы сотни пикселей, и нижняя
+        # кнопка уходила за край экрана.
         buttons = [button for button in (self.surrender, self.play) if button is not None]
         widths = [button.rect.width for button in buttons]
+        plate = info_size(self.size[1])
 
         row = pg.Rect(0, 0,
-                      INFO_SIZE[0] + sum(widths) + BUTTON_GAP * len(buttons),
-                      max([INFO_SIZE[1]] + [button.rect.height for button in buttons]))
-        row.topright = (self.window.right, self.window.bottom + BUTTON_GAP)
+                      plate[0] + sum(widths) + BUTTON_GAP * len(buttons),
+                      max([plate[1]] + [button.rect.height for button in buttons]))
+        row.midtop = (self.size[0] // 2, self.window.bottom + BUTTON_GAP)
+        row.bottom = min(row.bottom, self.size[1] - BUTTON_GAP)
 
-        self.info_rect = pg.Rect(0, 0, *INFO_SIZE)
+        self.info_rect = pg.Rect(0, 0, *plate)
         self.info_rect.midleft = (row.x, row.centery)
 
         x = self.info_rect.right + BUTTON_GAP
@@ -831,7 +869,8 @@ class Play(Screen):
         self.sprites.draw(self.screen)
 
         if self.mode != "text":
-            draw_panel(self.screen, self.info_rect, radius=12)
+            draw_panel(self.screen, self.info_rect, INFO_COLOR,
+                       radius=tuned(self.size[1], 12, 17))
 
             for j in self.info:
                 self.screen.blit(
