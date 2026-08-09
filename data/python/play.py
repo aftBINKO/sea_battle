@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size
 from .draw import tuned, create_sprite, put_sprite, draw_panel, content_rect, BoardLayout, DIFFICULTIES
-from .assets import by_height, cover_surface, load_image, add_fon, custom_font, get_font
+from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
 from .screen import Screen
@@ -561,21 +561,32 @@ class PlayWithBot(Screen):
 #: Окно с текстом задания вырезано прямо в картинке приборной панели, а
 #: картинка тянется за шириной экрана. Поэтому храним доли её сторон:
 #: рамка едет вместе с картинкой, и текст должен ехать за рамкой.
-MISSION_WINDOW = (49 / 1366, 685 / 1366, 199 / 768, 702 / 768)
+#: Где на приборной панели лежит поле для текста задания — долями самой
+#: картинки. Замерено по ней: центральное тёмное поле mat_new.png. Оно по
+#: центру, поэтому при обрезке под любую пропорцию остаётся на виду.
+MISSION_WINDOW = (426 / 1672, 1257 / 1672, 167 / 941, 730 / 941)
+
+def mission_panel():
+    """Картинка приборной панели"""
+    return load_image(MISSION_PANEL)
+
 
 def mission_window(size):
-    """Прямоугольник окна с текстом задания на экране заданного размера.
+    """Поле для текста задания на экране заданного размера.
 
-    Считается от холста и ни к чему на картинке не привязан. Раньше окно
-    было дыркой, нарисованной в приборной панели, и его место брали от неё.
-    Пока панель растягивали, это сходилось; как только её стали обрезать по
-    краям — дырка на узком экране уезжала за край вместе с текстом. Теперь
-    подложку под текст игра рисует сама, и от картинки ничего не зависит.
+    Считается по самой панели и тому же обрезанию, что и она: поле нарисовано
+    в картинке, и разойтись им нельзя. У прежней панели оно было прижато к
+    левому краю и при обрезке уезжало за экран; у нынешней лежит по центру,
+    поэтому переживает любую пропорцию.
     """
     left, right, top, bottom = MISSION_WINDOW
+    panel = mission_panel()
 
-    return pg.Rect(round(size[0] * left), round(size[1] * top),
-                   round(size[0] * (right - left)), round(size[1] * (bottom - top)))
+    scale, offset_x, offset_y = cover_geometry(panel.get_size(), size)
+    width, height = panel.get_width() * scale, panel.get_height() * scale
+
+    return pg.Rect(round(width * left) - offset_x, round(height * top) - offset_y,
+                   round(width * (right - left)), round(height * (bottom - top)))
 
 
 #: Отступ текста от рамки окна задания — долей его ширины, а не числом.
@@ -589,11 +600,9 @@ def mission_pad(size):
     return round(mission_window(size).width * MISSION_PAD_RATIO)
 
 
-#: Как выглядит подложка под текстом задания: чёрное поле в светлой рамке —
-#: тем же, чем была дырка в панели
-MISSION_COLOR = (0, 0, 0, 255)
-MISSION_BORDER = (232, 232, 232)
-MISSION_RADIUS = 20
+#: Приборная панель экрана заданий. Одна картинка на все размеры: она
+#: обрезается, как обычный фон, а поле для текста нарисовано в ней самой.
+MISSION_PANEL = "mat_new.png"
 
 
 class Play(Screen):
@@ -640,8 +649,7 @@ class Play(Screen):
         self.mode = get_values(self.mission_file, "mode")[0]
 
         # Приборная панель тянется во всю ширину — иначе по краям чёрные поля
-        panel, _ = by_height("mat_5", self.size[1])
-        self.mat = cover_surface(panel, self.size)
+        self.mat = cover_surface(mission_panel(), self.size)
 
         if not hasattr(self, "buttons"):
             self.add_buttons()
@@ -658,8 +666,12 @@ class Play(Screen):
 
         self.wrap()
 
+        # Текст начинается под названием, внутри поля панели. Раньше начало
+        # отсчитывалось от холста, и с полем оно сходилось только на тех двух
+        # высотах, под которые подбирали.
+        self.top = self.window.y + self.pad + self.size_text
+
         # Перенос строк изменился — прокрутку начинаем заново
-        self.top = tuned(self.size[1], 255, 360)
         self.offset, self.row = self.top, 0
 
     def add_buttons(self):
@@ -714,7 +726,7 @@ class Play(Screen):
             self.wrapped.append(text)
 
         # Сколько строк помещается в окно — от этого зависит прокрутка
-        top = tuned(self.size[1], 255, 360)
+        top = self.window.y + self.pad + self.size_text
         self.lines = max(1, (self.window.bottom - self.pad - top) // self.size_text)
 
     def scroll(self, step):
@@ -761,12 +773,6 @@ class Play(Screen):
         """Меню игры"""
         self.screen.fill((0, 0, 0))
         self.screen.blit(self.mat, (0, 0))
-
-        # Подложку под текст рисуем сами, поверх панели: так окно задания
-        # остаётся целым при любой пропорции экрана
-        draw_panel(self.screen, self.window, MISSION_COLOR, MISSION_RADIUS)
-        pg.draw.rect(self.screen, MISSION_BORDER, self.window, 4,
-                     border_radius=MISSION_RADIUS)
 
         # Рисуем только то, что помещается в окно. Раньше строки клались все
         # подряд, и нижняя обрезалась рамкой пополам: за краем окна их просто
