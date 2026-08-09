@@ -218,6 +218,7 @@ def create_window(path):
         size = _window.get_size() if _window is not None and _screenmode == "window" \
             else DEFAULT_WINDOW_SIZE
 
+    previous_mode = _screenmode
     _screenmode = screenmode
 
     # Вертикальная синхронизация поддерживается не всяким драйвером —
@@ -241,11 +242,16 @@ def create_window(path):
     else:
         _window = pygame.display.set_mode(size, flags)
 
-    # Безрамочное окно ставим по центру экрана — и только после того, как оно
-    # создано. Раньше позиция задавалась до set_mode, то есть доставалась ещё
-    # старому окну, а новое система размещала по своему усмотрению: после
-    # перехода из полноэкранного оно оказывалось сдвинутым вниз.
-    if flags == pygame.NOFRAME:
+    # Ставим окно по центру экрана — и только после того, как оно создано.
+    # Раньше позиция задавалась до set_mode, то есть доставалась ещё старому
+    # окну, а новое система размещала по своему усмотрению: после перехода
+    # из полноэкранного оно оказывалось сдвинутым вниз.
+    #
+    # Обычное окно центрируем лишь при переходе из другого режима: его размер
+    # и место игрок задаёт мышью, и возвращать его в центр на каждое
+    # «Применить» значило бы отменять то, что он сделал.
+    if flags == pygame.NOFRAME or (flags == pygame.RESIZABLE
+                                   and previous_mode not in (None, "window")):
         centre_window()
 
     pygame.display.set_caption("Sea Battle")
