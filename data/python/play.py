@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size
 from .draw import tuned, create_sprite, put_sprite, draw_panel, content_rect, BoardLayout, DIFFICULTIES
-from .assets import by_height, cover_geometry, cover_surface, load_image, add_fon, custom_font, get_font
+from .assets import by_height, cover_surface, load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
 from .screen import Screen
@@ -566,26 +566,16 @@ MISSION_WINDOW = (49 / 1366, 685 / 1366, 199 / 768, 702 / 768)
 def mission_window(size):
     """Прямоугольник окна с текстом задания на экране заданного размера.
 
-    Окно вырезано в самой картинке панели, а её теперь не растягивают, а
-    обрезают по краям. Поэтому место выреза считается по той же картинке и
-    тому же обрезанию: доли берутся от неё, а не от холста.
+    Считается от холста и ни к чему на картинке не привязан. Раньше окно
+    было дыркой, нарисованной в приборной панели, и его место брали от неё.
+    Пока панель растягивали, это сходилось; как только её стали обрезать по
+    краям — дырка на узком экране уезжала за край вместе с текстом. Теперь
+    подложку под текст игра рисует сама, и от картинки ничего не зависит.
     """
     left, right, top, bottom = MISSION_WINDOW
-    panel, _ = by_height("mat_5", size[1])
-    panel_width, panel_height = panel.get_size()
 
-    scale, offset_x, offset_y = cover_geometry((panel_width, panel_height), size)
-    width, height = panel_width * scale, panel_height * scale
-
-    window = pg.Rect(round(width * left) - offset_x, round(height * top) - offset_y,
-                     round(width * (right - left)), round(height * (bottom - top)))
-
-    # На узком экране обрезка уводит часть выреза за край. Берём ровно то,
-    # что видно: сдвигать окно внутрь нельзя — вырез остаётся на месте, и
-    # текст поехал бы по нарисованной панели мимо чёрного поля.
-    visible = window.clip(pg.Rect(0, 0, *size))
-
-    return visible if visible.width and visible.height else window
+    return pg.Rect(round(size[0] * left), round(size[1] * top),
+                   round(size[0] * (right - left)), round(size[1] * (bottom - top)))
 
 
 #: Отступ текста от рамки окна задания — долей его ширины, а не числом.
@@ -598,6 +588,12 @@ def mission_pad(size):
     """Безопасная зона от рамки окна задания до текста"""
     return round(mission_window(size).width * MISSION_PAD_RATIO)
 
+
+#: Как выглядит подложка под текстом задания: чёрное поле в светлой рамке —
+#: тем же, чем была дырка в панели
+MISSION_COLOR = (0, 0, 0, 255)
+MISSION_BORDER = (232, 232, 232)
+MISSION_RADIUS = 20
 
 
 class Play(Screen):
@@ -764,6 +760,13 @@ class Play(Screen):
     def paint(self):
         """Меню игры"""
         self.screen.fill((0, 0, 0))
+        self.screen.blit(self.mat, (0, 0))
+
+        # Подложку под текст рисуем сами, поверх панели: так окно задания
+        # остаётся целым при любой пропорции экрана
+        draw_panel(self.screen, self.window, MISSION_COLOR, MISSION_RADIUS)
+        pg.draw.rect(self.screen, MISSION_BORDER, self.window, 4,
+                     border_radius=MISSION_RADIUS)
 
         # Рисуем только то, что помещается в окно. Раньше строки клались все
         # подряд, и нижняя обрезалась рамкой пополам: за краем окна их просто
@@ -779,8 +782,6 @@ class Play(Screen):
                 self.screen.blit(self.font.render(line, True, (192, 192, 192)),
                                  (self.window.x + self.pad, y))
             y += self.size_text
-
-        self.screen.blit(self.mat, (0, 0))
 
         # Приборная панель пёстрая, и крестик с кнопками на ней терялись:
         # под каждую кладём тёмную подложку
