@@ -728,18 +728,6 @@ class Play(Screen):
         elif step > 0 and self.row + 1 <= len(self.wrapped) - self.lines:
             self.offset, self.row = self.offset - self.size_text, self.row + 1
 
-    def name_indent(self):
-        """Отступ названия миссии от левого края окна.
-
-        Он подгоняет надпись под вырез в картинке приборной панели, поэтому
-        считается от неё, а не по общей вёрстке: выше 1080 берётся та же
-        картинка, растянутая по высоте, — с ней растёт и отступ.
-        """
-        if self.size[1] <= 1080:
-            return tuned(self.size[1], 21, 10)
-
-        return round(10 * self.size[1] / 1080)
-
     def reward(self):
         """Награда и сложность миссии — с чем уходим в бой"""
         return tuple(map(int, get_values(self.mission_file, "reward", "difficulty")))
@@ -780,7 +768,9 @@ class Play(Screen):
         # Рисуем только то, что помещается в окно. Раньше строки клались все
         # подряд, и нижняя обрезалась рамкой пополам: за краем окна их просто
         # закрывала приборная панель, а на границе — нет.
-        top = self.window.y + self.pad
+        # Под названием, а не от верха окна: иначе первая строка легла бы
+        # прямо на него
+        top = self.window.y + self.pad + self.size_text
         bottom = self.window.bottom - self.pad
 
         y = self.offset
@@ -811,8 +801,7 @@ class Play(Screen):
         self.screen.blit(
             get_font(self.font_1, 50).render(
                 get_values(self.mission_file, "name")[0], True, (255, 255, 255)),
-            (self.window.x + self.name_indent(),
-             tuned(self.size[1], 200, 300)))
+            (self.window.x + self.pad, self.window.y + self.pad))
 
 
 class Board:
