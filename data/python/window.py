@@ -1,5 +1,6 @@
 import pygame
 import sys
+import math
 import os
 
 from .assets import load_image
@@ -143,9 +144,17 @@ def _fit_view():
     # Поверхность заведена с запасом, поэтому пересоздавать её не нужно —
     # берём столько, сколько от неё требуется.
     height = min(design_height(window_height), _canvas.get_height())
-    aspect = min(max(window_width / window_height, MIN_ASPECT), MAX_ASPECT)
+    aspect = window_width / window_height
 
-    width = min(round(height * aspect), _canvas.get_width())
+    if MIN_ASPECT <= aspect <= MAX_ASPECT and height == window_height:
+        # Пропорция в допуске и высота совпала — берём ширину окна как есть.
+        # Считая её через пропорцию, легко разойтись на пиксель, и кадр тогда
+        # масштабируется впустую: картинка чуть мылится ни за что.
+        width = window_width
+    else:
+        width = round(height * min(max(aspect, MIN_ASPECT), MAX_ASPECT))
+
+    width = min(width, _canvas.get_width())
     if _view != (width, height):
         previous = _view[0] if _view else 0
         _view = (width, height)
@@ -345,10 +354,13 @@ def get_events():
 
             # Не даём вытянуть окно за пределы, которые держит вёрстка:
             # тогда холст всегда той же формы, что окно, и полей не бывает
+            # Округляем в сторону допуска, а не к ближайшему: округление к
+            # ближайшему оставляло пропорцию по-прежнему за пределом, окно
+            # так и оставалось чуть уже нужного, и кадр масштабировался.
             if width / height > MAX_ASPECT:
-                width = round(height * MAX_ASPECT)
+                width = math.floor(height * MAX_ASPECT)
             elif width / height < MIN_ASPECT:
-                height = round(width / MIN_ASPECT)
+                height = math.floor(width / MIN_ASPECT)
 
             if (width, height) != (event.w, event.h):
                 _window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
