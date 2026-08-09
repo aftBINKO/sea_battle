@@ -594,10 +594,20 @@ def mission_window(size):
 #: 2560 — половина сотой, и текст ложился впритык к рамке, а местами за неё.
 MISSION_PAD_RATIO = 0.02
 
+#: Сбоку отступ шире: углы поля на панели срезаны наискось, и строка, дотянув
+#: до самого края, заходила на срез. Срез отъедает около двадцатой ширины —
+#: столько и оставляем.
+MISSION_SIDE_RATIO = 0.05
+
 
 def mission_pad(size):
-    """Безопасная зона от рамки окна задания до текста"""
+    """Безопасная зона сверху и снизу — от рамки окна задания до текста"""
     return round(mission_window(size).width * MISSION_PAD_RATIO)
+
+
+def mission_side(size):
+    """Безопасная зона по бокам окна задания"""
+    return round(mission_window(size).width * MISSION_SIDE_RATIO)
 
 
 #: Приборная панель экрана заданий. Одна картинка на все размеры: она
@@ -662,25 +672,27 @@ class Play(Screen):
         # расставлять их не от чего
         self.window = mission_window(self.size)
         self.pad = mission_pad(self.size)
+        self.side = mission_side(self.size)
 
-        # Кнопки и сведения о задании — под полем панели, по середине экрана.
-        # Раньше они жались к правому краю: на широком экране уезжали от
-        # текста далеко в сторону.
-        # Сведения о задании — сразу под полем, кнопки под ними. Считать их
-        # от низа кнопок нельзя: блок заезжал внутрь поля и накрывал текст.
-        self.info_rect = pg.Rect(0, 0, *INFO_SIZE)
-        self.info_rect.midtop = (self.size[0] // 2, self.window.bottom + BUTTON_GAP)
-
+        # Сведения и кнопки — одной строкой под полем панели, прижатой к его
+        # правому краю. В столбик они не годятся: на 2560x1080 панель
+        # обрезается сверху и снизу, под полем остаётся полторы сотни
+        # пикселей, и нижняя кнопка уходила за край экрана.
         buttons = [button for button in (self.surrender, self.play) if button is not None]
-        if buttons:
-            widths = [button.rect.width for button in buttons]
-            total = sum(widths) + BUTTON_GAP * (len(buttons) - 1)
-            x = self.size[0] // 2 - total // 2
-            top = self.info_rect.bottom + BUTTON_GAP
+        widths = [button.rect.width for button in buttons]
 
-            for button in buttons:
-                put_sprite(button, x, top)
-                x += button.rect.width + BUTTON_GAP
+        row = pg.Rect(0, 0,
+                      INFO_SIZE[0] + sum(widths) + BUTTON_GAP * len(buttons),
+                      max([INFO_SIZE[1]] + [button.rect.height for button in buttons]))
+        row.topright = (self.window.right, self.window.bottom + BUTTON_GAP)
+
+        self.info_rect = pg.Rect(0, 0, *INFO_SIZE)
+        self.info_rect.midleft = (row.x, row.centery)
+
+        x = self.info_rect.right + BUTTON_GAP
+        for button in buttons:
+            put_sprite(button, x, row.centery - button.rect.height // 2)
+            x += button.rect.width + BUTTON_GAP
 
         self.info = self.info_texts(self.mission_file)
 
@@ -725,7 +737,7 @@ class Play(Screen):
         # уезжали под приборную панель
         self.size_text = tuned(self.size[1], 22, 30)
         self.font = get_font(self.font_2, self.size_text)
-        limit = self.window.width - 2 * self.pad
+        limit = self.window.width - 2 * self.side
 
         self.wrapped, words, i, running = [], mission.split(), 0, True
         while running:
@@ -807,7 +819,7 @@ class Play(Screen):
         for line in self.wrapped:
             if y >= top and y + self.size_text <= bottom:
                 self.screen.blit(self.font.render(line, True, (192, 192, 192)),
-                                 (self.window.x + self.pad, y))
+                                 (self.window.x + self.side, y))
             y += self.size_text
 
         # Приборная панель пёстрая, и крестик с кнопками на ней терялись:
@@ -828,7 +840,7 @@ class Play(Screen):
         self.screen.blit(
             get_font(self.font_1, 50).render(
                 get_values(self.mission_file, "name")[0], True, (255, 255, 255)),
-            (self.window.x + self.pad, self.window.y + self.pad))
+            (self.window.x + self.side, self.window.y + self.pad))
 
 
 class Board:
