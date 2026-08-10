@@ -8,10 +8,11 @@ from datetime import datetime
 from sys import exit
 
 from data.python import storage
-from data.python.window import available_sizes, create_window, match_desktop, terminate
+from data.python.window import (available_sizes, create_window, match_desktop,
+                                set_volume, terminate)
 from data.python.notify import on_achievements
-from data.python.saves import format_xp, extract_files, get_values, set_statistic, \
-    repair_saves, sync_achievement_texts, package, SCREEN_SIZES
+from data.python.saves import format_xp, extract_files, get_setting, get_values, \
+    set_statistic, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
 from data.python.achievements import Achievements, Titles, on_recount
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -63,6 +64,7 @@ def run():
 
 
     pygame.mixer.init()
+    set_volume(get_setting(path_config, "volume", 100))
 
     # Открываемся во весь экран под нынешний монитор — при первом запуске и
     # после восстановления настроек: и там и там режим с разрешением взялись

@@ -14,6 +14,23 @@ def terminate():
     sys.exit()
 
 
+def set_volume(percent):
+    """Общая громкость игры, в процентах.
+
+    Ставим её каналам микшера, а не каждому звуку: звуки заводятся в десятке
+    мест по всей игре, а каналов восемь, и громкость канала умножается на
+    громкость того, что на нём играет.
+    """
+    if not pygame.mixer.get_init():
+        return
+
+    level = min(max(percent, 0), 100) / 100
+    for number in range(pygame.mixer.get_num_channels()):
+        pygame.mixer.Channel(number).set_volume(level)
+
+    pygame.mixer.music.set_volume(level)
+
+
 def fit_window_size(width, height):
     """Размер окна, укладывающийся в пределы, которые держит вёрстка.
 

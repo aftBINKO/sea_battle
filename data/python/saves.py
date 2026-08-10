@@ -199,6 +199,7 @@ SETTING_VALUES = {
     "screensize": (list(SCREEN_SIZES), "1366x768"),
     "screenmode": (["window", "noframe", "fullscreen"], "window"),
     "fps": ([30, 60, 90, 120], 60),
+    "volume": (list(range(0, 101, 10)), 100),
     "difficulty": (["easiest", "easy", "normal", "hard", "impossible"], "normal"),
     "theme": (["day", "night", "by_time_of_day"], "by_time_of_day"),
 }

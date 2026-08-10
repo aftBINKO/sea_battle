@@ -1,5 +1,5 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
-                     match_desktop)
+                     match_desktop, set_volume)
 from .draw import tuned, create_sprite, draw_panel, DIFFICULTIES, put_sprite
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, fit_size
 from .screen import Screen
@@ -20,6 +20,7 @@ class Settings(Screen):
     values_screensize = SETTING_VALUES["screensize"][0]
     values_screenmode = SETTING_VALUES["screenmode"][0]
     values_fps = SETTING_VALUES["fps"][0]
+    values_volume = SETTING_VALUES["volume"][0]
     values_difficulty = SETTING_VALUES["difficulty"][0]
     values_theme = SETTING_VALUES["theme"][0]
     values_vsync = [False, True]
@@ -29,9 +30,27 @@ class Settings(Screen):
     #: сложность читаются экранами заново, окно из-за них моргать не должно.
     WINDOW_SETTINGS = ("screensize", "screenmode", "fps", "vsync", "smoothing")
 
-    #: Первая строка настроек и шаг между ними
-    top = 150
+    #: Выше этого строки не поднимаются: там заголовок и версия файла
+    TOP = 150
+
+    #: Шаг между строками настроек
     step = 50
+
+    #: Ширина, под которую свёрстан экран: строки слева, кнопки справа, между
+    #: ними ровно столько, сколько нужно. Шире холста содержимое не
+    #: растягиваем, а ставим этой полосой по середине — иначе строки остаются
+    #: у левого края, а кнопки уезжают к правому, и на 3840 между ними
+    #: оказывалась тысяча пустых пикселей.
+    CONTENT_WIDTH = 1366
+
+    #: Опасная зона: высота и отступ её низа от низа холста. Высоту убавили,
+    #: когда прибавилась восьмая строка настроек: на холсте 768 строки и зона
+    #: сходились вплотную.
+    DANGER_HEIGHT = 150
+    DANGER_BOTTOM = 60
+
+    #: Сколько занимает строка настроек по высоте: кегль 50 плюс подстрочье
+    ROW_HEIGHT = 58
 
     #: Подписи для экрана. В config.json значения остаются английскими,
     #: чтобы сохранения от прошлых версий читались без миграции.
@@ -61,10 +80,13 @@ class Settings(Screen):
         # всё равно подменит ближайшим, а игрок будет думать, что выбрал его
         self.values_screensize = available_sizes(SETTING_VALUES["screensize"][0])
 
+        # Через get_setting, а не get_values: новая настройка приезжает в
+        # config.json со сменой версии, а до неё ключа в файле нет — и при
+        # самом первом запуске, когда файл только распакован, тоже
         for key in SETTING_VALUES:
             allowed, default = SETTING_VALUES[key]
             setattr(self, f"value_{key}",
-                    self.choice(allowed, get_values(self.path_config, key)[0], default))
+                    self.choice(allowed, get_setting(self.path_config, key, default), default))
 
         # Номер разрешения считаем по показанному списку, а не по полному:
         # он короче, и индекс из полного в него не попадает
@@ -107,6 +129,12 @@ class Settings(Screen):
         """Вертикальная позиция строки настроек по её номеру"""
         return self.top + self.step * index
 
+    def band(self):
+        """Полоса по середине холста, в которой стоит весь экран"""
+        width = min(self.size[0], self.CONTENT_WIDTH)
+
+        return pygame.Rect((self.size[0] - width) // 2, 0, width, self.size[1])
+
     @property
     def resizable_window(self):
         """Можно ли выбирать разрешение.
@@ -135,6 +163,7 @@ class Settings(Screen):
             "screensize": self.values_screensize[self.value_screensize],
             "screenmode": self.values_screenmode[self.value_screenmode],
             "fps": int(self.values_fps[self.value_fps]),
+            "volume": int(self.values_volume[self.value_volume]),
             "difficulty": self.values_difficulty[self.value_difficulty],
             "theme": self.values_theme[self.value_theme],
             "vsync": self.values_vsync[self.value_vsync],
@@ -153,6 +182,10 @@ class Settings(Screen):
 
         values = self.values()
         set_values(self.path_config, values)
+
+        # Громкость слышна сразу: окно ради неё не пересоздают, а звук
+        # должен отозваться на «Применить», а не после перезапуска
+        set_volume(values["volume"])
 
         # Окно пересоздаём, только если поменялось то, что его задаёт: иначе
         # «Применить» без единой правки гасило экран на пару секунд
@@ -186,7 +219,8 @@ class Settings(Screen):
                 and values["screensize"] != self.saved["screensize"])
 
     #: Настройки по порядку строк; у каждой пара стрелок
-    OPTIONS = ("screensize", "screenmode", "fps", "difficulty", "theme", "vsync", "smoothing")
+    OPTIONS = ("screensize", "screenmode", "fps", "volume", "difficulty", "theme",
+               "vsync", "smoothing")
 
     def build(self):
         """Расставить всё, что привязано к краям, под текущую ширину"""
@@ -197,28 +231,44 @@ class Settings(Screen):
         # за время, что экран открыт, не может.
         self.version = get_values(self.path_config, "version")[0]
 
+        # Всё на экране считается от этой полосы, а не от краёв холста
+        band = self.band()
+        self.left = band.x
+
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = pygame.Rect(band.x + 50, 100, band.width - 100, self.size[1] - 150)
 
         if not hasattr(self, "arrows"):
             self.add_sprites()
 
-        put_sprite(self.apply_button, self.size[0] - 350, self.size[1] - 150)
-        put_sprite(self.developers, self.size[0] - 350, self.size[1] - 250)
+        put_sprite(self.apply_button, band.right - 350, self.size[1] - 150)
+        put_sprite(self.developers, band.right - 350, self.size[1] - 250)
 
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
         # при узком окне та налезала на кнопки справа. Шире восьмисот не
         # растягиваем — иначе две кнопки разъезжаются по краям пустой рамки.
-        self.danger = pygame.Rect(100, self.size[1] - 260,
-                                  min(self.developers.rect.left - 120, 800), 200)
+        self.danger = pygame.Rect(band.x + 100,
+                                  self.size[1] - self.DANGER_BOTTOM - self.DANGER_HEIGHT,
+                                  min(self.developers.rect.left - band.x - 120, 800),
+                                  self.DANGER_HEIGHT)
+
+        # Строки стоят по середине того, что осталось между заголовком и
+        # опасной зоной. Прежде они начинались от верха, и на высоком холсте
+        # между ними и зоной зияла пустота в пол-экрана.
+        block = (len(self.OPTIONS) - 1) * self.step + self.ROW_HEIGHT
+        self.top = max(self.TOP, self.TOP + (self.danger.y - self.TOP - block) // 2)
+
+        for index, name in enumerate(self.OPTIONS):
+            for side, column in (("left", 450), ("right", 900)):
+                put_sprite(self.arrows[f"{side}_{name}"], band.x + column, self.row(index))
 
         # Рядом, если помещаются, иначе одна под другой
         if self.danger.width >= self.recovery_settings.rect.width * 2 + 40:
-            self.recovery_settings.rect.midleft = (self.danger.x + 15, self.danger.bottom - 45)
-            self.new_game.rect.midright = (self.danger.right - 15, self.danger.bottom - 45)
+            self.recovery_settings.rect.midleft = (self.danger.x + 15, self.danger.bottom - 35)
+            self.new_game.rect.midright = (self.danger.right - 15, self.danger.bottom - 35)
         else:
-            self.recovery_settings.rect.center = (self.danger.centerx, self.danger.bottom - 85)
-            self.new_game.rect.center = (self.danger.centerx, self.danger.bottom - 30)
+            self.recovery_settings.rect.center = (self.danger.centerx, self.danger.bottom - 60)
+            self.new_game.rect.center = (self.danger.centerx, self.danger.bottom - 20)
 
     def add_sprites(self):
         """Кнопки и стрелки выбора; ставятся один раз, дальше только двигаются"""
@@ -235,10 +285,10 @@ class Settings(Screen):
         #: «сторона_настройка» -> стрелка. Раньше на каждую из четырнадцати
         #: стрелок была своя ветка в разборе клика — по восемь строк каждая.
         self.arrows = {}
-        for index, name in enumerate(self.OPTIONS):
-            for side, column in (("left", 450), ("right", 900)):
+        for name in self.OPTIONS:
+            for side in ("left", "right"):
                 arrow = pygame.sprite.Sprite()
-                create_sprite(arrow, f"{side}_arrow.png", column, self.row(index), self.sprites)
+                create_sprite(arrow, f"{side}_arrow.png", 0, 0, self.sprites)
                 self.arrows[f"{side}_{name}"] = arrow
 
         self.developers = pygame.sprite.Sprite()
@@ -359,7 +409,12 @@ class Settings(Screen):
             ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]),
              white, white),
             ("FPS: ", str(self.values_fps[self.value_fps]), white, white),
-            ("Сложность: ", difficulty_name, white, difficulty_color),
+            ("Громкость: ", f"{self.values_volume[self.value_volume]}%", white, white),
+            # Сюжет несёт свою сложность в файле миссии, эта настройка его не
+            # касается — по одному слову «Сложность» этого было не понять.
+            # Длиннее подпись не делаем: на неё отведено 400 пикселей, а
+            # «Сложность боя с ботом» занимает 425 и лезет на значение
+            ("Сложность бота: ", difficulty_name, white, difficulty_color),
             ("Тема: ", self.label(self.values_theme[self.value_theme]), white, white),
             ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]), white, white),
             ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]),
@@ -373,15 +428,15 @@ class Settings(Screen):
         if self.needs_restart():
             note = get_font(custom_font(2), 25).render(
                 "смена разрешения потребует перезапуска игры", True, (255, 165, 0))
-            self.screen.blit(note, note.get_rect(midleft=(350, 75)))
+            self.screen.blit(note, note.get_rect(midleft=(self.left + 350, 75)))
 
-        text = [["Настройки", white, 50, 50, 50, 1],
-                [f"Версия конфигурационного файла: {self.version}", grey, 100,
+        text = [["Настройки", white, self.left + 50, 50, 50, 1],
+                [f"Версия конфигурационного файла: {self.version}", grey, self.left + 100,
                  self.panel.y + 10, 25, 2]]
 
         for index, (caption, value, caption_color, value_color) in enumerate(rows):
-            text.append([caption, caption_color, 100, self.row(index), 50, 1])
-            text.append([value, value_color, 500, self.row(index), 50, 2])
+            text.append([caption, caption_color, self.left + 100, self.row(index), 50, 1])
+            text.append([value, value_color, self.left + 500, self.row(index), 50, 2])
 
         for i in text:
             self.screen.blit(
