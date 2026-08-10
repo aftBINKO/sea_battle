@@ -195,7 +195,7 @@ print("=== список достижений ===")
 from data.python.achievements import (Achievements, ROW_MARGIN, ROW_STEP,
                                       ROW_NAME, ROW_PROGRESS)
 from data.python.draw import ROW_HEIGHT
-from data.python.assets import cover
+from data.python.assets import cover, custom_font, get_font
 
 shares, spans = {}, {}
 for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
@@ -219,7 +219,13 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
         bad.append(f"{width}x{height}: под списком пустует {spare} — "
                    f"влезла бы ещё строка")
     if list_screen.scrollbar.bar.colliderect(list_screen.title_page.rect):
-        bad.append(f"{width}x{height}: полоса наезжает на «Титульную»")
+        bad.append(f"{width}x{height}: полоса прокрутки наезжает на «Титульную»")
+
+    # Полоса выполнения вместе с подписью тоже не должна доставать до кнопки:
+    # она идёт по ширине списка, а кнопка стоит от правого края экрана
+    label = get_font(custom_font(1), 25).size("100%")[0]
+    if list_screen.progress_line.right + 25 + label > list_screen.title_page.rect.x:
+        bad.append(f"{width}x{height}: полоса выполнения наезжает на «Титульную»")
 
     share = list_screen.row_width / width
     shares[(width, height)] = share

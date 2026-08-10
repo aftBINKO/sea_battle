@@ -64,6 +64,11 @@ PROGRESS_HEIGHT = 25
 PROGRESS_LABEL = 110
 PROGRESS_RADIUS = 12
 
+#: Зазор от подписи с процентом до кнопки «Титульная». Полоса кончается там,
+#: где начинается это место: она идёт по ширине списка, а кнопка стоит от
+#: правого края экрана, и на узком экране полоса налезала на неё.
+PROGRESS_GAP = 25
+
 #: Полоска прогресса в карточке: размер, отступ от верха строки, кегль числа.
 #:
 #: Ширину берём с запасом до колонки «Награда»: между ними ROW_PROGRESS минус
@@ -237,9 +242,11 @@ class Achievements(Screen):
                       self.footer_sprites)
 
         # Полоса выполнения идёт под начинкой строк, оставляя справа место
-        # под подпись с процентом
+        # под подпись с процентом, но не дальше кнопки «Титульная»
+        room = min(self.content_width,
+                   self.title_page.rect.x - PROGRESS_GAP - self.content_x)
         self.progress_line = pygame.Rect(self.content_x, self.size[1] - 100,
-                                         max(1, self.content_width - PROGRESS_LABEL),
+                                         max(1, room - PROGRESS_LABEL),
                                          PROGRESS_HEIGHT)
 
         self.place_rows()
