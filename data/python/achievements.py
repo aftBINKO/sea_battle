@@ -141,9 +141,28 @@ class Achievements(Screen):
 
         return 0
 
+    def top_achievement(self):
+        """Достижение, стоящее сейчас первым в списке.
+
+        По нему возвращаются на прежнее место после титульной: список там
+        перечитывают заново, и номер строки к тому времени может означать
+        уже другое достижение.
+        """
+        if not self.achievements:
+            return None
+
+        return self.achievements[min(self.row, len(self.achievements) - 1)][
+            self.columns["id"]]
+
     def menu(self, focus=None):
-        """Меню достижений; focus — с какого достижения открыть список"""
-        self.row = self.row_of(focus) if focus is not None else 0
+        """Меню достижений; focus — с какого достижения открыть список.
+
+        Без focus прокрутку не трогаем: экран открывают повторно тем же
+        объектом, когда игрок сходил на титульную и вернулся, — и список
+        отматывался бы к началу.
+        """
+        if focus is not None:
+            self.row = self.row_of(focus)
 
         return super().menu()
 

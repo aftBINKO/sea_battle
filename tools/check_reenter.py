@@ -81,6 +81,43 @@ for name, make, expected in (("настройки", lambda: ProbeSettings(canvas
     if stuck:
         problems.append(f"{name}: второй заход вернулся сам, без события")
 
+# Место в списке достижений переживает поход на титульную. Из главного меню
+# туда ходят тем же объектом, поэтому достаточно не сбрасывать строку; с
+# плашки экран каждый раз новый, и run.py переносит на него номер достижения.
+holder.clear()
+clicking[0] = False
+
+page = ProbeAchievements(canvas, 200, path)
+frame[0] = 0
+try:
+    page.menu()
+except Done:
+    pass
+
+page.show_row(9)
+was, mark = page.row, page.top_achievement()
+
+frame[0] = 0
+try:
+    page.menu()
+except Done:
+    pass
+
+print(f"  тем же объектом: было {was}, стало {page.row}")
+if page.row != was:
+    problems.append(f"тем же объектом: список отмотался с {was} на {page.row}")
+
+fresh = ProbeAchievements(canvas, 200, path)
+frame[0] = 0
+try:
+    fresh.menu(focus=mark)
+except Done:
+    pass
+
+print(f"  новым объектом по достижению {mark}: строка {fresh.row}")
+if fresh.top_achievement() != mark:
+    problems.append(f"новым объектом: наверху {fresh.top_achievement()}, ждали {mark}")
+
 # Достижение за титры — при открытии экрана, не при создании объекта
 given = []
 About(canvas, 200, os.path.join(path, "config.json"), lambda *values: given.append(values))

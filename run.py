@@ -96,7 +96,16 @@ def run():
         Список читается заново: свежее достижение уже выполнено, и в старом
         объекте оно висело бы невыполненным да и не наверху списка.
         """
-        while Achievements(screen, fps, path).menu(focus=number) == "titles":
+        while True:
+            page = Achievements(screen, fps, path)
+            if page.menu(focus=number) != "titles":
+                break
+
+            # С титульной возвращаемся туда же, где стояли. Строку запомнить
+            # нельзя — список сейчас перечитают заново, — поэтому запоминаем
+            # само достижение
+            number = page.top_achievement()
+
             while Titles(screen, fps, path).menu() is not None:
                 pass
 
