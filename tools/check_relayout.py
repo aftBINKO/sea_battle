@@ -154,6 +154,45 @@ for name, (placed, hover, count), want in zip(("правая", "колесо", "
           f"{' — ' + '; '.join(bad) if bad else ''}")
     problems.extend(bad)
 
+# Кнопка «В бой» — единственная дорога с расстановки в партию, и её ветку
+# тоже правили: клик по кнопке больше не идёт дальше в корабли
+for name, shuffled in (("полный флот", True), ("неполный флот", False)):
+    def go_events(shuffled=shuffled):
+        frame[0] += 1
+
+        if frame[0] == 1 and shuffled:
+            return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)]
+        if frame[0] == 2:
+            return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                       pos=holder["self"].go.rect.center)]
+        if frame[0] > 6:
+            raise Done
+
+        return []
+
+    set_events(go_events, "custom_map")
+    frame[0] = 0
+    started = True
+    try:
+        Probe(canvas, 200, path, True)
+    except (Done, SystemExit):
+        started = False
+
+    game = holder["self"]
+    hands = sum(1 for ship in game.placement.ship_group if ship.hover)
+
+    bad = []
+    if started is not shuffled:
+        bad.append(f"«В бой» при {name}: экран "
+                   f"{'закрылся' if started else 'остался открыт'}")
+    if hands:
+        bad.append(f"«В бой» при {name}: клик подхватил {hands} корабля")
+
+    print(f"  «В бой», {name}: кораблей {game.placement.placed_count}, "
+          f"{'ушли в партию' if started else 'остались на расстановке'}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
 
 # --- бой -------------------------------------------------------------------
 
