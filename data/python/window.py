@@ -160,17 +160,19 @@ def closest_size(sizes, desktop):
 
 
 def match_desktop(path_config, sizes):
-    """Подобрать безрамочное окно под монитор — при самом первом запуске.
+    """Подобрать полноэкранный режим под монитор — при самом первом запуске.
 
     Прежде игра открывалась в окне 1366x768 независимо от монитора, и на
     большом экране первое, что видел игрок, — маленькое окно посередине.
+    Полноэкранный, а не безрамочный: безрамочное окно ниже монитора оставляет
+    по краям полосы рабочего стола.
     """
     desktops = pygame.display.get_desktop_sizes()
     if not desktops:
         return  # драйвер не сказал размера — оставляем как в эталоне
 
     set_values(path_config, {"screensize": closest_size(sizes, desktops[0]),
-                             "screenmode": "noframe"})
+                             "screenmode": "fullscreen"})
 
 
 def design_height(height):

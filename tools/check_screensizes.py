@@ -56,9 +56,9 @@ if default not in allowed:
     problems.append(f"исходное разрешение {default} не из списка")
 print(f"\n  разрешений {len(allowed)}, исходное {default}")
 
-# Первый запуск открывается безрамочно под нынешний монитор: берём самое
-# большое из тех, что в него влезают. Прежде игра начиналась окном 1366x768
-# независимо от экрана.
+# Первый запуск открывается во весь экран под нынешний монитор: берём самое
+# большое из разрешений, какое в него влезает. Прежде игра начиналась окном
+# 1366x768 независимо от экрана.
 print()
 print("=== подбор под монитор при первом запуске ===")
 for desktop, want in (((1920, 1080), "1920x1080"),
@@ -82,6 +82,24 @@ for desktop, want in (((1920, 1080), "1920x1080"),
     print(f"  монитор {desktop[0]}x{desktop[1]}: окно {got}"
           f"{' — ' + '; '.join(bad) if bad else ''}")
     problems.extend(bad)
+
+# И режим при этом полноэкранный: безрамочное окно ниже монитора оставило бы
+# по краям полосы рабочего стола
+import tempfile
+
+from data.python.saves import extract_files, get_values, package
+from data.python.window import match_desktop
+
+fresh = tempfile.mkdtemp(prefix="sea-battle-first-")
+extract_files(package(), fresh, a=True)
+first = os.path.join(fresh, "config.json")
+
+match_desktop(first, list(SCREEN_SIZES))
+mode, size = get_values(first, "screenmode", "screensize")
+
+print(f"  первый запуск: режим {mode}, разрешение {size}")
+if mode != "fullscreen":
+    problems.append(f"первый запуск в режиме {mode}, ждали fullscreen")
 
 # Размер, до которого игрок растянул окно мышью, переживает перезапуск.
 # Настройкой он не задаётся и потому никуда не попадал: окно каждый раз
