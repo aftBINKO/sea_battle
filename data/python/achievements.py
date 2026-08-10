@@ -9,7 +9,7 @@ from .screen import Screen
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, scroll_width,
                    Scrollbar, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT)
-from .assets import cover, by_height, load_image, custom_font, get_font, fit_size
+from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
 from .saves import set_statistic, get_values
 
@@ -24,6 +24,17 @@ TITLES_FOOTER = 50
 
 #: Шаг между строками списка: высота строки плюс зазор
 ROW_STEP = 175
+
+#: Сверху над списком оставлено место под заголовок.
+#:
+#: Раньше там лежала картинка mat_2 — и такая же mat_3 внизу. Обе оказались
+#: попиксельными копиями соответствующих полос самого fon_4: ни затемнения,
+#: ни рамки, отношение цветов ровно единица. Пока фон растягивали под окно,
+#: они с ним совпадали; с тех пор как фон обрезается по краям, а полосы всё
+#: так же тянулись во всю ширину, на их границах пошёл разрыв картинки.
+#: Ничего, кроме этого разрыва, они не давали: список за их края не выходит,
+#: закрывать им нечего.
+LIST_TOP = 150
 
 #: Поле от края холста до строки. Строка занимает всё, что между полями:
 #: раньше её ширина упиралась в потолок, посчитанный по высоте холста —
@@ -96,13 +107,8 @@ class Achievements(Screen):
             len(list(filter(lambda q: q[self.columns["progress"]] == 1,
                             self.achievements))) / len(self.achievements) * 100)
 
-        # Верхняя полоса лежит поверх списка, нижняя — под ним: строки должны
-        # уходить под заголовок, но не прятаться за нижним затемнением
-        self.header_sprites = pygame.sprite.Group()
         self.footer_sprites = pygame.sprite.Group()
         self.progress_sprites = pygame.sprite.Group()
-        self.top_band = pygame.sprite.Sprite()
-        self.bottom_band = pygame.sprite.Sprite()
         self.title_page = pygame.sprite.Sprite()
         self.progress_line = pygame.sprite.Sprite()
 
@@ -144,21 +150,6 @@ class Achievements(Screen):
         self.row_x = ROW_MARGIN
         self.row_width = max(1, self.size[0] - 2 * ROW_MARGIN - reserve)
 
-        # Полосы сверху и снизу — рисованные картинки, их тянем по ширине:
-        # родной размер у них ровно под 1366 или 1920, и при другой ширине
-        # справа оставалась дыра.
-        top, top_scale = by_height("mat_2", self.size[1])
-        bottom, bottom_scale = by_height("mat_3", self.size[1])
-        self.top_band.image = pygame.transform.scale(
-            top, (self.size[0], round(top.get_height() * top_scale)))
-        self.top_band.rect = self.top_band.image.get_rect()
-        self.header_sprites.add(self.top_band)
-
-        self.bottom_band.image = pygame.transform.scale(
-            bottom, (self.size[0], round(bottom.get_height() * bottom_scale)))
-        self.bottom_band.rect = self.bottom_band.image.get_rect(
-            topleft=(0, self.size[1] - self.bottom_band.image.get_height()))
-        self.footer_sprites.add(self.bottom_band)
         create_sprite(self.title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
                       self.footer_sprites)
 
@@ -181,16 +172,12 @@ class Achievements(Screen):
     def place_rows(self):
         """Где начинается список и сколько строк в него влезает.
 
-        Верх — сразу под верхней полосой. Раньше отступ был числом 150 —
-        высотой полосы, одинаковой на 768 и 1080. На высоте, под которую
-        полосу не рисовали, она растягивается, и первая строка уезжала под неё.
-
-        Низ отмеряем по полосе выполнения, а не по нижнему затемнению: оно
-        тянется вместе с высотой холста и на 1341 занимает уже три сотни
-        пикселей. Строки, попавшие под него, просто пропадали — на глаз место
-        под ними оставалось свободным.
+        Низ отмеряем по полосе выполнения, а не по нижнему затемнению, каким
+        он был раньше: то тянулось вместе с высотой холста и на 1341 занимало
+        уже три сотни пикселей. Строки, попавшие под него, просто пропадали —
+        на глаз место под ними оставалось свободным.
         """
-        self.list_top = self.top_band.image.get_height()
+        self.list_top = LIST_TOP
         self.list_bottom = self.size[1] - 100
 
         # Зазор последней строке не нужен: он идёт после неё
@@ -323,8 +310,6 @@ class Achievements(Screen):
                                           reward_x, y + 100, 25, 1])
             y += ROW_STEP
 
-        # Нижнее затемнение уходит под список: оно тянется вместе с высотой
-        # холста и накрывало собой строки, под которыми на глаз ещё было место
         self.footer_sprites.draw(self.screen)
         self.progress_sprites.draw(self.screen)
 
@@ -341,8 +326,6 @@ class Achievements(Screen):
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)
 
-        # Крестик рисуется последним из полос: он лежит поверх верхней
-        self.header_sprites.draw(self.screen)
         self.sprites.draw(self.screen)
 
         for j in text:

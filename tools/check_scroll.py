@@ -194,6 +194,7 @@ print("=== список достижений ===")
 
 from data.python.achievements import Achievements, ROW_MARGIN, ROW_STEP
 from data.python.draw import ROW_HEIGHT
+from data.python.assets import cover
 
 shares = {}
 for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
@@ -222,8 +223,29 @@ for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
     share = list_screen.row_width / width
     shares[(width, height)] = share
 
+    # Свободные от карточек полосы кадра должны совпадать с обрезанным фоном
+    # пиксель в пиксель. Пока сверху и снизу клали картинки mat_2 и mat_3 —
+    # копии фона, растянутые во всю ширину, — на их границах фон рвался.
+    # Холст чистим, а образец кладём на такой же чёрный: у fon_4 местами
+    # альфа чуть меньше 255, поэтому цвет зависит от того, что лежало под
+    # ним, и сравнение расходилось бы на пару единиц там, где ничего не рвётся
+    canvas.fill((0, 0, 0))
+    list_screen.paint()
+
+    clean = pygame.Surface((width, height))
+    clean.blit(cover("fon_4.png", (width, height)), (0, 0))
+
+    torn = 0
+    for probe in (20, tail + 12):
+        for x in range(400, width, 17):
+            if canvas.get_at((x, probe))[:3] != clean.get_at((x, probe))[:3]:
+                torn += 1
+    if torn:
+        bad.append(f"{width}x{height}: фон разошёлся в {torn} точках")
+
     print(f"  {width}x{height}: строк {seen}, список {top}..{bottom}, "
-          f"остаётся {spare}, карточка {share:.0%} ширины"
+          f"остаётся {spare}, карточка {share:.0%} ширины, фон "
+          f"{'рвётся' if torn else 'цел'}"
           f"{' — ' + '; '.join(bad) if bad else ''}")
     problems.extend(bad)
 
