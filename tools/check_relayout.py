@@ -209,8 +209,18 @@ def battle_events():
     return []
 
 
+class Ended:
+    """Экран завершения не запускаем; бой спрашивает у него, куда дальше"""
+
+    outcome = None
+
+    def __init__(self, *args, **values):
+        pass
+
+
 set_events(battle_events, "play")
-play.GameOver = lambda *a, **k: None
+play.GameOver = Ended
+
 frame[0] = 0
 resize(1366)
 try:

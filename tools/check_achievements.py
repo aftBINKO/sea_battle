@@ -69,7 +69,18 @@ set_events(events, "custom_map", "play")
 #: Экран завершения не запускаем, но записываем, с каким трофеем его звали:
 #: достижение за режим выдаёт теперь он, а не главный цикл после закрытия
 opened = []
-play.GameOver = lambda *a, **k: opened.append(k.get("trophy"))
+
+
+class Ended:
+    """Заглушка экрана завершения; бой спрашивает у неё, куда идти дальше"""
+
+    outcome = None
+
+    def __init__(self, *args, **values):
+        opened.append(values.get("trophy"))
+
+
+play.GameOver = Ended
 
 #: Достижение за дошедшую до конца партию с ботом
 TROPHY = 36

@@ -235,6 +235,24 @@ class Cell(pg.sprite.Sprite):
                 state.open_cell_player.append(self.pos)
 
 
+#: Кнопка возврата к заданию на экране завершения: кегль, поля по бокам,
+#: толщина рамки, наименьшая ширина и зазор до соседней кнопки.
+#:
+#: Рисуется, а не берётся картинкой: надписи у победы и поражения разные, а
+#: готовые кнопки все одной ширины в 250 пикселей, и «Повторить попытку» в
+#: неё не влезает. Вид тот же — белая рамка в три пикселя и надпись внутри.
+AGAIN_TEXT = 40
+AGAIN_PAD = 35
+AGAIN_BORDER = 3
+AGAIN_MIN = 250
+AGAIN_GAP = 30
+
+#: Что предлагаем после сюжетной партии: победа ведёт к следующему заданию,
+#: поражение — к тому же самому
+AGAIN_WIN = "Продолжить"
+AGAIN_LOSS = "Повторить попытку"
+
+
 class GameOver(Screen):
     """Завершение игры"""
 
@@ -279,6 +297,12 @@ class GameOver(Screen):
         self.in_main_menu = pg.sprite.Sprite()
         create_sprite(self.in_main_menu, "in_main_menu.png", 0, 0, self.sprites)
 
+        # Вернуться к заданию предлагаем только в сюжете: у боя с ботом и
+        # фермы задания нет, возвращаться некуда
+        self.again = None
+        if mission is not None:
+            self.again = AGAIN_WIN if win else AGAIN_LOSS
+
         #: Счёт набегает на глазах, а не появляется готовым
         self.shown = 0
 
@@ -298,13 +322,29 @@ class GameOver(Screen):
         return texts
 
     def build(self):
-        """Фон, подложка и кнопка возврата — всё от размера холста"""
+        """Фон, подложка и кнопки — всё от размера холста"""
         self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = pg.Rect(50, 50, self.size[0] - 100, self.size[1] - 100)
 
-        put_sprite(self.in_main_menu, self.size[0] // 2 - 125, self.size[1] - 150)
+        self.again_font = get_font(custom_font(1), AGAIN_TEXT)
+        self.again_rect = None
+
+        row, top = self.in_main_menu.rect.width, self.size[1] - 150
+        if self.again is not None:
+            self.again_rect = pg.Rect(
+                0, top,
+                max(AGAIN_MIN, self.again_font.size(self.again)[0] + AGAIN_PAD * 2),
+                self.in_main_menu.rect.height)
+            row += self.again_rect.width + AGAIN_GAP
+
+        left = self.size[0] // 2 - row // 2
+        if self.again_rect is not None:
+            self.again_rect.x = left
+            left += self.again_rect.width + AGAIN_GAP
+
+        put_sprite(self.in_main_menu, left, top)
         self.texts = self.result_texts()
 
     def on_close(self, event):
@@ -312,9 +352,15 @@ class GameOver(Screen):
         pg.mixer.Sound(self.enter).play()
 
     def handle(self, event):
-        """Кнопка «В главное меню» закрывает экран наравне с Enter"""
-        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
-                and self.in_main_menu.rect.collidepoint(event.pos):
+        """Кнопки закрывают экран наравне с Enter, но ведут в разные места"""
+        if not (event.type == pg.MOUSEBUTTONDOWN and event.button == 1):
+            return
+
+        if self.again_rect is not None and self.again_rect.collidepoint(event.pos):
+            self.on_close(event)
+            self.close("mission")
+
+        elif self.in_main_menu.rect.collidepoint(event.pos):
             self.on_close(event)
             self.close()
 
@@ -324,6 +370,11 @@ class GameOver(Screen):
         draw_panel(self.screen, self.panel)
 
         self.sprites.draw(self.screen)
+
+        if self.again_rect is not None:
+            pg.draw.rect(self.screen, (255, 255, 255), self.again_rect, AGAIN_BORDER)
+            caption = self.again_font.render(self.again, True, (255, 255, 255))
+            self.screen.blit(caption, caption.get_rect(center=self.again_rect.center))
 
         for text in self.texts:
             self.screen.blit(text[0], text[1])
@@ -353,6 +404,10 @@ class PlayWithBot(Screen):
         #: Дошла ли партия до конца. Достижения за режим выдаются по нему:
         #: раньше их получали за один заход на расстановку и выход оттуда.
         self.finished = False
+
+        #: Чем кончился экран завершения: "mission" — игрок попросил вернуться
+        #: к заданию, а не в главное меню
+        self.ending = None
 
         #: Достижение за дошедшую до конца партию — у каждого режима своё.
         #: Едет на экран завершения: там его и выдают, а не по возвращении
@@ -530,9 +585,13 @@ class PlayWithBot(Screen):
             self.xp = 0
 
         self.finished = True
-        self.close(GameOver(self.screen, self.fps, self.path, win, state.hits_by_player,
-                            self.xp, self.difficulty, mission=self.mission,
-                            trophy=self.trophy))
+
+        over = GameOver(self.screen, self.fps, self.path, win, state.hits_by_player,
+                        self.xp, self.difficulty, mission=self.mission,
+                        trophy=self.trophy)
+        self.ending = over.outcome
+
+        self.close(over)
 
     def paint(self):
         """Оба поля со всем, что на них стоит"""

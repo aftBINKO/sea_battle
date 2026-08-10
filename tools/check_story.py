@@ -12,7 +12,7 @@
 import os
 import sys
 
-from harness import report, resize, set_events, start
+from harness import Done, report, resize, set_events, start
 
 import pygame
 
@@ -77,6 +77,75 @@ for number, mode, buttons in (("5", "normal", 1), ("8", "choice", 2), ("8b", "te
 
     for _ in range(4):  # прокручиваем, чтобы следующая смена было что сбрасывать
         mission.scroll(1)
+
+print()
+print("=== кнопки на экране завершения ===")
+
+# Прошлая проверка оставила в сохранении 8b, а экран завершения досчитывает
+# номер задания: на конце сюжета его не трогают, но здесь мы играем со второго
+set_values(statistic, {"mission": "2"})
+
+held = {}
+frame = [0]
+aim = [None]
+
+
+class Ending(play.GameOver):
+    """Экран завершения нужен целиком: у него спрашивают, куда он ведёт"""
+
+    def paint(self):
+        held["self"] = self
+        super().paint()
+
+
+def press():
+    """Жмём на кнопку, как только экран нарисовал первый кадр"""
+    frame[0] += 1
+    if frame[0] > 40:
+        raise Done
+
+    if frame[0] == 2 and "self" in held and aim[0] is not None:
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=aim[0](held["self"]))]
+
+    return []
+
+
+set_events(press, "play")
+
+CASES = (
+    ("победа, «Продолжить»", True, "2", lambda s: s.again_rect.center, "mission"),
+    ("поражение, «Повторить попытку»", False, "2", lambda s: s.again_rect.center, "mission"),
+    ("победа, «На главное меню»", True, "2", lambda s: s.in_main_menu.rect.center, None),
+    ("ферма: задания нет", None, None, None, None),
+)
+
+for name, win, number, spot, expected in CASES:
+    frame[0], aim[0] = 0, spot
+    held.clear()
+    set_values(statistic, {"mission": "2"})
+
+    try:
+        Ending(canvas, 200, path, win, 14, 300, 3, mission=number)
+    except (Done, SystemExit):
+        pass
+
+    over = held["self"]
+    bad = []
+    if over.outcome != expected:
+        bad.append(f"{name}: исход {over.outcome!r} вместо {expected!r}")
+    # У партии без задания кнопки возврата быть не должно
+    if (over.again is None) != (number is None):
+        bad.append(f"{name}: кнопка {over.again!r} при задании {number!r}")
+    # И кнопки не налезают друг на друга
+    if over.again_rect is not None and over.again_rect.colliderect(over.in_main_menu.rect):
+        bad.append(f"{name}: кнопки наезжают друг на друга")
+
+    print(f"  {name}: кнопка {over.again!r}, исход {over.outcome!r}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
+set_events(nothing, "custom_map", "play")
 
 print()
 print("=== уход с расстановки ===")

@@ -247,9 +247,9 @@ def run():
 by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
                                    get_values(path_statistic, "mission")[0], "Андрей")
 
-                # Партию довели до конца — уходим в меню. Ушли крестиком —
-                # возвращаемся к описанию задания
-                if game.finished:
+                # Ушли крестиком или попросили с экрана завершения продолжить —
+                # возвращаемся к описанию задания. Иначе в главное меню
+                if game.finished and game.ending != "mission":
                     break
 
         elif result == "Titles":
