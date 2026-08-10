@@ -250,7 +250,11 @@ class Ship(pg.sprite.Sprite):
     def update(self, screen, event):
         state = self.placement
 
-        if event.type == pg.MOUSEBUTTONDOWN and self.rect.collidepoint(event.pos):
+        # Берут корабль только левой кнопкой. Пока проверяли одно нажатие,
+        # его снимали с поля и правой, и средней, и колесом мыши: колесо
+        # приходит той же MOUSEBUTTONDOWN, только с номером 4 или 5.
+        if event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
+                and self.rect.collidepoint(event.pos):
             if self.installed_map:
                 self.unplace()
 
@@ -259,7 +263,7 @@ class Ship(pg.sprite.Sprite):
             self.hover_y = self.rect.y - event.pos[1]
 
         if not self.installed_map:
-            if event.type == pg.MOUSEBUTTONUP and self.hover:
+            if event.type == pg.MOUSEBUTTONUP and event.button == 1 and self.hover:
                 state.cell_group.update(0, self.segment_points(), 1)
                 del state.hovered_cells[:]
 

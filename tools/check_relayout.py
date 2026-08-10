@@ -1,8 +1,11 @@
-"""Расстановка и бой переживают растягивание окна.
+"""Расстановка и бой переживают растягивание окна и посторонние кнопки мыши.
 
 Спрайты поля свёрстаны в пикселях, поэтому при смене ширины собираются
 заново. Ход партии при этом хранится клетками — проверяем, что после
 пересборки на новой сетке оказывается ровно то же самое.
+
+Заодно смотрим, что корабль берут с поля одной левой кнопкой: пока проверяли
+просто нажатие, его снимали и правой, и колесом мыши.
 """
 import random
 import sys
@@ -98,6 +101,58 @@ if final != holder.get("fleet"):
     problems.append("расстановка изменилась при пересборке")
 print(f"  расстановка сохранилась: {'да' if final == holder.get('fleet') else 'НЕТ'} "
       f"({len(final)} кораблей после закрытия экрана)")
+
+
+# --- посторонние кнопки мыши -----------------------------------------------
+
+# Корабль берут левой кнопкой. Пока проверяли одно нажатие, его снимали с поля
+# и правой, и колесом: колесо приходит той же MOUSEBUTTONDOWN, номером 4 или 5.
+taken = []
+picked = [None]
+
+
+def button_events():
+    """Тычем в поставленный корабль правой, колесом и наконец левой"""
+    frame[0] += 1
+
+    if frame[0] == 1:
+        return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)]
+
+    game = holder["self"]
+    if frame[0] in (2, 4, 6):
+        picked[0] = next(ship for ship in game.placement.ship_group if ship.installed_map)
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN,
+                                   button={2: 3, 4: 5, 6: 1}[frame[0]],
+                                   pos=picked[0].rect.center)]
+
+    if frame[0] in (3, 5, 7):
+        taken.append((picked[0].installed_map, picked[0].hover,
+                      game.placement.placed_count))
+        if frame[0] == 7:
+            raise Done
+
+    return []
+
+
+set_events(button_events, "custom_map")
+frame[0] = 0
+resize(1366)
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+for name, (placed, hover, count), want in zip(("правая", "колесо", "левая"), taken,
+                                              (True, True, False)):
+    bad = []
+    if placed is not want:
+        bad.append(f"{name}: корабль {'сняли' if want else 'не сняли'} с поля")
+    if hover is not (not want):
+        bad.append(f"{name}: корабль {'взяли' if want else 'не взяли'} в руку")
+
+    print(f"  {name} кнопка: на поле {placed}, в руке {hover}, кораблей {count}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
 
 
 # --- бой -------------------------------------------------------------------

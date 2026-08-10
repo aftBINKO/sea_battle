@@ -1060,39 +1060,3 @@ class Play(Screen):
             self.title_font.render(
                 get_values(self.mission_file, "name")[0], True, (255, 255, 255)),
             (self.window.x + self.side, self.window.y + self.pad))
-
-
-class Board:
-    def __init__(self, screen, fps):
-        self.screen = screen
-        self.fps = fps
-
-        # Берём используемую часть холста, а не всю поверхность: она шире
-        # видимой области, и вёрстка по ней уезжала за край экрана.
-        self.width, self.height = design_size()
-
-        self.co = int(self.width * 0.02)
-        self.size = int(self.width * 0.035)
-        self.font = get_font(None, int(self.size * 0.8))
-        self.clock = pg.time.Clock()
-
-    def map_draw(self, x, y):
-
-        slo = list("АБВГДЕЁЖЗИ")
-
-        for i in range(10):
-            text = self.font.render(str(i), True, (255, 255, 255))
-            self.screen.blit(text, (i * self.size + x + 15 + self.co, 3 + y))
-
-        for i, pp in enumerate(slo):
-            text = self.font.render(pp, True, (255, 255, 255))
-            self.screen.blit(text, (x, i * self.size + y + 10 + self.co))
-
-        for i in range(10):
-            for g in range(10):
-                pg.draw.rect(self.screen, (255, 255, 255), (i * self.size + x + self.co,
-                                                        g * self.size + y + self.co,
-                                                        self.size, self.size), 1)
-        pg.draw.rect(self.screen, (255, 255, 255), (x + self.co,
-                                                y + self.co,
-                                                self.size * 10, self.size * 10), 4)
