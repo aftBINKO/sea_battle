@@ -191,6 +191,11 @@ SETTING_VALUES = {
 }
 
 
+#: Настройки, от которых зависит, каким окном откроется игра. Потеряв их,
+#: запуск подбирает режим под монитор заново — как при самом первом.
+SCREEN_SETTINGS = ("screensize", "screenmode")
+
+
 def repair_settings(path_config):
     """Заменить незнакомые значения настроек исходными, вернуть их имена"""
     values = get_values(path_config, a=True, d=True)
@@ -242,6 +247,11 @@ def repair_saves(path, archive, names):
     переписывается после каждой партии, и файл, оборванный на середине
     записи (выключили питание, снял процесс), ронял игру на старте с
     JSONDecodeError. Починить это из игры было нельзя — она не запускалась.
+
+    Возвращает испорченные файлы и признак того, что настройки экрана
+    потерялись: config.json подменили эталонным или его значения сбросили.
+    По этому признаку запуск подбирает режим под монитор заново — иначе
+    после починки игрок оказывался в окне 1366x768 на любом мониторе.
     """
     # Хвосты от записи, оборванной вместе с игрой: сама запись их подменой
     # убирает, но упавший процесс оставляет их лежать у игрока в папке
@@ -249,12 +259,13 @@ def repair_saves(path, archive, names):
         if leftover.endswith(".tmp"):
             os.unlink(os.path.join(path, leftover))
 
-    broken = []
+    broken, restored = [], []
     for name in names:
         target = os.path.join(path, name)
 
         if not os.path.isfile(target):
             extract_files(archive, path, name)
+            restored.append(name)
             continue
 
         try:
@@ -272,12 +283,15 @@ def repair_saves(path, archive, names):
             print(f"{name} повреждён ({error}), восстанавливаем исходный")
             extract_files(archive, path, name)
             broken.append(name)
+            restored.append(name)
 
     fixed = repair_settings(os.path.join(path, "config.json"))
     if fixed:
         print(f"настройки с неизвестными значениями сброшены: {', '.join(fixed)}")
 
-    return broken
+    screen_lost = "config.json" in restored or any(key in fixed for key in SCREEN_SETTINGS)
+
+    return broken, screen_lost
 
 
 def sync_achievement_texts(path_achievements, archive):

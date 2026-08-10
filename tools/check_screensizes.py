@@ -101,6 +101,43 @@ print(f"  первый запуск: режим {mode}, разрешение {si
 if mode != "fullscreen":
     problems.append(f"первый запуск в режиме {mode}, ждали fullscreen")
 
+# Восстановление настроек — тот же случай: режим с разрешением взялись бы из
+# эталона, то есть окном 1366x768 на любом мониторе. Игра должна понять, что
+# их потеряли, и подобрать заново.
+print()
+print("=== после восстановления настроек ===")
+
+from data.python.saves import repair_saves, set_values
+
+FILES = ("config.json", "achievements.sqlite", "statistic.json")
+
+
+def spoiled(make):
+    """Свежая папка сохранения, которую портят перед проверкой"""
+    folder = tempfile.mkdtemp(prefix="sea-battle-repair-")
+    extract_files(package(), folder, a=True)
+    make(os.path.join(folder, "config.json"))
+
+    return folder
+
+
+CASES = (
+    ("всё цело", lambda config: None, False),
+    ("конфиг испорчен", lambda config: open(config, "w").write("{"), True),
+    ("конфига нет", os.unlink, True),
+    ("сброшен режим экрана",
+     lambda config: set_values(config, {"screenmode": "чтоугодно"}), True),
+    ("сброшена только тема",
+     lambda config: set_values(config, {"theme": "чтоугодно"}), False),
+)
+
+for name, spoil, want in CASES:
+    _broken, lost = repair_saves(spoiled(spoil), package(), FILES)
+
+    print(f"  {name}: настройки экрана {'потеряны' if lost else 'на месте'}")
+    if lost is not want:
+        problems.append(f"{name}: потеряны = {lost}, ждали {want}")
+
 # Размер, до которого игрок растянул окно мышью, переживает перезапуск.
 # Настройкой он не задаётся и потому никуда не попадал: окно каждый раз
 # открывалось прежним.

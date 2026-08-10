@@ -45,13 +45,15 @@ def run():
         path, ach), os.path.join(path, stat)
 
     first_run = not os.path.isdir(path)
+    screen_lost = False
+
     if first_run:
         os.mkdir(path)
         extract_files(archive, path, a=True)
     else:
         # Проверяем не только наличие, но и читаемость: испорченный файл
         # сохранения раньше не давал игре запуститься вовсе.
-        repair_saves(path, archive, (cfg, ach, stat))
+        _broken, screen_lost = repair_saves(path, archive, (cfg, ach, stat))
 
         # Названия достижений могли поменяться в новой версии игры
         sync_achievement_texts(path_achievements, archive)
@@ -62,11 +64,12 @@ def run():
 
     pygame.mixer.init()
 
-    # Первый запуск: открываемся во весь экран под нынешний монитор. Раньше
-    # игра начиналась окном 1366x768 независимо от того, какой экран у игрока.
+    # Открываемся во весь экран под нынешний монитор — при первом запуске и
+    # после восстановления настроек: и там и там режим с разрешением взялись
+    # бы из эталона, то есть окном 1366x768 на любом мониторе.
     # Разрешения берём те, что монитор правда умеет: чужое система молча
     # подменит ближайшим, и настройка разойдётся с картинкой.
-    if first_run:
+    if first_run or screen_lost:
         match_desktop(path_config, available_sizes(SCREEN_SIZES))
 
     screen, fps = create_window(path)  # создаём окно
