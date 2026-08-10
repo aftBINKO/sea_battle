@@ -7,8 +7,6 @@ from .custom_map import Customization, cell_free
 from .achievements import recount
 from .screen import Screen
 import pygame as pg
-import array
-import math
 import os
 import random
 
@@ -31,32 +29,6 @@ TURN_COLOR = (0, 170, 70)
 TURN_INFLATE = 18
 TURN_BORDER = 6
 TURN_RADIUS = 8
-
-#: Отказ: два коротких нисходящих тона. Готового звука для него нет, а
-#: заводить файл ради ста шестидесяти миллисекунд незачем — собираем сами.
-DENIED_TONES = ((220, 70), (165, 90))
-DENIED_VOLUME = 9000
-
-
-def denied_sound():
-    """Короткий звук «сейчас нельзя»; None, если микшер не запущен"""
-    started = pg.mixer.get_init()
-    if not started:
-        return None
-
-    frequency, _size, channels = started
-    samples = array.array("h")
-
-    for hz, ms in DENIED_TONES:
-        count = int(frequency * ms / 1000)
-        for i in range(count):
-            # Плавные края: без них тон начинается и обрывается щелчком
-            fade = min(1.0, i / (count * 0.15), (count - i) / (count * 0.3))
-            value = int(DENIED_VOLUME * fade * math.sin(2 * math.pi * hz * i / frequency))
-            samples.extend([value] * channels)
-
-    return pg.mixer.Sound(buffer=samples.tobytes())
-
 
 class Battle:
     """Ход партии: чей ход, кто куда стрелял, что уже потоплено.
@@ -452,9 +424,6 @@ class PlayWithBot(Screen):
         #: с последним ходом, прежде чем открыть экран завершения
         self.over_at = None
 
-        #: Звук отказа собирается один раз: в нём семь тысяч отсчётов
-        self.denied = denied_sound()
-
         #: Достижение за дошедшую до конца партию — у каждого режима своё.
         #: Едет на экран завершения: там его и выдают, а не по возвращении
         #: в главное меню.
@@ -613,10 +582,11 @@ class PlayWithBot(Screen):
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
 
         # Не свой ход — клик по чужому полю пропадал молча, и понять, почему
-        # ничего не произошло, было неоткуда
+        # ничего не произошло, было неоткуда. Щёлкаем тем же звуком, каким
+        # отзываются кнопки: он и есть в игре звук «нажатие принято»
         elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
-                and self.layout_bot.rect.collidepoint(event.pos) and self.denied is not None:
-            self.denied.play()
+                and self.layout_bot.rect.collidepoint(event.pos):
+            self.sound.play()
 
     def bot_turn(self):
         """Ход бота и проверка победы — вне разбора событий.
