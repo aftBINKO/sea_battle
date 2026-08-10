@@ -156,10 +156,23 @@ def draw(surface, size):
         text_left += width + PAD
 
     room = plate.right - PAD - text_left
-    for line, size_, offset in ((_push["subtitle"], 20, 32), (_push["name"], 30, 66)):
+
+    if _push["count"] > 1:
+        # У пачки главное — само число, поэтому оно идёт первым, а подсказка
+        # под ним. И обе строки по середине: значка рядом нет, и текст,
+        # прижатый к левому краю, висел бы на плашке криво.
+        lines = ((_push["name"], 30, 34), (_push["subtitle"], 20, 68))
+    else:
+        lines = ((_push["subtitle"], 20, 32), (_push["name"], 30, 66))
+
+    for line, size_, offset in lines:
         font = get_font(custom_font(2), fit_size(line, custom_font(2), size_, room, minimum=12))
         text = font.render(line, True, (255, 255, 255))
-        surface.blit(text, text.get_rect(midleft=(text_left, plate.y + offset)))
+
+        if _push["count"] > 1:
+            surface.blit(text, text.get_rect(center=(plate.centerx, plate.y + offset)))
+        else:
+            surface.blit(text, text.get_rect(midleft=(text_left, plate.y + offset)))
 
 
 set_overlay(draw, click)
