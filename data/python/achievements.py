@@ -64,6 +64,18 @@ PROGRESS_HEIGHT = 25
 PROGRESS_LABEL = 110
 PROGRESS_RADIUS = 12
 
+#: Полоска прогресса в карточке: размер, отступ от верха строки, кегль числа.
+#:
+#: Ширину берём с запасом до колонки «Награда»: между ними ROW_PROGRESS минус
+#: ROW_REWARD, то есть 160 пикселей. Цвета свои, а не ROW_COLORS: карточка
+#: невыполненного достижения сама того же серого, и жёлоб на ней пропал бы.
+CARD_BAR = (140, 32)
+CARD_BAR_TOP = 50
+CARD_BAR_RADIUS = 16
+CARD_BAR_TEXT = 24
+CARD_BAR_TRACK = (0, 0, 0, 160)
+CARD_BAR_FILL = (0, 140, 0, 255)
+
 #: Отступы внутри начинки: от её левого края к номеру, рамке и названию,
 #: от правого — к колонкам «Прогресс» и «Награда»
 ROW_NUMBER = 25
@@ -316,7 +328,7 @@ class Achievements(Screen):
             ["Достижения", (255, 255, 255), 50, 50, 50, 1],
             [f"{self.completed}%", (255, 255, 255), self.progress_line.right + 25,
              self.size[1] - 100, 25, 1]], []
-        rows = []
+        rows, bars = [], []
         row_x, row_width = self.row_x, self.row_width
 
         # Всё, что внутри строки, отсчитывается от начинки, а не от краёв
@@ -358,6 +370,11 @@ class Achievements(Screen):
             name_size = fit_size(name, custom_font(1), 50, space)
             note_size = fit_size(note, custom_font(2), 20, space)
 
+            # Прогресс — полоской, а не числом: по ней с одного взгляда видно,
+            # насколько достижение близко. Само число подписано внутри —
+            # точное значение никуда не делось
+            bars.append((pygame.Rect(progress_x, y + CARD_BAR_TOP, *CARD_BAR), progress))
+
             text_achievements.extend([[str(i), (255, 255, 255), content_x + ROW_NUMBER,
                                        y + 25, 50, 1],
                                       [name, (255, 255, 255), name_x, y + 25,
@@ -365,8 +382,6 @@ class Achievements(Screen):
                                       [note, (192, 192, 192), name_x, y + 100,
                                        note_size, 2],
                                       ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
-                                      [f"{int(progress * 100)}%", (255, 255, 255),
-                                       progress_x, y + 45, 40, 1],
                                       ["Награда", (192, 192, 192), reward_x, y + 10, 25, 2],
                                       [f"{achievement[self.columns['experience']]} XP", (255, 255, 255),
                                        reward_x, y + 45, 40, 1],
@@ -394,6 +409,9 @@ class Achievements(Screen):
 
         achievement_sprites.draw(self.screen)
 
+        for rect, share in bars:
+            self.paint_bar(rect, share)
+
         for j in text_achievements:
             self.screen.blit(
                 get_font(custom_font(j[5]), j[4]).render(
@@ -408,6 +426,21 @@ class Achievements(Screen):
             self.screen.blit(
                 get_font(custom_font(j[5]), j[4]).render(
                     j[0], True, j[1]), (j[2], j[3]))
+
+    def paint_bar(self, rect, share):
+        """Полоска прогресса в карточке с числом внутри"""
+        draw_panel(self.screen, rect, CARD_BAR_TRACK, CARD_BAR_RADIUS)
+
+        filled = round(rect.width * share)
+        if filled:
+            draw_panel(self.screen,
+                       pygame.Rect(rect.topleft,
+                                   (max(filled, CARD_BAR_RADIUS * 2), rect.height)),
+                       CARD_BAR_FILL, CARD_BAR_RADIUS)
+
+        text = get_font(custom_font(1), CARD_BAR_TEXT).render(
+            f"{int(share * 100)}%", True, (255, 255, 255))
+        self.screen.blit(text, text.get_rect(center=rect.center))
 
     def set_progress(self, number, i, add=False, user=None):
         """Установить прогресс"""

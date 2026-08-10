@@ -224,6 +224,12 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     share = list_screen.row_width / width
     shares[(width, height)] = share
 
+    # Полоска прогресса в карточке не залезает в колонку «Награда»
+    from data.python.achievements import CARD_BAR, ROW_PROGRESS, ROW_REWARD
+
+    if CARD_BAR[0] >= ROW_PROGRESS - ROW_REWARD:
+        bad.append(f"{width}x{height}: полоска в карточке шире места до награды")
+
     # Полоса выполнения показывает свою долю без поправок. Прежде заливка
     # складывалась из кусочков числом «процент минус четыре», и до пяти
     # процентов полоса пустовала, а на ста не заполнялась.
