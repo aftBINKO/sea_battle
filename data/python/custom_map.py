@@ -346,6 +346,9 @@ class Customization(Screen):
         # Крестик тёмной темы — своя картинка; и стоит он выше, чем у прочих
         self.close_image = "x_black.png" if theme else "x.png"
 
+        #: Ушли ли с расстановки, не доведя флот до боя
+        self.left = False
+
         super().__init__(screen, fps)
 
         try:
@@ -428,9 +431,15 @@ class Customization(Screen):
         self.shuffle_button.rect.midright = (self.reset.rect.left - 20, footer)
 
     def on_close(self, event):
-        """С расстановки уходят из игры, а не возвращают значение"""
+        """Крестик уводит с расстановки, а флот остаётся нерасставленным.
+
+        Раньше отсюда бросали SystemExit, и он же прилетал из terminate(),
+        когда игрок закрывал само окно, — а ловил их один и тот же except.
+        Из-за этого закрытое окно не закрывало игру: управление возвращалось
+        в главный цикл. Уход отмечаем полем, а SystemExit оставляем выходу.
+        """
         pg.mixer.Sound(self.click).play()
-        raise SystemExit
+        self.left = True
 
     def start_battle(self):
         """В бой пускаем только с полным флотом"""

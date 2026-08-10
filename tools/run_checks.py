@@ -21,6 +21,7 @@ CHECKS = (
     ("где лежит сохранение", ["check_saves.py"]),
     ("сохранение против базы", ["check_stale.py"]),
     ("экраны достижений", ["check_scroll.py"]),
+    ("возврат к заданию", ["check_story.py"]),
     ("достижения за режим", ["check_achievements.py"]),
     ("достижения за посещение", ["check_visits.py"]),
     ("плашка с наградой", ["check_notify.py"]),

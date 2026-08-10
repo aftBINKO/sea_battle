@@ -364,11 +364,11 @@ class PlayWithBot(Screen):
         else:
             self.t = (0, 0, 0), (255, 255, 255)
 
-        try:
-            self.board, self.battle.ship_cells_player = Customization(
-                screen, fps, path, theme).result()
-        except SystemExit:
-            return
+        placement = Customization(screen, fps, path, theme)
+        if placement.left:
+            return  # ушли с расстановки крестиком — боя не будет
+
+        self.board, self.battle.ship_cells_player = placement.result()
         self.bot = Bot(difficulty, self.battle.ship_cells_player)
         self.board_bot, self.battle.ship_cells_bot = self.bot.result()
 
@@ -702,15 +702,26 @@ class Play(Screen):
 
     def build(self):
         """Приборная панель, кнопки и перенос текста задания по ширине"""
-        self.mission_file = os.path.join(
+        mission_file = os.path.join(
             os.path.join("data", "missions"),
             "mission_" + get_values(self.path_statistic, "mission")[0] + ".json")
-        self.mode = get_values(self.mission_file, "mode")[0]
+
+        # Экран живёт весь заход в сюжет: с расстановки и из боя крестик
+        # возвращает сюда. Прокрутка привязана к тексту, поэтому со сменой
+        # миссии её начинаем сначала — иначе слово из прошлого рассказа
+        # завело бы в середину нового.
+        if mission_file != getattr(self, "mission_file", None):
+            self.mission_file, self.anchor = mission_file, 0
 
         # Приборная панель тянется во всю ширину — иначе по краям чёрные поля
         self.mat = cover_surface(mission_panel(), self.size)
 
-        if not hasattr(self, "buttons"):
+        # Набор кнопок зависит от режима, а режим меняется вместе с миссией:
+        # сдавшись в восьмой, игрок попадает на 8b, где кнопок нет вовсе.
+        # Пересобираем их по режиму, а не единожды за жизнь экрана.
+        mode = get_values(self.mission_file, "mode")[0]
+        if mode != getattr(self, "mode", None):
+            self.mode = mode
             self.add_buttons()
 
         # Поле панели считаем до кнопок: они встают под ним, и без него
@@ -765,6 +776,12 @@ class Play(Screen):
 
     def add_buttons(self):
         """Кнопки задания: их набор зависит от режима миссии"""
+        # Прежние убираем: экран переживает смену миссии, и кнопки от
+        # прошлого режима остались бы висеть поверх новых
+        for button in (getattr(self, "play", None), getattr(self, "surrender", None)):
+            if button is not None:
+                button.kill()
+
         self.play = self.surrender = None
 
         if self.mode == "normal":
@@ -777,8 +794,6 @@ class Play(Screen):
 
             self.play = pg.sprite.Sprite()
             create_sprite(self.play, "play_mini.png", 0, 0, self.sprites)
-
-        self.buttons = True
 
     def wrap(self):
         """Разбить текст задания на строки по ширине окна.

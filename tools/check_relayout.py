@@ -111,6 +111,9 @@ board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).result()
 class Stub:
     """Экран расстановки подменяем готовым полем"""
 
+    #: Крестиком с него не уходили — бой начинается
+    left = False
+
     def __init__(self, *a, **k):
         pass
 

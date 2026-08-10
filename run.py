@@ -228,18 +228,28 @@ def run():
                         name=nickname or "Игрок", trophy=37)
 
         elif result == "Play":
+            # Экран задания держим одним объектом на весь заход в сюжет:
+            # крестик с расстановки и из боя возвращает сюда, и текст должен
+            # остаться прокрученным туда же, где его бросили
+            play = Play(screen, fps, path)
             while True:
-                play = Play(screen, fps, path)
                 theme_value = get_values(path_config, "theme")[0]
                 result_play = play.menu()
                 if result_play is None:
-                    break
-                elif result_play != "replay":
-                    PlayWithBot(screen, fps, path, *result_play,
-                                theme_value == "day" or (
-                                        theme_value == "\
+                    break  # крестик на самом задании — в главное меню
+
+                if result_play == "replay":
+                    continue  # сдались: задание сменилось, показываем новое
+
+                game = PlayWithBot(screen, fps, path, *result_play,
+                                   theme_value == "day" or (
+                                           theme_value == "\
 by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
-                                get_values(path_statistic, "mission")[0], "Андрей")
+                                   get_values(path_statistic, "mission")[0], "Андрей")
+
+                # Партию довели до конца — уходим в меню. Ушли крестиком —
+                # возвращаемся к описанию задания
+                if game.finished:
                     break
 
         elif result == "Titles":
