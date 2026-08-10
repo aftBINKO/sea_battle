@@ -111,6 +111,40 @@ print(f"  за первую секунду: {'приехала' if arrived else 
 if not arrived or not left:
     problems.append("время показа")
 
+# Наград бывает сразу несколько: за одну партию их набегает до одиннадцати.
+# Именами их не показать — плашка ещё выезжает, и каждая следующая стирала бы
+# предыдущую, так что игрок не увидел бы ни одной. Сворачиваем в счётчик.
+banner._push, banner._tick = None, None
+notify("Награда 1", "achievement_1.png", number=7)
+alone = dict(banner._push)
+
+for i in range(2, 12):
+    notify(f"Награда {i}", "achievement_1.png", number=i)
+
+batch = banner._push
+expected = f"{banner.BATCH_NAME}: 11"
+
+print(f"  одна награда: {alone['name']!r}, значок {alone['image']!r}")
+print(f"  одиннадцать разом: {batch['name']!r}, значок {batch['image']!r}, "
+      f"открывает {batch['number']}")
+
+if alone["name"] != "Награда 1" or alone["image"] is None:
+    problems.append("одна награда показывается не своим именем")
+if batch["name"] != expected:
+    problems.append(f"пачка: {batch['name']!r} вместо {expected!r}")
+if batch["image"] is not None:
+    problems.append("у пачки остался значок одного из достижений")
+if batch["number"] != 7:
+    problems.append(f"пачка открывает {batch['number']}, а не первую из наград")
+
+# А ту, что игрок уже прочитал, следующая награда по-прежнему сменяет собой
+banner._push["stage"], banner._push["offset"] = "hold", 0.0
+notify("Поздняя", "achievement_2.png", number=3)
+
+print(f"  награда поверх прочитанной: {banner._push['name']!r}")
+if banner._push["name"] != "Поздняя" or banner._push["count"] != 1:
+    problems.append("награда поверх прочитанной попала в пачку")
+
 # Поднимает её само достижение, и только когда оно выполнено
 banner._push = None
 achievements = Achievements(canvas, fps, path)

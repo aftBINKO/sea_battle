@@ -23,6 +23,12 @@ ICON = 60  # высота значка достижения
 SOUND = os.path.join("data", os.path.join("sound", "achievement.ogg"))
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
+#: Что пишем, когда наград пришло сразу несколько. Номер у плашки остаётся от
+#: первой из них — по клику список открывается на ней, а остальные в нём
+#: рядом: выполненные стоят наверху и по дате.
+BATCH_NAME = "Получено достижений"
+BATCH_SUBTITLE = "Нажмите, чтобы открыть список"
+
 #: Больше 1/20 секунды за кадр не считаем. Между вызовами present бывает
 #: пауза — экран собирается, читает файлы, — и без ограничения плашка за
 #: один такой кадр перескакивала сразу на место, вместо того чтобы выехать.
@@ -38,15 +44,27 @@ def notify(name, image=None, number=None, subtitle="Достижение пол�
     """Показать плашку с наградой поверх текущего экрана"""
     global _push, _tick
 
+    if _push is not None and _push["stage"] == "in":
+        # Плашка ещё выезжает — прошлую награду игрок прочитать не успел, и
+        # заменять её именем следующей значило бы не показать ни одной.
+        # Сворачиваем пачку в счётчик: за одну партию их набегает до
+        # одиннадцати — сотая партия, полусотая победа, полусотое поражение
+        # и уровень разом.
+        _push["count"] += 1
+        _push.update(name=f"{BATCH_NAME}: {_push['count']}", subtitle=BATCH_SUBTITLE,
+                     image=None)  # значок одной из них говорил бы не про всю пачку
+        return
+
     _tick = None  # время меряем с этого кадра, а не с прошлого экрана
     if _push is not None and _push["stage"] == "hold":
-        # плашка уже висит — меняем надпись, а не начинаем выезд заново
+        # Плашка уже висит, её успели прочитать — меняем надпись, а не
+        # начинаем выезд заново
         _push.update(name=name, image=image, number=number, subtitle=subtitle,
-                     until=pygame.time.get_ticks() + HOLD)
+                     count=1, until=pygame.time.get_ticks() + HOLD)
         return
 
     _push = {"name": name, "image": image, "number": number, "subtitle": subtitle,
-             "offset": float(-SIZE[1]), "stage": "in", "until": 0}
+             "count": 1, "offset": float(-SIZE[1]), "stage": "in", "until": 0}
 
 
 def push_rect():
