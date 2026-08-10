@@ -204,16 +204,20 @@ for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
 
     top, bottom = list_screen.list_top, list_screen.list_bottom
     seen = list_screen.visible
-    tail = top + seen * ROW_STEP - (ROW_STEP - ROW_HEIGHT)
+    tail = list_screen.list_tail
     spare = bottom - tail
 
     bad = []
+    if tail != top + seen * ROW_STEP - (ROW_STEP - ROW_HEIGHT):
+        bad.append(f"{width}x{height}: полоса кончается не там, где карточка")
     if tail > bottom:
         bad.append(f"{width}x{height}: последняя строка кончается на {tail}, "
                    f"место — до {bottom}")
     if spare >= ROW_STEP:
         bad.append(f"{width}x{height}: под списком пустует {spare} — "
                    f"влезла бы ещё строка")
+    if list_screen.scrollbar.bar.colliderect(list_screen.title_page.rect):
+        bad.append(f"{width}x{height}: полоса наезжает на «Титульную»")
 
     share = list_screen.row_width / width
     shares[(width, height)] = share

@@ -197,8 +197,14 @@ class Achievements(Screen):
         self.visible = max(1, (self.list_bottom - self.list_top
                                + ROW_STEP - ROW_HEIGHT) // ROW_STEP)
 
+        # Полоса кончается вместе с последней карточкой, а не там, где
+        # кончается отведённое списку место: до полосы выполнения остаётся
+        # немного пустоты, и в ней полоса наезжала на кнопку «Титульная»
+        self.list_tail = (self.list_top + self.visible * ROW_STEP
+                          - (ROW_STEP - ROW_HEIGHT))
+
         self.scrollbar.place(self.size[0] - ROW_MARGIN - self.bar_width,
-                             self.list_top, self.list_bottom, self.bar_width)
+                             self.list_top, self.list_tail, self.bar_width)
 
         self.show_row(self.row)
 
