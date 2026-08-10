@@ -7,6 +7,8 @@ from .custom_map import Customization, cell_free
 from .achievements import recount
 from .screen import Screen
 import pygame as pg
+import array
+import math
 import os
 import random
 
@@ -21,6 +23,39 @@ GAME_OVER_PAUSE = 1000
 
 #: Соседи клетки — в том же порядке, в каком их обводили раньше
 NEIGHBOURS = ((-1, -1), (-1, 1), (-1, 0), (1, -1), (1, 1), (1, 0), (0, -1), (0, 1))
+
+#: Рамка вокруг поля, по которому сейчас ходят: цвет, отступ от сетки и
+#: толщина. Раньше чей ход было не видно вовсе — после промаха игрок ждал
+#: полсекунды без единого признака, что стреляет противник.
+TURN_COLOR = (0, 170, 70)
+TURN_INFLATE = 18
+TURN_BORDER = 6
+TURN_RADIUS = 8
+
+#: Отказ: два коротких нисходящих тона. Готового звука для него нет, а
+#: заводить файл ради ста шестидесяти миллисекунд незачем — собираем сами.
+DENIED_TONES = ((220, 70), (165, 90))
+DENIED_VOLUME = 9000
+
+
+def denied_sound():
+    """Короткий звук «сейчас нельзя»; None, если микшер не запущен"""
+    started = pg.mixer.get_init()
+    if not started:
+        return None
+
+    frequency, _size, channels = started
+    samples = array.array("h")
+
+    for hz, ms in DENIED_TONES:
+        count = int(frequency * ms / 1000)
+        for i in range(count):
+            # Плавные края: без них тон начинается и обрывается щелчком
+            fade = min(1.0, i / (count * 0.15), (count - i) / (count * 0.3))
+            value = int(DENIED_VOLUME * fade * math.sin(2 * math.pi * hz * i / frequency))
+            samples.extend([value] * channels)
+
+    return pg.mixer.Sound(buffer=samples.tobytes())
 
 
 class Battle:
@@ -417,6 +452,9 @@ class PlayWithBot(Screen):
         #: с последним ходом, прежде чем открыть экран завершения
         self.over_at = None
 
+        #: Звук отказа собирается один раз: в нём семь тысяч отсчётов
+        self.denied = denied_sound()
+
         #: Достижение за дошедшую до конца партию — у каждого режима своё.
         #: Едет на экран завершения: там его и выдают, а не по возвращении
         #: в главное меню.
@@ -574,6 +612,12 @@ class PlayWithBot(Screen):
             self.all_sprites_2.update(self.board_bot, event)
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
 
+        # Не свой ход — клик по чужому полю пропадал молча, и понять, почему
+        # ничего не произошло, было неоткуда
+        elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
+                and self.layout_bot.rect.collidepoint(event.pos) and self.denied is not None:
+            self.denied.play()
+
     def bot_turn(self):
         """Ход бота и проверка победы — вне разбора событий.
 
@@ -634,13 +678,31 @@ class PlayWithBot(Screen):
         self.ships.draw(self.screen)
         self.battle.bot_hit_group.draw(self.screen)
 
+    def active_board(self):
+        """Поле, по которому сейчас ходят; None — ходить больше некому.
+
+        Свой ход — стреляют по чужому полю, ход бота — по своему. В паузу
+        после решающего выстрела рамки нет: ходов больше не будет.
+        """
+        if self.over_at is not None:
+            return None
+
+        return self.layout_bot if self.battle.turn % 2 == 0 else self.layout
+
     def map_draw(self):
         """Оба поля, подписи и разделитель"""
         pg.draw.line(self.screen, self.t[1], (self.width // 2, 0),
                      (self.width // 2, self.height), 4)
 
+        active = self.active_board()
+
         for layout, caption in ((self.layout, self.name), (self.layout_bot, "Противник")):
             layout.draw(self.screen, self.t[1], self.font)
+
+            if layout is active:
+                pg.draw.rect(self.screen, TURN_COLOR,
+                             layout.rect.inflate(TURN_INFLATE, TURN_INFLATE),
+                             TURN_BORDER, border_radius=TURN_RADIUS)
 
             # Подпись по центру своего поля и выше подписей столбцов
             text = self.title_font.render(caption, True, self.t[1])

@@ -201,6 +201,9 @@ shots = [0]
 decided = [None]
 drawn = [0]
 
+#: Какое поле обведено на каждом ходу и осталась ли рамка после развязки
+framed = {"свой ход": set(), "ход бота": set(), "после развязки": set()}
+
 
 def fire():
     """Стреляем подряд, пока флот противника не кончится"""
@@ -214,9 +217,22 @@ def fire():
 
     # Побеждает кто успел: бот стреляет каждый кадр, а игрок раз в свой ход.
     # Держать поле надо после любого решающего выстрела, чьим бы он ни был
-    if 20 in (game.battle.hits_by_player, game.battle.hits_by_bot):
-        if decided[0] is None:
-            decided[0] = pygame.time.get_ticks()
+    over = 20 in (game.battle.hits_by_player, game.battle.hits_by_bot)
+    if over and decided[0] is None:
+        decided[0] = pygame.time.get_ticks()
+
+    # Рамка стоит вокруг того поля, по которому сейчас ходят
+    active = game.active_board()
+    where = ("нет" if active is None else
+             "чужое" if active is game.layout_bot else "своё")
+    if over:
+        framed["после развязки"].add(where)
+    elif game.battle.turn % 2 == 0:
+        framed["свой ход"].add(where)
+    else:
+        framed["ход бота"].add(where)
+
+    if over:
         drawn[0] += 1
         return []
 
@@ -242,6 +258,12 @@ if held_for < play.GAME_OVER_PAUSE * 0.9:
                     f"вместо {play.GAME_OVER_PAUSE}")
 if drawn[0] < 2:
     problems.append("поле с решающим ходом ни разу не нарисовали")
+
+for when, want in (("свой ход", "чужое"), ("ход бота", "своё"), ("после развязки", "нет")):
+    seen = framed[when]
+    print(f"  {when}: обведено {sorted(seen) or ['—']}")
+    if seen != {want}:
+        problems.append(f"{when}: обведено {sorted(seen)}, ждали {want!r}")
 
 print()
 print("=== уход с расстановки ===")
