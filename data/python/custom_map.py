@@ -476,15 +476,21 @@ class Customization(Screen):
                 return
 
         elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
+            # Клик по кнопке дальше не идёт: он перекладывал флот и тем же
+            # нажатием попадал в корабль под курсором. Сегодня кнопки с
+            # кораблями не пересекаются, но держится это на одной вёрстке.
             if self.reset.rect.collidepoint(event.pos):
                 pg.mixer.Sound(self.click).play()
                 self.rebuild_fleet()
+                return
 
-            elif self.shuffle_button.rect.collidepoint(event.pos):
+            if self.shuffle_button.rect.collidepoint(event.pos):
                 pg.mixer.Sound(self.click).play()
                 self.shuffle()
+                return
 
-            elif self.go.rect.collidepoint(event.pos) and self.start_battle():
+            if self.go.rect.collidepoint(event.pos):
+                self.start_battle()
                 return
 
         self.placement.cell_group.update(event)

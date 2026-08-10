@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
-                   scroll_width, BoardLayout, Scrollbar, DIFFICULTIES)
+                   scroll_width, BoardLayout, Scrollbar, BOARD_BORDER, DIFFICULTIES)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
@@ -22,13 +22,14 @@ GAME_OVER_PAUSE = 1000
 #: Соседи клетки — в том же порядке, в каком их обводили раньше
 NEIGHBOURS = ((-1, -1), (-1, 1), (-1, 0), (1, -1), (1, 1), (1, 0), (0, -1), (0, 1))
 
-#: Рамка вокруг поля, по которому сейчас ходят: цвет, отступ от сетки и
-#: толщина. Раньше чей ход было не видно вовсе — после промаха игрок ждал
-#: полсекунды без единого признака, что стреляет противник.
+#: Цвет рамки вокруг поля, по которому сейчас ходят. Раньше чей ход было не
+#: видно вовсе — после промаха игрок ждал полсекунды без единого признака,
+#: что стреляет противник.
+#:
+#: Рисуется ровно на месте обычной рамки поля и той же толщины: своя, потолще
+#: и с отступом наружу, налезала на подписи строк и столбцов — между сеткой
+#: и ними места нет.
 TURN_COLOR = (0, 170, 70)
-TURN_INFLATE = 18
-TURN_BORDER = 6
-TURN_RADIUS = 8
 
 class Battle:
     """Ход партии: чей ход, кто куда стрелял, что уже потоплено.
@@ -577,15 +578,19 @@ class PlayWithBot(Screen):
         if self.over_at is not None:
             return
 
+        # Выстрел не прошёл — не свой ход или по этой клетке уже стреляли.
+        # И то и другое пропадало молча, и понять, почему ничего не
+        # произошло, было неоткуда. Щёлкаем тем же звуком, каким отзываются
+        # кнопки: он и есть в игре звук «нажатие принято».
+        aimed = (event.type == pg.MOUSEBUTTONDOWN and event.button == 1
+                 and self.layout_bot.rect.collidepoint(event.pos))
+        before = len(self.battle.open_cell_player)
+
         if self.battle.turn % 2 == 0:
             self.all_sprites_2.update(self.board_bot, event)
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
 
-        # Не свой ход — клик по чужому полю пропадал молча, и понять, почему
-        # ничего не произошло, было неоткуда. Щёлкаем тем же звуком, каким
-        # отзываются кнопки: он и есть в игре звук «нажатие принято»
-        elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1 \
-                and self.layout_bot.rect.collidepoint(event.pos):
+        if aimed and len(self.battle.open_cell_player) == before:
             self.sound.play()
 
     def bot_turn(self):
@@ -671,8 +676,8 @@ class PlayWithBot(Screen):
 
             if layout is active:
                 pg.draw.rect(self.screen, TURN_COLOR,
-                             layout.rect.inflate(TURN_INFLATE, TURN_INFLATE),
-                             TURN_BORDER, border_radius=TURN_RADIUS)
+                             layout.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2),
+                             BOARD_BORDER)
 
             # Подпись по центру своего поля и выше подписей столбцов
             text = self.title_font.render(caption, True, self.t[1])

@@ -152,6 +152,96 @@ for name, win, number, spot, expected in CASES:
 set_events(nothing, "custom_map", "play")
 
 print()
+print("=== рамка активного поля ===")
+
+# Рамка идёт ровно по обычной рамке поля и той же толщины. Своя, потолще и с
+# отступом наружу, налезала на подписи строк и столбцов: между сеткой и ними
+# места нет.
+from data.python.draw import BOARD_BORDER
+
+play.BOT_SHOT_DELAY = 10 ** 9  # ход остаётся за игроком
+board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).result()
+
+
+class Ready:
+    """Расстановку подменяем готовым полем"""
+
+    left = False
+
+    def __init__(self, *args, **values):
+        pass
+
+    def result(self):
+        return board, [list(ship) for ship in positions]
+
+
+class Silent:
+    outcome = None
+
+    def __init__(self, *args, **values):
+        pass
+
+
+standing = play.Customization, play.GameOver
+play.Customization, play.GameOver = Ready, Silent
+
+seen = {}
+
+
+class Framed(play.PlayWithBot):
+    def map_draw(self):
+        seen["self"] = self
+        super().map_draw()
+
+
+spins = [0]
+
+
+def idle():
+    spins[0] += 1
+    if spins[0] > 6:
+        raise Done
+
+    return []
+
+
+set_events(idle, "play")
+canvas.fill((0, 0, 0))
+try:
+    Framed(canvas, 200, path, 300, 3, False, None, "Андрей")
+except (Done, SystemExit):
+    pass
+
+fight = seen["self"]
+for name, layout, want in (("чужое (ходим мы)", fight.layout_bot, play.TURN_COLOR),
+                           ("своё", fight.layout, fight.t[1])):
+    edge = layout.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2)
+    got = tuple(canvas.get_at((edge.centerx, edge.y + 1))[:3])
+
+    print(f"  {name}: рамка {got}")
+    if got != tuple(want):
+        problems.append(f"{name}: рамка {got}, ждали {tuple(want)}")
+
+# Зелёного не должно быть в полосах, где стоят подписи строк и столбцов.
+# Саму рамку из полос исключаем: она законно занимает свои четыре пикселя.
+grid = fight.layout_bot
+letters = pygame.Rect(grid.x - grid.label, grid.y,
+                      grid.label - BOARD_BORDER, grid.size)
+numbers = pygame.Rect(grid.x, grid.y - grid.label,
+                      grid.size, grid.label - BOARD_BORDER)
+
+for name, band in (("буквы слева", letters), ("числа сверху", numbers)):
+    stained = sum(1 for y in range(band.y, band.bottom, 2)
+                  for x in range(band.x, band.right, 2)
+                  if tuple(canvas.get_at((x, y))[:3]) == tuple(play.TURN_COLOR))
+
+    print(f"  {name}: зелёных точек {stained}")
+    if stained:
+        problems.append(f"рамка залезла на подписи ({name}): {stained} точек")
+
+play.Customization, play.GameOver = standing
+
+print()
 print("=== пауза после решающего хода ===")
 
 # Экран завершения открывался тем же кадром, в котором появилась двадцатая
