@@ -44,7 +44,7 @@ API = "http://gamejolt.com/api/game/v1"
 # У достижений этой сборки есть свои колонки, и база от сборки для GitHub
 # сюда не годится: под номером колонки лежало бы соседнее поле
 storage.require_columns("gamejolt_id", "sync")
-use_package("files_gamejolt.zip")
+use_package("files_gamejolt.zip", suffix="_gj")
 
 
 def save_directory(shared):

@@ -14,19 +14,32 @@ from zipfile import ZipFile
 from . import storage
 
 
-VERSION = "1.4"
-
+#: Версия сохранений. У сборки для GameJolt к ней дописан суффикс: наборы
+#: достижений у изданий разные, и по версии в config.json видно, из какого
+#: издания сохранение. Пока обе сборки собирались из своих исходников,
+#: суффикс просто стоял в этой строке; с объединением кода он потерялся.
+_version = "1.4"
 
 #: Эталонные сохранения. У сборки для GameJolt свой набор достижений, поэтому
 #: и пакет свой: её модуль подменяет этот путь при подключении.
 _package = os.path.join("data", os.path.join("packages", "files_github.zip"))
 
 
-def use_package(name):
-    """Взять эталонные сохранения из другого пакета"""
-    global _package
+def use_package(name, suffix=""):
+    """Взять эталонные сохранения другого издания и пометить его версию"""
+    global _package, _version
 
     _package = os.path.join("data", os.path.join("packages", name))
+    _version = _version.split("_")[0] + suffix
+
+
+def version():
+    """Версия сохранений этого издания.
+
+    Функцией, а не строкой: издание подключается позже, чем окно, и
+    импортированное значение осталось бы от версии для GitHub.
+    """
+    return _version
 
 
 def package():

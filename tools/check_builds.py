@@ -39,7 +39,10 @@ player = gamejolt.sign_in() if gamejolt else None
 nickname = player.username if player else ("Игрок" if gamejolt else None)
 menu = Menu(canvas, 60, path, nickname, offline=gamejolt is not None and player is None)
 
+from data.python.saves import version
+
 print("модуль:", "есть" if gamejolt else "нет")
+print("версия сохранений:", version())
 print("вход:", "выполнен" if player else "офлайн")
 print("метка offline:", "показана" if menu.offline else "скрыта")
 print("ник в меню:", menu.nickname or "нет")

@@ -4,7 +4,7 @@ import math
 import os
 
 from .assets import load_image
-from .saves import VERSION, extract_files, get_setting, get_values, package, set_values
+from .saves import extract_files, get_setting, get_values, package, set_values, version
 
 
 def terminate():
@@ -312,12 +312,12 @@ def create_window(path):
     # он потерялся бы, стоило уйти в полноэкранный и вернуться
     remember_window()
     _path_config = path_config
-    version, screensize, screenmode, fps = get_values(path_config, "version", "screensize",
-                                                      "screenmode", "fps")
+    saved_version, screensize, screenmode, fps = get_values(
+        path_config, "version", "screensize", "screenmode", "fps")
 
-    if version != VERSION:
+    if saved_version != version():
         old_values = get_values(path_config, a=True, d=True)
-        old_values["version"] = VERSION
+        old_values["version"] = version()
 
         extract_files(package(), path,
                       "config.json")

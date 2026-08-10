@@ -17,7 +17,7 @@ import pygame
 sys.path.insert(0, os.getcwd())
 
 from data.python import window
-from data.python.saves import extract_files, package, set_values
+from data.python.saves import extract_files, package, set_values, version as saves_version
 
 #: Ширины холста, на которых проверяем вёрстку: от 4:3 до 32:9
 WIDTHS = (1024, 1200, 1366, 1700, 2048, 2400, 2731)
@@ -45,7 +45,7 @@ def start(statistic=None):
     # подменяет его, когда подключается её модуль
     extract_files(package(), path, a=True)
 
-    set_values(os.path.join(path, "config.json"), {"version": window.VERSION})
+    set_values(os.path.join(path, "config.json"), {"version": saves_version()})
     if statistic:
         set_values(os.path.join(path, "statistic.json"), statistic)
 
