@@ -1,4 +1,5 @@
-from .window import terminate, present, get_events, design_size, available_sizes
+from .window import (terminate, present, get_events, design_size, available_sizes,
+                     match_desktop)
 from .draw import tuned, create_sprite, draw_panel, DIFFICULTIES, put_sprite
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, fit_size
 from .screen import Screen
@@ -293,6 +294,13 @@ class Settings(Screen):
             if values is not None:
                 pygame.mixer.Sound(self.enter).play()
                 extract_files(package(), self.path, *values)
+
+                # В эталоне записано «оконный, 1366x768» — с ним игра
+                # открылась бы маленьким окном на любом мониторе. Подбираем
+                # режим под экран, как при первом запуске.
+                if "config.json" in values:
+                    match_desktop(self.path_config, available_sizes(SCREEN_SIZES))
+
                 terminate()  # сохранения переписаны, читать их заново
 
     def paint(self):
