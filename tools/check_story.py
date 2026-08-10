@@ -5,6 +5,10 @@
 прокрученным туда же, где его бросили. Со сменой миссии, наоборот, прокрутка
 начинается заново, а кнопки пересобираются: у 8b режим `text`, кнопок нет.
 
+Здесь же кнопки экрана завершения и пауза после решающего хода: экран
+открывался тем же кадром, в котором появилась двадцатая отметка, — до
+отрисовки поля, — и последний выстрел игрок не видел вовсе.
+
 Заодно проверяем, что настоящий выход из игры остался выходом: раньше уход с
 расстановки и закрытие окна бросали один и тот же SystemExit, и закрытое окно
 игру не закрывало.
@@ -146,6 +150,98 @@ for name, win, number, spot, expected in CASES:
     problems.extend(bad)
 
 set_events(nothing, "custom_map", "play")
+
+print()
+print("=== пауза после решающего хода ===")
+
+# Экран завершения открывался тем же кадром, в котором появилась двадцатая
+# отметка, — до отрисовки поля. Решающий ход игрок не видел вовсе.
+play.BOT_SHOT_DELAY = 0
+board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).result()
+
+
+class Placed:
+    """Расстановку подменяем готовым полем"""
+
+    left = False
+
+    def __init__(self, *args, **values):
+        pass
+
+    def result(self):
+        return board, [list(ship) for ship in positions]
+
+
+opened = []
+
+
+class Timed:
+    """Экран завершения не запускаем, только засекаем, когда его открыли"""
+
+    outcome = None
+
+    def __init__(self, *args, **values):
+        opened.append(pygame.time.get_ticks())
+
+
+standing = custom_map.Customization, play.GameOver
+play.Customization, play.GameOver = Placed, Timed
+
+battle = {}
+
+
+class Shooting(play.PlayWithBot):
+    def map_draw(self):
+        battle["self"] = self
+        super().map_draw()
+
+
+cells = [(column, row) for column in range(10) for row in range(10)]
+shots = [0]
+decided = [None]
+drawn = [0]
+
+
+def fire():
+    """Стреляем подряд, пока флот противника не кончится"""
+    shots[0] += 1
+    if shots[0] > 2000:
+        raise Done
+
+    game = battle.get("self")
+    if game is None:
+        return []
+
+    # Побеждает кто успел: бот стреляет каждый кадр, а игрок раз в свой ход.
+    # Держать поле надо после любого решающего выстрела, чьим бы он ни был
+    if 20 in (game.battle.hits_by_player, game.battle.hits_by_bot):
+        if decided[0] is None:
+            decided[0] = pygame.time.get_ticks()
+        drawn[0] += 1
+        return []
+
+    if game.battle.turn % 2 == 0 and cells:
+        cell = game.layout_bot.cell_rect(*cells.pop(0))
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=cell.center)]
+
+    return []
+
+
+set_events(fire, "play")
+try:
+    Shooting(canvas, 200, path, 300, 3, False, None, "Андрей")
+except (Done, SystemExit):
+    pass
+
+play.Customization, play.GameOver = standing
+held_for = opened[0] - decided[0] if opened and decided[0] is not None else 0
+
+print(f"  держали поле {held_for} мс, кадров после решающего хода {drawn[0]}")
+if held_for < play.GAME_OVER_PAUSE * 0.9:
+    problems.append(f"после решающего хода держали {held_for} мс "
+                    f"вместо {play.GAME_OVER_PAUSE}")
+if drawn[0] < 2:
+    problems.append("поле с решающим ходом ни разу не нарисовали")
 
 print()
 print("=== уход с расстановки ===")

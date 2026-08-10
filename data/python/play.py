@@ -15,6 +15,10 @@ import random
 #: увидеть, куда именно стрелял противник.
 BOT_SHOT_DELAY = 450
 
+#: Сколько держим поле после решающего выстрела, мс. Без паузы экран
+#: завершения открывался в тот же кадр, и последний ход оставался незамеченным.
+GAME_OVER_PAUSE = 1000
+
 #: Соседи клетки — в том же порядке, в каком их обводили раньше
 NEIGHBOURS = ((-1, -1), (-1, 1), (-1, 0), (1, -1), (1, 1), (1, 0), (0, -1), (0, 1))
 
@@ -409,6 +413,10 @@ class PlayWithBot(Screen):
         #: к заданию, а не в главное меню
         self.ending = None
 
+        #: Когда решился исход партии; до этого None. По нему держим поле
+        #: с последним ходом, прежде чем открыть экран завершения
+        self.over_at = None
+
         #: Достижение за дошедшую до конца партию — у каждого режима своё.
         #: Едет на экран завершения: там его и выдают, а не по возвращении
         #: в главное меню.
@@ -554,7 +562,14 @@ class PlayWithBot(Screen):
         self.relayout()
 
     def handle(self, event):
-        """Выстрел игрока — единственное, что зависит от события"""
+        """Выстрел игрока — единственное, что зависит от события.
+
+        Пока держим кадр с решающим ходом, стрелять уже нельзя: партия
+        решена, и лишний выстрел ушёл бы в счёт.
+        """
+        if self.over_at is not None:
+            return
+
         if self.battle.turn % 2 == 0:
             self.all_sprites_2.update(self.board_bot, event)
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
@@ -575,6 +590,16 @@ class PlayWithBot(Screen):
             self.last_shot = pg.time.get_ticks()
 
         if state.hits_by_player != 20 and state.hits_by_bot != 20:
+            return
+
+        # Последний выстрел дорисовываем и держим кадр секунду. Раньше экран
+        # завершения открывался тем же кадром, в котором отметка только
+        # появилась, — до отрисовки поля, — и решающий ход игрок не видел
+        # вовсе: экран сменялся будто на пустом месте.
+        if self.over_at is None:
+            self.over_at = pg.time.get_ticks()
+
+        if pg.time.get_ticks() - self.over_at < GAME_OVER_PAUSE:
             return
 
         win = state.hits_by_player == 20
