@@ -52,6 +52,18 @@ ROW_MARGIN = 50
 #: начинка достаётся во всю строку.
 CONTENT_WIDTH = 1366 - 2 * 50 - 27
 
+#: Полоса выполнения под списком: высота и место справа под подпись.
+#:
+#: Рисуется, а не собирается из картинок. Прежде это была подложка в 500
+#: пикселей — узкая полоска у края на большом экране, — а заливка складывалась
+#: из кусочков по пять пикселей числом «процент минус четыре». Поправку в
+#: четыре взяли из-за скруглённых краёв, и из-за неё полоса не заполнялась:
+#: на ста процентах доходила до девяноста восьми, а до пяти не показывала
+#: ничего.
+PROGRESS_HEIGHT = 25
+PROGRESS_LABEL = 110
+PROGRESS_RADIUS = 12
+
 #: Отступы внутри начинки: от её левого края к номеру, рамке и названию,
 #: от правого — к колонкам «Прогресс» и «Награда»
 ROW_NUMBER = 25
@@ -146,9 +158,7 @@ class Achievements(Screen):
                             self.achievements))) / len(self.achievements) * 100)
 
         self.footer_sprites = pygame.sprite.Group()
-        self.progress_sprites = pygame.sprite.Group()
         self.title_page = pygame.sprite.Sprite()
-        self.progress_line = pygame.sprite.Sprite()
 
         self.scrollbar = Scrollbar()
 
@@ -214,21 +224,13 @@ class Achievements(Screen):
         create_sprite(self.title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
                       self.footer_sprites)
 
-        # Полоса выполнения стоит под строками и по их левому краю
-        create_sprite(self.progress_line, "progress_line.png", self.row_x, self.size[1] - 100,
-                      self.footer_sprites)
+        # Полоса выполнения идёт под начинкой строк, оставляя справа место
+        # под подпись с процентом
+        self.progress_line = pygame.Rect(self.content_x, self.size[1] - 100,
+                                         max(1, self.content_width - PROGRESS_LABEL),
+                                         PROGRESS_HEIGHT)
 
         self.place_rows()
-
-        for sprite in list(self.progress_sprites):
-            sprite.kill()
-        if self.completed - 4 > 0:  # Учитываем погрешность из-за закруглённых краёв
-            a = self.row_x + 10
-            for _ in range(self.completed - 4):
-                progress = pygame.sprite.Sprite()
-                create_sprite(progress, "progress.png", a, self.size[1] - 100,
-                              self.progress_sprites)
-                a += 5
 
     def place_rows(self):
         """Где начинается список и сколько строк в него влезает.
@@ -312,7 +314,7 @@ class Achievements(Screen):
 
         achievement_sprites, y, text, text_achievements = pygame.sprite.Group(), self.list_top, [
             ["Достижения", (255, 255, 255), 50, 50, 50, 1],
-            [f"{self.completed}%", (0, 0, 0), self.progress_line.rect.right + 25,
+            [f"{self.completed}%", (255, 255, 255), self.progress_line.right + 25,
              self.size[1] - 100, 25, 1]], []
         rows = []
         row_x, row_width = self.row_x, self.row_width
@@ -376,7 +378,16 @@ class Achievements(Screen):
             y += ROW_STEP
 
         self.footer_sprites.draw(self.screen)
-        self.progress_sprites.draw(self.screen)
+
+        # Жёлоб и заливка теми же цветами, что у невыполненной и выполненной
+        # строки: полоса и есть их доля
+        draw_panel(self.screen, self.progress_line, ROW_COLORS["0"], PROGRESS_RADIUS)
+        filled = round(self.progress_line.width * self.completed / 100)
+        if filled:
+            draw_panel(self.screen,
+                       pygame.Rect(self.progress_line.topleft,
+                                   (max(filled, PROGRESS_RADIUS * 2), PROGRESS_HEIGHT)),
+                       ROW_COLORS["1"], PROGRESS_RADIUS)
 
         for rect, color in rows:
             draw_panel(self.screen, rect, color, ROW_RADIUS)
@@ -430,14 +441,20 @@ class Achievements(Screen):
         return True
 
     def sync(self, user, i, gjid):
-        """Отправить трофей в GameJolt; вызывается из отдельного потока"""
-        try:
-            synced = user.add_achieved(gjid)
-        except Exception:
-            synced = False  # сеть подвела — отправим при следующем запуске
+        """Отправить трофей в GameJolt; вызывается из отдельного потока.
 
-        if synced:
-            storage.set_sync(self.path_achievements, i, True)
+        Ловим и запись отметки, а не только сеть: пишет её посторонний поток,
+        а главный в это время правит ту же базу — за одну партию достижений
+        набегает до одиннадцати, и потоков столько же. Упади здесь что-нибудь,
+        поток умер бы молча, а отметка потерялась. Не отмеченное уедет при
+        следующем запуске, так что промолчать здесь безопаснее, чем упасть.
+        """
+        try:
+            if user.add_achieved(gjid):
+                storage.set_sync(self.path_achievements, i, True)
+        except Exception:
+            pass  # сеть подвела или база занята — отправим при следующем запуске
+
 
 class Titles(Screen):
     """Титульная"""
@@ -450,17 +467,29 @@ class Titles(Screen):
             path, "statistic.json")
         self.path = path
 
-        rows, columns = storage.fetch_titles(self.path_achievements)
-        # Открытые титулы наверх, дальше по id
-        self.titles = sorted(rows, key=lambda row: (int(row[columns["completed"]]),
-                                                    -int(row[columns["id"]])), reverse=True)
-
         self.title_sprites = pygame.sprite.Group()
+        self.read_titles()
+
         super().__init__(screen, fps)
+
+    def read_titles(self):
+        """Перечитать титулы из базы.
+
+        Читаем при каждой сборке экрана, а не один раз при создании: экран
+        живёт весь заход в него, и титул, открывшийся за это время, иначе
+        появился бы только после перезапуска игры.
+        """
+        rows, self.columns = storage.fetch_titles(self.path_achievements)
+
+        # Открытые титулы наверх, дальше по id
+        self.titles = sorted(rows, key=lambda row: (int(row[self.columns["completed"]]),
+                                                    -int(row[self.columns["id"]])),
+                             reverse=True)
 
     def build(self):
         """Разложить карточки титулов под текущую ширину"""
         self.fon = cover("fon_5.png", self.size)
+        self.read_titles()
         self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
         for sprite in list(self.title_sprites):
@@ -480,36 +509,44 @@ class Titles(Screen):
         gap = max(0, min((field.width - CARD_WIDTH * 2) // 3,
                          (field.height - CARD_HEIGHT * 2) // 3))
 
-        columns = ((self.size[0] - CARD_WIDTH * 2 - gap) // 2,)
-        columns += (columns[0] + CARD_WIDTH + gap,)
+        column_x = ((self.size[0] - CARD_WIDTH * 2 - gap) // 2,)
+        column_x += (column_x[0] + CARD_WIDTH + gap,)
         top = field.y + (field.height - CARD_HEIGHT * 2 - gap) // 2
 
-        a, b = columns[0], top
+        # Колонки базы берём по именам, а не по номерам: с номерами уже
+        # разъезжались достижения, когда в их таблице прибавилось поле
+        number, name, access, completed, picture = (
+            self.columns["id"], self.columns["name"], self.columns["access"],
+            self.columns["completed"], self.columns["image"])
+
+        worn = get_values(self.path_statistic, "title")[0]
+
+        a, b = column_x[0], top
         for title in self.titles:
             square = pygame.sprite.Sprite()
-            create_sprite(square, f"square_{title[3]}.png", a, b, self.title_sprites)
+            create_sprite(square, f"square_{title[completed]}.png", a, b, self.title_sprites)
 
             image = pygame.sprite.Sprite()
-            create_sprite(image, title[4], a + 25, b + 25, self.title_sprites)
+            create_sprite(image, title[picture], a + 25, b + 25, self.title_sprites)
 
-            if title[3] == 1:
-                if get_values(self.path_statistic, "title")[0] != str(title[0]):
+            if title[completed] == 1:
+                if worn != str(title[number]):
                     apply = pygame.sprite.Sprite()
                     create_sprite(apply, "apply_white.png", a + 125, b + 150, self.title_sprites)
                     # добавляем в список кнопку и id титула, к которому она принадлежит
-                    self.apply_buttons[apply] = title[0]
+                    self.apply_buttons[apply] = title[number]
                 else:
                     remove = pygame.sprite.Sprite()
                     create_sprite(remove, "remove.png", a + 125, b + 150, self.title_sprites)
-                    self.remove_buttons[remove] = title[0]
+                    self.remove_buttons[remove] = title[number]
 
-            self.text.extend([[title[1], (255, 255, 255), a + 150, b + 25, 50, 1],
-                              [title[2], (192, 192, 192), a + 150, b + 100, 15, 2]])
+            self.text.extend([[title[name], (255, 255, 255), a + 150, b + 25, 50, 1],
+                              [title[access], (192, 192, 192), a + 150, b + 100, 15, 2]])
 
-            if a == columns[0]:
-                a = columns[1]
+            if a == column_x[0]:
+                a = column_x[1]
             else:
-                a, b = columns[0], top + CARD_HEIGHT + gap
+                a, b = column_x[0], top + CARD_HEIGHT + gap
 
     def handle(self, event):
         """Надеть или снять титул: экран после этого перезапускают"""

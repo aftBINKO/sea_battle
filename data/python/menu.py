@@ -176,13 +176,18 @@ class Menu(Screen):
         self.down_arrow = pygame.sprite.Sprite()
         create_sprite(self.down_arrow, "down_arrow.png", 0, 0, self.sprites)
 
+        # Картинку спрашиваем у базы и проверяем, что она нашлась: титула с
+        # таким номером может там уже не быть — сохранение переживает
+        # обновление игры, а набор титулов меняется вместе с ней. Раньше
+        # None уезжал прямо в create_sprite, и меню падало на сборке.
         title = get_values(self.path_statistic, "title")[0]
+        picture = (storage.title_field(self.path_achievements, title, "image")
+                   if title != "not" else None)
+
         self.title_sprite = None
-        if title != "not":
+        if picture is not None:
             self.title_sprite = pygame.sprite.Sprite()
-            create_sprite(self.title_sprite,
-                          storage.title_field(self.path_achievements, title, "image"),
-                          0, 0, self.sprites)
+            create_sprite(self.title_sprite, picture, 0, 0, self.sprites)
 
         #: Карусель едет к позиции выбранной кнопки; x — где она сейчас
         self.x = 300 * self.n

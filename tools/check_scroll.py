@@ -224,6 +224,21 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     share = list_screen.row_width / width
     shares[(width, height)] = share
 
+    # Полоса выполнения показывает свою долю без поправок. Прежде заливка
+    # складывалась из кусочков числом «процент минус четыре», и до пяти
+    # процентов полоса пустовала, а на ста не заполнялась.
+    for percent in (0, 4, 50, 100):
+        list_screen.completed = percent
+        list_screen.build()
+        line = list_screen.progress_line
+        got = round(round(line.width * percent / 100) / line.width * 100)
+
+        if got != percent:
+            bad.append(f"{width}x{height}: на {percent}% полоса залита на {got}%")
+
+    list_screen.completed = 0
+    list_screen.build()
+
     # Расстояние от названия до колонки «Прогресс». Начинка строки не тянется
     # за экраном, поэтому везде, где ей хватает места, оно одно и то же
     spans[(width, height)] = list_screen.content_width - ROW_NAME - ROW_PROGRESS
