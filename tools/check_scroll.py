@@ -198,8 +198,8 @@ from data.python.draw import ROW_HEIGHT
 from data.python.assets import cover
 
 shares, spans = {}, {}
-for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
-                      (2524, 1341), (2560, 1440), (3840, 1080)):
+for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
+                      (1920, 1080), (2524, 1341), (2560, 1440), (3840, 1080)):
     resize(width, height)
     list_screen = Achievements(canvas, 200, path)
     list_screen.build()
@@ -264,9 +264,9 @@ print(f"  разброс доли ширины: {spread:.0%}")
 
 # А вот расстояние внутри строки на всём, чему хватает места, обязано
 # совпадать до пикселя: на 2К оно было в полтора раза больше, чем на Full HD.
-wide = {size: span for size, span in spans.items() if size[0] >= 1920}
+wide = {size: span for size, span in spans.items() if size[0] >= 1366}
 if len(set(wide.values())) > 1:
     problems.append(f"название→прогресс гуляет: {sorted(set(wide.values()))}")
-print(f"  название→прогресс на экранах от 1920: {sorted(set(wide.values()))}")
+print(f"  название→прогресс на экранах от 1366: {sorted(set(wide.values()))}")
 
 sys.exit(report("прокрутка списков", problems))
