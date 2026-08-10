@@ -128,4 +128,69 @@ print(f"  клик по «Сказать спасибо»: "
 if not by_click:
     problems.append("ссылка в титрах")
 
+# Достижения, считаемые по сохранению, — на экране завершения партии, а не
+# по возвращении в главное меню. Плашка «Press F» за первое поражение
+# выезжала именно там, потому что счёт пересчитывали в конце главного цикла.
+from data.python import play as play_module
+from data.python.achievements import on_recount
+from data.python.saves import get_values, set_statistic, set_values
+
+#: Достижение за одно поражение — то самое «Press F»
+PRESS_F = 25
+
+#: Достижение за дошедшую до конца партию с ботом
+BOT_GAME = 36
+
+statistic = os.path.join(path, "statistic.json")
+asked = []
+
+
+def recount(trophy=None):
+    """То же, что делает run.py: считает достижения по сохранению"""
+    asked.append(trophy)
+
+    if trophy is not None:
+        award(1, trophy, True)
+
+    award(int(get_values(statistic, "defeats")[0]), PRESS_F)
+
+
+on_recount(recount)
+
+seen = []
+
+
+class ProbeOver(play_module.GameOver):
+    """Экран завершения; смотрим, поднята ли плашка к первому кадру"""
+
+    def paint(self):
+        seen.append(banner._push is not None)
+        super().paint()
+
+
+for number in (PRESS_F, BOT_GAME):
+    if storage.progress(achievements.path_achievements, number) is not None:
+        storage.set_progress(achievements.path_achievements, number, 0)
+
+set_values(statistic, {"defeats": 0})
+
+resize(1366)
+banner._push, banner._tick = None, None
+frame[0] = 0
+
+try:
+    ProbeOver(canvas, fps, path, False, 7, 0, 3, trophy=BOT_GAME)
+except (Done, SystemExit):
+    pass
+
+raised = bool(seen) and seen[0]
+print(f"  завершение партии (достижение {PRESS_F}): "
+      f"{'выдано на экране' if raised else 'ПОСЛЕ ЕГО ЗАКРЫТИЯ ИЛИ ВОВСЕ НЕТ'}")
+if not raised:
+    problems.append("завершение партии")
+
+print(f"  трофей режима доехал до экрана завершения: {asked}")
+if asked != [BOT_GAME]:
+    problems.append(f"трофей режима: экран получил {asked}, ждали [{BOT_GAME}]")
+
 sys.exit(report("достижения за посещение", problems))

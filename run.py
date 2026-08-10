@@ -12,7 +12,7 @@ from data.python.window import create_window, terminate
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_values, set_statistic, \
     repair_saves, sync_achievement_texts, package
-from data.python.achievements import Achievements, Titles
+from data.python.achievements import Achievements, Titles, on_recount
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
 from data.python.play import Play, PlayWithBot
@@ -90,6 +90,51 @@ def run():
         """Выдать достижение; экраны зовут это в момент события"""
         return achievements.set_progress(number, i, add, user=player)
 
+    def recount(trophy=None):
+        """Достижения, которые считаются по сохранению.
+
+        Зовётся экраном завершения партии сразу после записи итога — плашка
+        тогда выезжает там же, где награду и заработали. Раньше это стояло в
+        конце главного цикла, и «Press F» за первое поражение появлялась уже
+        в главном меню. Из цикла зовётся и теперь: сохранение меняют не одни
+        только партии.
+
+        `trophy` — достижение за саму дошедшую до конца партию: у боя с ботом,
+        фермы и сюжета оно своё, а номера знает только этот модуль.
+        """
+        if trophy is not None:
+            award(1, trophy, True)
+
+        m = get_values(path_statistic, "mission")[0]
+        for i, val in enumerate(["2", "3", "4", "5", "6", "7", "8", "8b", "8a"], start=6):
+            if m == val:
+                award(1, i)
+
+        level = format_xp(path_statistic)[1]
+        for i, val in enumerate(["25", "50", "75", "100"], start=2):
+            award(level / int(val), i)
+
+        games = get_values(path_statistic, "games")[0]
+        for i, val in enumerate(["1", "10", "100", "1000", "10000"], start=15):
+            award(int(games) / int(val), i)
+
+        victories = get_values(path_statistic, "victories")[0]
+        for i, val in enumerate(["1", "10", "50", "100", "1000"], start=20):
+            award(int(victories) / int(val), i)
+
+        defeats = get_values(path_statistic, "defeats")[0]
+        for i, val in enumerate(["1", "10", "50", "100", "1000"], start=25):
+            award(int(defeats) / int(val), i)
+
+        # я уверен, что это работает, но проверить не могу :)
+        if int(get_values(path_statistic, "impossible_levels")[0]) >= 1:
+            award(1, 30)
+
+        set_statistic(path_statistic, storage.completed_count(path_achievements),
+                      key="completed_achievements", add=False)
+
+    on_recount(recount)
+
     def show_achievements(number=None):
         """Открыть достижения поверх текущего экрана — по клику на плашку.
 
@@ -163,26 +208,24 @@ def run():
             d = ["easiest", "easy", "normal", "hard", "impossible"].index(
                 get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
             theme_value = get_values(path_config, "theme")[0]
-            game = PlayWithBot(screen, fps, path, [0, 150, 300, 600, 1200, 10000][d], d,
-                               theme_value == "day" or (
-                                   theme_value == "by_time_of_day" and 8 <= int(
-                                       datetime.now().time().strftime("%H")) <= 18), name=nickname or "Игрок")
-
-            # Достижение за сыгранную партию, а не за заход в режим
-            if game.finished:
-                award(1, 36, True)
+            # Достижение за сыгранную партию, а не за заход в режим. Едет с
+            # партией: экран завершения выдаёт его сам, чтобы плашка выехала
+            # там, а не по возвращении в главное меню.
+            PlayWithBot(screen, fps, path, [0, 150, 300, 600, 1200, 10000][d], d,
+                        theme_value == "day" or (
+                            theme_value == "by_time_of_day" and 8 <= int(
+                                datetime.now().time().strftime("%H")) <= 18),
+                        name=nickname or "Игрок", trophy=36)
 
         elif result == "Farm":
             d = ["easiest", "easy", "normal", "hard", "impossible"].index(
                 get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
             theme_value = get_values(path_config, "theme")[0]
-            game = PlayWithBot(screen, fps, path, "Farm", d,
-                               theme_value == "day" or (
-                                   theme_value == "by_time_of_day" and 8 <= int(
-                                       datetime.now().time().strftime("%H")) <= 18), name=nickname or "Игрок")
-
-            if game.finished:
-                award(1, 37, True)
+            PlayWithBot(screen, fps, path, "Farm", d,
+                        theme_value == "day" or (
+                            theme_value == "by_time_of_day" and 8 <= int(
+                                datetime.now().time().strftime("%H")) <= 18),
+                        name=nickname or "Игрок", trophy=37)
 
         elif result == "Play":
             while True:
@@ -205,34 +248,7 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
                 if titles.menu() is None:
                     break
 
-        """Установка прогресса для достижений"""
-        m = get_values(path_statistic, "mission")[0]
-        for i, val in enumerate(["2", "3", "4", "5", "6", "7", "8", "8b", "8a"], start=6):
-            if m == val:
-                award(1, i)
-
-        level = format_xp(path_statistic)[1]
-        for i, val in enumerate(["25", "50", "75", "100"], start=2):
-            award(level / int(val), i)
-
-        games = get_values(path_statistic, "games")[0]
-        for i, val in enumerate(["1", "10", "100", "1000", "10000"], start=15):
-            award(int(games) / int(val), i)
-
-        victories = get_values(path_statistic, "victories")[0]
-        for i, val in enumerate(["1", "10", "50", "100", "1000"], start=20):
-            award(int(victories) / int(val), i)
-
-        defeats = get_values(path_statistic, "defeats")[0]
-        for i, val in enumerate(["1", "10", "50", "100", "1000"], start=25):
-            award(int(defeats) / int(val), i)
-
-        # я уверен, что это работает, но проверить не могу :)
-        if int(get_values(path_statistic, "impossible_levels")[0]) >= 1:
-            award(1, 30)
-
-        set_statistic(path_statistic, storage.completed_count(path_achievements),
-                      key="completed_achievements", add=False)
+        recount()
 
 
 if __name__ == "__main__":

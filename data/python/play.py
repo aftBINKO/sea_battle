@@ -4,6 +4,7 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, get_font
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
+from .achievements import recount
 from .screen import Screen
 import pygame as pg
 import os
@@ -243,7 +244,8 @@ class GameOver(Screen):
     close_image = None
     close_keys = (pg.K_RETURN,)
 
-    def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None):
+    def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None,
+                 trophy=None):
         self.path_config, path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "statistic.json")
 
@@ -265,6 +267,12 @@ class GameOver(Screen):
 
         if difficulty == 5 and win:
             set_statistic(path_statistic, 1, key="impossible_levels")
+
+        # Сохранение записано — считаем достижения прямо сейчас, до цикла
+        # экрана. Раньше их считали по возвращении в главное меню, и плашка
+        # «Press F» за первое поражение выезжала уже там, а не здесь, где
+        # игрок это поражение и увидел.
+        recount(trophy)
 
         super().__init__(screen, fps)
 
@@ -337,13 +345,19 @@ class PlayWithBot(Screen):
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
-    def __init__(self, screen, fps, path, xp, difficulty, theme, mission=None, name="Игрок"):
+    def __init__(self, screen, fps, path, xp, difficulty, theme, mission=None, name="Игрок",
+                 trophy=None):
 
         self.battle = Battle()
 
         #: Дошла ли партия до конца. Достижения за режим выдаются по нему:
         #: раньше их получали за один заход на расстановку и выход оттуда.
         self.finished = False
+
+        #: Достижение за дошедшую до конца партию — у каждого режима своё.
+        #: Едет на экран завершения: там его и выдают, а не по возвращении
+        #: в главное меню.
+        self.trophy = trophy
 
         if theme:
             self.t = (255, 255, 255), (0, 0, 0)
@@ -517,7 +531,8 @@ class PlayWithBot(Screen):
 
         self.finished = True
         self.close(GameOver(self.screen, self.fps, self.path, win, state.hits_by_player,
-                            self.xp, self.difficulty, mission=self.mission))
+                            self.xp, self.difficulty, mission=self.mission,
+                            trophy=self.trophy))
 
     def paint(self):
         """Оба поля со всем, что на них стоит"""

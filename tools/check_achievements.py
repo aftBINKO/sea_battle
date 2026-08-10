@@ -65,7 +65,14 @@ def events():
 
 
 set_events(events, "custom_map", "play")
-play.GameOver = lambda *a, **k: None  # экран завершения не запускаем
+
+#: Экран завершения не запускаем, но записываем, с каким трофеем его звали:
+#: достижение за режим выдаёт теперь он, а не главный цикл после закрытия
+opened = []
+play.GameOver = lambda *a, **k: opened.append(k.get("trophy"))
+
+#: Достижение за дошедшую до конца партию с ботом
+TROPHY = 36
 
 problems = []
 for outcome, expected in (("выход с расстановки", False),
@@ -73,13 +80,14 @@ for outcome, expected in (("выход с расстановки", False),
                           ("партия доиграна", True)):
     plan[0], frame[0] = outcome, 0
     holder.clear()
+    opened.clear()
     resize(1366)
 
-    game = Probe(canvas, 200, path, 300, 3, True, None, "Игрок")
-    ok = game.finished == expected
+    game = Probe(canvas, 200, path, 300, 3, True, None, "Игрок", trophy=TROPHY)
+    ok = game.finished == expected and opened == ([TROPHY] if expected else [])
 
-    print(f"  {outcome}: достижение выдаётся = {game.finished}, ждали {expected} — "
-          f"{'верно' if ok else 'НЕВЕРНО'}")
+    print(f"  {outcome}: партия доиграна = {game.finished}, экран завершения "
+          f"получил {opened}, ждали {expected} — {'верно' if ok else 'НЕВЕРНО'}")
     if not ok:
         problems.append(outcome)
 
