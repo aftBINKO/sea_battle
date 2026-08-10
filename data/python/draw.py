@@ -24,6 +24,131 @@ ROW_COLORS = {
 }
 
 
+#: Полоса прокрутки: ширина под холст 768 и 1080. Она же сторона квадратной
+#: кнопки со стрелкой — на 768 это 18 пикселей, попасть мышью можно.
+SCROLL_WIDTH = (18, 25)
+
+#: Цвета полосы: жёлоб, ползунок, стрелка и стрелка, которой некуда вести
+SCROLL_TRACK = (0, 0, 0, 200)
+SCROLL_THUMB = (150, 150, 150, 255)
+SCROLL_ARROW = (220, 220, 220)
+SCROLL_ARROW_DIM = (90, 90, 90)
+
+
+def scroll_width(height):
+    """Ширина полосы прокрутки на холсте такой высоты"""
+    return tuned(height, *SCROLL_WIDTH)
+
+
+class Scrollbar:
+    """Полоса прокрутки списка: жёлоб, ползунок и две стрелки.
+
+    Своего положения не хранит: экран говорит ей, где он стоит, а она
+    отвечает, куда игрок просит перейти. Так один и тот же виджет обслуживает
+    и текст задания, где строка — это строка текста, и список достижений,
+    где строка — карточка.
+    """
+
+    def __init__(self):
+        #: За какое место взяли ползунок; None — не тянут
+        self.dragging = None
+        self.total = self.visible = self.row = 0
+        self.bar = self.up = self.down = self.track = pygame.Rect(0, 0, 0, 0)
+
+    def place(self, left, top, bottom, width):
+        """Положить полосу в отведённый ей столбец"""
+        self.bar = pygame.Rect(left, top, width, max(1, bottom - top))
+        self.up = pygame.Rect(left, self.bar.y, width, width)
+        self.down = pygame.Rect(left, self.bar.bottom - width, width, width)
+        self.track = pygame.Rect(left, self.up.bottom, width,
+                                 self.down.top - self.up.bottom)
+
+    def follow(self, row, total, visible):
+        """Запомнить, что показывает экран"""
+        self.row, self.total, self.visible = row, total, visible
+
+    def needed(self):
+        """Есть ли что прокручивать и куда положить полосу"""
+        return self.total > self.visible and self.track.height > 0
+
+    def last(self):
+        """Последняя строка, с которой ещё можно начинать показ"""
+        return max(0, self.total - self.visible)
+
+    def thumb(self):
+        """Ползунок: длиной в видимую долю списка, на месте прокрутки"""
+        height = max(self.track.width,
+                     round(self.track.height * self.visible / self.total))
+
+        return pygame.Rect(
+            self.track.x,
+            self.track.y + round((self.track.height - height)
+                                 * self.row / max(1, self.last())),
+            self.track.width, height)
+
+    def press(self, pos):
+        """Куда ведёт нажатие: новая первая строка или None — мимо полосы.
+
+        Взявшись за ползунок, возвращаем ту же строку: экран щёлкнет, но
+        никуда не поедет, пока мышь не двинется.
+        """
+        if not self.needed():
+            return None
+
+        if self.up.collidepoint(pos):
+            return self.row - 1
+        if self.down.collidepoint(pos):
+            return self.row + 1
+        if not self.track.collidepoint(pos):
+            return None
+
+        thumb = self.thumb()
+        if pos[1] < thumb.y:
+            return self.row - self.visible
+        if pos[1] >= thumb.bottom:
+            return self.row + self.visible
+
+        # Запоминаем, за какое место ползунка взялись, иначе он подпрыгнул бы
+        # серединой под курсор
+        self.dragging = pos[1] - thumb.y
+        return self.row
+
+    def drag(self, y):
+        """Куда ведёт движение мыши с зажатым ползунком"""
+        span = self.track.height - self.thumb().height
+        if self.dragging is None or span <= 0:
+            return None
+
+        moved = min(max(y - self.dragging - self.track.y, 0), span)
+        return round(self.last() * moved / span)
+
+    def release(self):
+        """Мышь отпустили — ползунок больше не тянут"""
+        self.dragging = None
+
+    def paint(self, surface):
+        """Жёлоб, ползунок и две стрелки"""
+        radius = self.bar.width // 3
+
+        draw_panel(surface, self.bar, SCROLL_TRACK, radius=radius)
+        draw_panel(surface, self.thumb().inflate(-4, -4), SCROLL_THUMB,
+                   radius=radius)
+
+        self.paint_arrow(surface, self.up, -1, self.row > 0)
+        self.paint_arrow(surface, self.down, 1, self.row < self.last())
+
+    @staticmethod
+    def paint_arrow(surface, rect, step, able):
+        """Стрелка в квадрате; тусклая, если в эту сторону уже некуда"""
+        pad = max(2, rect.width // 4)
+        near, far = ((rect.y + pad, rect.bottom - pad) if step > 0
+                     else (rect.bottom - pad, rect.y + pad))
+
+        pygame.draw.polygon(surface, SCROLL_ARROW if able else SCROLL_ARROW_DIM,
+                            [(rect.centerx, far), (rect.right - pad, near),
+                             (rect.x + pad, near)])
+
+
 def draw_panel(surface, rect, color=PANEL_COLOR, radius=PANEL_RADIUS):
     """Скруглённая подложка, при необходимости полупрозрачная.
 

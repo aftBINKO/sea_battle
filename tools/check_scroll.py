@@ -148,34 +148,36 @@ def expect(what, row, sound=True):
     problems.extend(bad)
 
 
-if not game.scrollable():
+bar = game.scrollbar
+
+if not bar.needed():
     problems.append("полоса прокрутки не появилась там, где текст не помещается")
 else:
-    press(game.up.center)
+    press(bar.up.center)
     expect("стрелка вверх в самом начале", 0, sound=False)
 
-    press(game.down.center)
+    press(bar.down.center)
     expect("стрелка вниз", 1)
 
-    press(game.up.center)
+    press(bar.up.center)
     expect("стрелка вверх", 0)
 
-    press((game.track.centerx, game.thumb().bottom + 2))
+    press((bar.track.centerx, bar.thumb().bottom + 2))
     expect("жёлоб ниже ползунка", min(game.lines, last))
 
-    press((game.track.centerx, game.thumb().y - 2))
+    press((bar.track.centerx, bar.thumb().y - 2))
     expect("жёлоб выше ползунка", 0)
 
-    press(game.thumb().center)
+    press(bar.thumb().center)
     expect("взяли ползунок", 0)
 
     game.handle(pygame.event.Event(pygame.MOUSEMOTION,
-                                   pos=(game.track.centerx, game.track.bottom)))
+                                   pos=(bar.track.centerx, bar.track.bottom)))
     expect("потянули ползунок вниз", last, sound=False)
 
-    press(game.thumb().center, kind=pygame.MOUSEBUTTONUP)
+    press(bar.thumb().center, kind=pygame.MOUSEBUTTONUP)
     game.handle(pygame.event.Event(pygame.MOUSEMOTION,
-                                   pos=(game.track.centerx, game.track.y)))
+                                   pos=(bar.track.centerx, bar.track.y)))
     expect("отпустили и повели мышь", last, sound=False)
 
     game.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN, mod=0, unicode=""))
@@ -184,4 +186,49 @@ else:
     game.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_UP, mod=0, unicode=""))
     expect("клавиша вверх", last - 1)
 
-sys.exit(report("прокрутка задания", problems))
+# Список достижений. Строки в нём целые: раньше их выкладывали все подряд, а
+# лишние закрывались полосами — та, что попадала на край, оказывалась
+# обрезана, а под нижним затемнением пропадала целиком, хотя место было.
+print()
+print("=== список достижений ===")
+
+from data.python.achievements import Achievements, ROW_MARGIN, ROW_STEP
+from data.python.draw import ROW_HEIGHT
+
+shares = {}
+for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
+                      (2524, 1341), (2560, 1440), (3840, 1080)):
+    resize(width, height)
+    list_screen = Achievements(canvas, 200, path)
+    list_screen.build()
+
+    top, bottom = list_screen.list_top, list_screen.list_bottom
+    seen = list_screen.visible
+    tail = top + seen * ROW_STEP - (ROW_STEP - ROW_HEIGHT)
+    spare = bottom - tail
+
+    bad = []
+    if tail > bottom:
+        bad.append(f"{width}x{height}: последняя строка кончается на {tail}, "
+                   f"место — до {bottom}")
+    if spare >= ROW_STEP:
+        bad.append(f"{width}x{height}: под списком пустует {spare} — "
+                   f"влезла бы ещё строка")
+
+    share = list_screen.row_width / width
+    shares[(width, height)] = share
+
+    print(f"  {width}x{height}: строк {seen}, список {top}..{bottom}, "
+          f"остаётся {spare}, карточка {share:.0%} ширины"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
+# Одна и та же карточка на всех пропорциях занимает одну и ту же долю экрана.
+# Раньше ширину ограничивал потолок, посчитанный по высоте холста, и на
+# широком экране карточка съёживалась до двух третей.
+spread = max(shares.values()) - min(shares.values())
+if spread > 0.1:
+    problems.append(f"доля ширины гуляет на {spread:.0%}")
+print(f"  разброс доли ширины: {spread:.0%}")
+
+sys.exit(report("прокрутка списков", problems))
