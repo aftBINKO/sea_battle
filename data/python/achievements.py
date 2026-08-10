@@ -36,14 +36,23 @@ ROW_STEP = 175
 #: закрывать им нечего.
 LIST_TOP = 150
 
-#: Поле от края холста до строки. Строка занимает всё, что между полями:
-#: раньше её ширина упиралась в потолок, посчитанный по высоте холста —
-#: ровно ширину экрана 16:9. На экране пошире строка от этого занимала две
-#: трети ширины, а на 16:9 — девять десятых, и один и тот же список выглядел
-#: по-разному от одной только пропорции окна.
+#: Поле от края холста до строки. Сама строка занимает всё, что между полями.
 ROW_MARGIN = 50
 
-#: Отступы внутри строки: от её левого края к номеру, рамке и названию,
+#: Ширина начинки строки: номер, рамка, название и колонки справа. Ровно
+#: столько её помещается на 1920×1080 — на самом обычном экране список от
+#: этого не поменялся.
+#:
+#: Величина постоянная, не считается ни по ширине, ни по высоте холста. Всё
+#: остальное внутри строки — её высота, кегли, отступы — тоже постоянное, и
+#: расстояние от названия до прогресса не должно зависеть от экрана: на 2К
+#: оно было в полтора раза больше, чем на Full HD. Строка при этом тянется до
+#: полей по-прежнему, а начинка стоит по её середине — на широком экране она
+#: просто отходит подальше от краёв. Экрану, которому и столько много, она
+#: достаётся во всю строку.
+CONTENT_WIDTH = 1920 - 2 * 50 - 38
+
+#: Отступы внутри начинки: от её левого края к номеру, рамке и названию,
 #: от правого — к колонкам «Прогресс» и «Награда»
 ROW_NUMBER = 25
 ROW_FRAME = 95
@@ -149,6 +158,10 @@ class Achievements(Screen):
 
         self.row_x = ROW_MARGIN
         self.row_width = max(1, self.size[0] - 2 * ROW_MARGIN - reserve)
+
+        # Начинка стоит по середине строки и шире положенного не расходится
+        self.content_width = min(self.row_width, CONTENT_WIDTH)
+        self.content_x = self.row_x + (self.row_width - self.content_width) // 2
 
         create_sprite(self.title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
                       self.footer_sprites)
@@ -256,6 +269,10 @@ class Achievements(Screen):
         rows = []
         row_x, row_width = self.row_x, self.row_width
 
+        # Всё, что внутри строки, отсчитывается от начинки, а не от краёв
+        # строки: строка тянется за экраном, начинка — нет
+        content_x, content_right = self.content_x, self.content_x + self.content_width
+
         # Собираем только то, что видно. Раньше складывались все тридцать
         # строк на каждом кадре, а лишние потом закрывались полосами — и та,
         # что попадала на их край, оказывалась обрезана посередине.
@@ -271,19 +288,19 @@ class Achievements(Screen):
                          ROW_COLORS[str(progress).split(".")[0]]))
 
             frame = pygame.sprite.Sprite()
-            create_sprite(frame, f"frame_{achievement[self.columns['difficulty']]}.png", row_x + ROW_FRAME, y + 25,
-                          achievement_sprites)
+            create_sprite(frame, f"frame_{achievement[self.columns['difficulty']]}.png",
+                          content_x + ROW_FRAME, y + 25, achievement_sprites)
 
             try:
                 image = pygame.sprite.Sprite()
-                create_sprite(image, achievement[self.columns["image"]], row_x + ROW_IMAGE, y + 30,
-                              achievement_sprites)
+                create_sprite(image, achievement[self.columns["image"]],
+                              content_x + ROW_IMAGE, y + 30, achievement_sprites)
             except TypeError:
                 pass
 
-            progress_x = row_x + row_width - ROW_PROGRESS
-            reward_x = row_x + row_width - ROW_REWARD
-            name_x = row_x + ROW_NAME
+            progress_x = content_right - ROW_PROGRESS
+            reward_x = content_right - ROW_REWARD
+            name_x = content_x + ROW_NAME
 
             # Место под название зависит от ширины окна, поэтому шрифт
             # подбираем: иначе длинные названия наезжали на «Прогресс»
@@ -291,7 +308,7 @@ class Achievements(Screen):
             name_size = fit_size(name, custom_font(1), 50, space)
             note_size = fit_size(note, custom_font(2), 20, space)
 
-            text_achievements.extend([[str(i), (255, 255, 255), row_x + ROW_NUMBER,
+            text_achievements.extend([[str(i), (255, 255, 255), content_x + ROW_NUMBER,
                                        y + 25, 50, 1],
                                       [name, (255, 255, 255), name_x, y + 25,
                                        name_size, 1],

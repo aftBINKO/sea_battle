@@ -192,11 +192,12 @@ else:
 print()
 print("=== список достижений ===")
 
-from data.python.achievements import Achievements, ROW_MARGIN, ROW_STEP
+from data.python.achievements import (Achievements, ROW_MARGIN, ROW_STEP,
+                                      ROW_NAME, ROW_PROGRESS)
 from data.python.draw import ROW_HEIGHT
 from data.python.assets import cover
 
-shares = {}
+shares, spans = {}, {}
 for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
                       (2524, 1341), (2560, 1440), (3840, 1080)):
     resize(width, height)
@@ -223,6 +224,10 @@ for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
     share = list_screen.row_width / width
     shares[(width, height)] = share
 
+    # Расстояние от названия до колонки «Прогресс». Начинка строки не тянется
+    # за экраном, поэтому везде, где ей хватает места, оно одно и то же
+    spans[(width, height)] = list_screen.content_width - ROW_NAME - ROW_PROGRESS
+
     # Свободные от карточек полосы кадра должны совпадать с обрезанным фоном
     # пиксель в пиксель. Пока сверху и снизу клали картинки mat_2 и mat_3 —
     # копии фона, растянутые во всю ширину, — на их границах фон рвался.
@@ -243,8 +248,8 @@ for width, height in ((1024, 768), (2035, 827), (1382, 853), (1920, 1080),
     if torn:
         bad.append(f"{width}x{height}: фон разошёлся в {torn} точках")
 
-    print(f"  {width}x{height}: строк {seen}, список {top}..{bottom}, "
-          f"остаётся {spare}, карточка {share:.0%} ширины, фон "
+    print(f"  {width}x{height}: строк {seen}, карточка {share:.0%} ширины, "
+          f"название→прогресс {spans[(width, height)]}, фон "
           f"{'рвётся' if torn else 'цел'}"
           f"{' — ' + '; '.join(bad) if bad else ''}")
     problems.extend(bad)
@@ -256,5 +261,12 @@ spread = max(shares.values()) - min(shares.values())
 if spread > 0.1:
     problems.append(f"доля ширины гуляет на {spread:.0%}")
 print(f"  разброс доли ширины: {spread:.0%}")
+
+# А вот расстояние внутри строки на всём, чему хватает места, обязано
+# совпадать до пикселя: на 2К оно было в полтора раза больше, чем на Full HD.
+wide = {size: span for size, span in spans.items() if size[0] >= 1920}
+if len(set(wide.values())) > 1:
+    problems.append(f"название→прогресс гуляет: {sorted(set(wide.values()))}")
+print(f"  название→прогресс на экранах от 1920: {sorted(set(wide.values()))}")
 
 sys.exit(report("прокрутка списков", problems))
