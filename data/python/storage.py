@@ -56,6 +56,20 @@ def title_names(path):
         return dict(con.execute("""SELECT id, name FROM titles""").fetchall())
 
 
+def title_dates(path):
+    """Когда открыт каждый титул: id титула -> дата.
+
+    Дату берём у достижения, которое титул и даёт: связь в базе обратная —
+    это у достижения есть поле title, а у титула поля с достижением нет.
+    Невыполненные отсеиваем: у них дата пустая.
+    """
+    with connect(path) as con:
+        rows = con.execute("""SELECT title, date_of_completion FROM achievements
+WHERE title IS NOT NULL""").fetchall()
+
+    return {title: date for title, date in rows if date}
+
+
 def title_field(path, title_id, field):
     """Одно поле титула; None, если титула нет или таблицы нет"""
     if field not in ("name", "image", "access"):

@@ -486,6 +486,9 @@ class Titles(Screen):
                                                     -int(row[self.columns["id"]])),
                              reverse=True)
 
+        #: Когда какой титул открыт — под открытыми пишем дату вместо условия
+        self.dates = storage.title_dates(self.path_achievements)
+
     def build(self):
         """Разложить карточки титулов под текущую ширину"""
         self.fon = cover("fon_5.png", self.size)
@@ -540,8 +543,17 @@ class Titles(Screen):
                     create_sprite(remove, "remove.png", a + 125, b + 150, self.title_sprites)
                     self.remove_buttons[remove] = title[number]
 
+            # Под открытым титулом — когда он открыт, под закрытым — что для
+            # этого сделать. Условие висело и на открытых: указание к
+            # действию, которое делать уже не надо.
+            if title[completed] == 1:
+                note = (f"Открыт {self.dates[title[number]]}"
+                        if title[number] in self.dates else "Открыт")
+            else:
+                note = title[access]
+
             self.text.extend([[title[name], (255, 255, 255), a + 150, b + 25, 50, 1],
-                              [title[access], (192, 192, 192), a + 150, b + 100, 15, 2]])
+                              [note, (192, 192, 192), a + 150, b + 100, 15, 2]])
 
             if a == column_x[0]:
                 a = column_x[1]

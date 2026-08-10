@@ -83,4 +83,27 @@ print(f"  открытых титулов было {before}, после пере
 if after != before + 1:
     problems.append(f"титулы не перечитались: было {before}, стало {after}")
 
+# Под открытым титулом стоит дата, а не условие открытия: указание к
+# действию, которое делать уже не надо. Без даты — просто «Открыт».
+print()
+print("=== что подписано под титулом ===")
+with storage.connect(db) as con:
+    con.execute("""UPDATE titles SET completed = 1 WHERE id IN (1, 3)""")
+    con.execute("""UPDATE achievements SET progress = 1, date_of_completion = '10.08.2026'
+WHERE title = 1""")
+
+titles.build()
+notes = dict(zip((row[0] for row in titles.text[1::2]),
+                 (row[0] for row in titles.text[2::2])))
+
+for name, note in notes.items():
+    print(f"  {name}: {note!r}")
+
+if notes.get("Победитель") != "Открыт 10.08.2026":
+    problems.append(f"под открытым титулом с датой: {notes.get('Победитель')!r}")
+if notes.get("Игрок") != "Открыт":
+    problems.append(f"под открытым титулом без даты: {notes.get('Игрок')!r}")
+if not str(notes.get("Каратель", "")).startswith("Выполните"):
+    problems.append(f"под закрытым титулом: {notes.get('Каратель')!r}")
+
 sys.exit(report("сохранение против базы", problems))
