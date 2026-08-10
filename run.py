@@ -8,10 +8,10 @@ from datetime import datetime
 from sys import exit
 
 from data.python import storage
-from data.python.window import create_window, terminate
+from data.python.window import available_sizes, create_window, match_desktop, terminate
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_values, set_statistic, \
-    repair_saves, sync_achievement_texts, package
+    repair_saves, sync_achievement_texts, package, SCREEN_SIZES
 from data.python.achievements import Achievements, Titles, on_recount
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -44,7 +44,8 @@ def run():
     path_config, path_achievements, path_statistic = os.path.join(path, cfg), os.path.join(
         path, ach), os.path.join(path, stat)
 
-    if not os.path.isdir(path):
+    first_run = not os.path.isdir(path)
+    if first_run:
         os.mkdir(path)
         extract_files(archive, path, a=True)
     else:
@@ -60,6 +61,11 @@ def run():
 
 
     pygame.mixer.init()
+
+    # Первый запуск: открываемся безрамочно под нынешний монитор. Раньше
+    # игра начиналась окном 1366x768 независимо от того, какой экран у игрока.
+    if first_run:
+        match_desktop(path_config, available_sizes(SCREEN_SIZES))
 
     screen, fps = create_window(path)  # создаём окно
 

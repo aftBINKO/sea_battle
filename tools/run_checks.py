@@ -14,7 +14,7 @@ CHECKS = (
     ("перекрытые методы", ["check_shadow.py"]),
     ("повторное открытие экрана", ["check_reenter.py"]),
     ("геометрия расстановки", ["check_place.py"]),
-    ("полноэкранные разрешения", ["check_screensizes.py"]),
+    ("окно и разрешения", ["check_screensizes.py"]),
     ("высота холста 1440", ["check_height.py"]),
     ("запросы к GameJolt", ["check_gamejolt.py"]),
     ("две сборки из одного кода", ["check_builds.py"]),

@@ -9,8 +9,53 @@ from .saves import VERSION, extract_files, get_setting, get_values, package, set
 
 def terminate():
     """Стандартная функция для безопасного выхода"""
+    remember_window()
     pygame.quit()
     sys.exit()
+
+
+def fit_window_size(width, height):
+    """Размер окна, укладывающийся в пределы, которые держит вёрстка.
+
+    Ниже наименьшего не пускаем, за пропорции 4:3…32:9 тоже: тогда холст
+    всегда той же формы, что окно, и чёрных полей не бывает. Округляем в
+    сторону допуска, а не к ближайшему — округление к ближайшему оставляло
+    пропорцию по-прежнему за пределом.
+    """
+    width = max(width, MIN_WINDOW_SIZE[0])
+    height = max(height, MIN_WINDOW_SIZE[1])
+
+    if width / height > MAX_ASPECT:
+        width = math.floor(height * MAX_ASPECT)
+    elif width / height < MIN_ASPECT:
+        height = math.floor(width / MIN_ASPECT)
+
+    return width, height
+
+
+def remember_window():
+    """Запомнить, до чего игрок растянул окно мышью.
+
+    Размер оконного режима настройкой не задаётся, поэтому он и не попадал
+    никуда: при следующем запуске окно открывалось прежним. Пишем при выходе
+    и при смене режима, а не на каждое движение мыши: за одно перетаскивание
+    событий приходят десятки.
+    """
+    if _path_config is None or _screenmode != "window" or _window is None:
+        return
+
+    width, height = _window.get_size()
+    set_values(_path_config, {WINDOW_SIZE_KEY: f"{width}x{height}"})
+
+
+def saved_window_size(path_config):
+    """Размер окна с прошлого запуска; если его нет — обычный"""
+    saved = get_setting(path_config, WINDOW_SIZE_KEY, None)
+
+    try:
+        return fit_window_size(*map(int, saved.split("x")))
+    except (AttributeError, TypeError, ValueError):
+        return DEFAULT_WINDOW_SIZE
 
 
 def draw_cover(surface, source, size):
@@ -63,6 +108,37 @@ def available_sizes(sizes):
     return supported or list(sizes)
 
 
+def closest_size(sizes, desktop):
+    """Разрешение из списка, ближе всего к нынешнему разрешению монитора.
+
+    Берём самое большое из тех, что в него влезают: оно и есть ближайшее
+    снизу, а вылезать за экран безрамочному окну нельзя. Если не влезает
+    ни одно — самое маленькое, какое есть.
+    """
+    options = [tuple(map(int, size.split("x"))) for size in sizes]
+    fitting = [size for size in options
+               if size[0] <= desktop[0] and size[1] <= desktop[1]]
+
+    chosen = max(fitting, key=lambda size: size[0] * size[1]) if fitting \
+        else min(options, key=lambda size: size[0] * size[1])
+
+    return f"{chosen[0]}x{chosen[1]}"
+
+
+def match_desktop(path_config, sizes):
+    """Подобрать безрамочное окно под монитор — при самом первом запуске.
+
+    Прежде игра открывалась в окне 1366x768 независимо от монитора, и на
+    большом экране первое, что видел игрок, — маленькое окно посередине.
+    """
+    desktops = pygame.display.get_desktop_sizes()
+    if not desktops:
+        return  # драйвер не сказал размера — оставляем как в эталоне
+
+    set_values(path_config, {"screensize": closest_size(sizes, desktops[0]),
+                             "screenmode": "noframe"})
+
+
 def design_height(height):
     """Высота холста под экран такой высоты — его собственная.
 
@@ -80,11 +156,14 @@ def design_height(height):
 #: растягивании к 4:3, где окно выходит низким.
 MIN_WINDOW_SIZE = (1024, MIN_DESIGN_HEIGHT)
 
-#: С какого размера открывается окно. Настройка размера в оконном режиме
-#: скрыта — там он задаётся мышью, — поэтому в config.json остаётся
-#: значение от полноэкранного режима, и брать его нельзя. 1366x768 влезает
-#: в любой современный монитор.
+#: С какого размера открывается окно, если своего размера ещё нет. Настройка
+#: размера в оконном режиме скрыта — там он задаётся мышью, — поэтому в
+#: config.json под него отведён свой ключ, а screensize остаётся от
+#: полноэкранного режима. 1366x768 влезает в любой современный монитор.
 DEFAULT_WINDOW_SIZE = (1366, 768)
+
+#: Под каким ключом храним размер, до которого игрок растянул окно мышью
+WINDOW_SIZE_KEY = "windowsize"
 
 #: Пределы, в которых ширина холста следует за окном. За ними остаются
 #: чёрные поля: вёрстка рассчитана на диапазон от 4:3 до 32:9, а дальше
@@ -96,6 +175,7 @@ _window = None  # то, что видит система
 _canvas = None  # то, на чём рисует игра, размером сразу под самое широкое окно
 _view = None  # часть холста, которая сейчас используется
 _screenmode = None  # режим прошлого окна, чтобы не сбрасывать растянутое
+_path_config = None  # куда записать размер окна, когда игра закрывается
 
 #: Сглаживать ли при масштабировании. Стоит денег: замер на 2560x1440 —
 #: smoothscale 8.2 мс на кадр против 5.6 мс у обычного scale, а весь
@@ -186,9 +266,14 @@ def centre_window():
 
 def create_window(path):
     """Функция создаёт окно pygame"""
-    global _window, _canvas, _smooth, _screenmode
+    global _window, _canvas, _smooth, _screenmode, _path_config
 
     path_config = os.path.join(path, "config.json")
+
+    # Размер, до которого растянули окно, запоминаем до смены режима: иначе
+    # он потерялся бы, стоило уйти в полноэкранный и вернуться
+    remember_window()
+    _path_config = path_config
     version, screensize, screenmode, fps = get_values(path_config, "version", "screensize",
                                                       "screenmode", "fps")
 
@@ -216,7 +301,7 @@ def create_window(path):
         # не оставшееся от него разрешение: настройка размера в оконном режиме
         # скрыта, и там мог остаться хоть 2560x1440.
         size = _window.get_size() if _window is not None and _screenmode == "window" \
-            else DEFAULT_WINDOW_SIZE
+            else saved_window_size(path_config)
 
     previous_mode = _screenmode
     _screenmode = screenmode
@@ -355,18 +440,7 @@ def get_events():
     events = []
     for event in pygame.event.get():
         if event.type == pygame.VIDEORESIZE:
-            width = max(event.w, MIN_WINDOW_SIZE[0])
-            height = max(event.h, MIN_WINDOW_SIZE[1])
-
-            # Не даём вытянуть окно за пределы, которые держит вёрстка:
-            # тогда холст всегда той же формы, что окно, и полей не бывает
-            # Округляем в сторону допуска, а не к ближайшему: округление к
-            # ближайшему оставляло пропорцию по-прежнему за пределом, окно
-            # так и оставалось чуть уже нужного, и кадр масштабировался.
-            if width / height > MAX_ASPECT:
-                width = math.floor(height * MAX_ASPECT)
-            elif width / height < MIN_ASPECT:
-                height = math.floor(width / MIN_ASPECT)
+            width, height = fit_window_size(event.w, event.h)
 
             if (width, height) != (event.w, event.h):
                 _window = pygame.display.set_mode((width, height), pygame.RESIZABLE)

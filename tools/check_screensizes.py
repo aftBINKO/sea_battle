@@ -1,14 +1,19 @@
-"""Полноэкранные разрешения: пропорция, холст и место под подпись.
+"""Окно и разрешения: пропорция, холст, место под подпись и память о размере.
 
 Разрешение вне диапазона пропорций дало бы поля по краям, слишком длинная
 подпись налезла бы на стрелку выбора, а высота холста должна попадать в одну
 из двух, под которые свёрстаны экраны.
+
+Здесь же две вещи про само окно: под какой монитор игра открывается в первый
+раз и переживает ли перезапуск размер, до которого её растянули мышью.
 """
+import os
 import sys
 
 from harness import report, start
 
-from data.python.window import MAX_ASPECT, MIN_ASPECT, MIN_DESIGN_HEIGHT, design_height
+from data.python.window import (MAX_ASPECT, MIN_ASPECT, MIN_DESIGN_HEIGHT,
+                                closest_size, design_height)
 from data.python.assets import custom_font, get_font
 from data.python.saves import SCREEN_SIZES, SETTING_VALUES
 
@@ -20,7 +25,7 @@ LABEL_ROOM = 400
 #: никогда: 21/9 это 2.333, а на деле 2.370.
 ASPECT_TOLERANCE = 0.05
 
-start()
+path, _canvas = start()
 problems = []
 font = get_font(custom_font(2), 50)
 
@@ -51,4 +56,76 @@ if default not in allowed:
     problems.append(f"исходное разрешение {default} не из списка")
 print(f"\n  разрешений {len(allowed)}, исходное {default}")
 
-sys.exit(report("полноэкранные разрешения", problems))
+# Первый запуск открывается безрамочно под нынешний монитор: берём самое
+# большое из тех, что в него влезают. Прежде игра начиналась окном 1366x768
+# независимо от экрана.
+print()
+print("=== подбор под монитор при первом запуске ===")
+for desktop, want in (((1920, 1080), "1920x1080"),
+                      ((2560, 1440), "2560x1440"),
+                      ((1366, 768), "1366x768"),
+                      ((1920, 1200), "1920x1200"),
+                      ((3840, 2160), "2560x1440"),   # больше нашего списка
+                      ((1280, 1024), "1280x800"),    # 5:4, точного нет
+                      ((800, 600), "1024x768")):     # не влезает ничего
+    got = closest_size(list(SCREEN_SIZES), desktop)
+    width, height = (int(part) for part in got.split("x"))
+
+    bad = []
+    if got != want:
+        bad.append(f"{desktop[0]}x{desktop[1]}: подобрали {got}, ждали {want}")
+    # Вылезать за экран безрамочному окну нельзя — кроме случая, когда в
+    # монитор не влезает даже наименьшее из наших разрешений
+    if (width > desktop[0] or height > desktop[1]) and desktop >= (1024, 768):
+        bad.append(f"{desktop[0]}x{desktop[1]}: окно {got} шире монитора")
+
+    print(f"  монитор {desktop[0]}x{desktop[1]}: окно {got}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
+# Размер, до которого игрок растянул окно мышью, переживает перезапуск.
+# Настройкой он не задаётся и потому никуда не попадал: окно каждый раз
+# открывалось прежним.
+print()
+print("=== размер окна помнится между запусками ===")
+
+import pygame
+
+from data.python import window
+from data.python.saves import get_setting, set_values
+
+config = os.path.join(path, "config.json")
+
+
+def restart():
+    """Как новый процесс: состояние модуля с прошлого запуска не наследуется"""
+    window._window, window._screenmode = None, None
+    window.create_window(path)
+
+    return window._window.get_size()
+
+
+set_values(config, {"screenmode": "window"})
+opened = restart()
+
+window._window = pygame.display.set_mode((1700, 1000), pygame.RESIZABLE)
+window.remember_window()
+saved = get_setting(config, window.WINDOW_SIZE_KEY, "нет")
+again = restart()
+
+print(f"  впервые {opened[0]}x{opened[1]}, растянули до 1700x1000, "
+      f"записали {saved}, после перезапуска {again[0]}x{again[1]}")
+if saved != "1700x1000":
+    problems.append(f"записали {saved} вместо 1700x1000")
+if again != (1700, 1000):
+    problems.append(f"после перезапуска окно {again}, ждали (1700, 1000)")
+
+for value, want in (("400x300", window.MIN_WINDOW_SIZE), ("мусор", window.DEFAULT_WINDOW_SIZE)):
+    set_values(config, {window.WINDOW_SIZE_KEY: value})
+    got = restart()
+
+    print(f"  из записи {value!r} вышло {got[0]}x{got[1]}")
+    if got != tuple(want):
+        problems.append(f"из {value!r} вышло {got}, ждали {tuple(want)}")
+
+sys.exit(report("окно и разрешения", problems))
