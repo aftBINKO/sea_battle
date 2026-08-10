@@ -34,18 +34,21 @@ def fit_window_size(width, height):
 
 
 def remember_window():
-    """Запомнить, до чего игрок растянул окно мышью.
+    """Запомнить, до чего игрок растянул окно и куда его поставил.
 
-    Размер оконного режима настройкой не задаётся, поэтому он и не попадал
-    никуда: при следующем запуске окно открывалось прежним. Пишем при выходе
-    и при смене режима, а не на каждое движение мыши: за одно перетаскивание
-    событий приходят десятки.
+    Ни размер, ни место оконного режима настройкой не задаются, поэтому и не
+    попадали никуда: при следующем запуске окно открывалось прежним и там,
+    где его положит система. Пишем при выходе и при смене режима, а не на
+    каждое движение мыши: за одно перетаскивание событий приходят десятки.
     """
     if _path_config is None or _screenmode != "window" or _window is None:
         return
 
     width, height = _window.get_size()
-    set_values(_path_config, {WINDOW_SIZE_KEY: f"{width}x{height}"})
+    left, top = pygame.display.get_window_position()
+
+    set_values(_path_config, {WINDOW_SIZE_KEY: f"{width}x{height}",
+                              WINDOW_SPOT_KEY: f"{left},{top}"})
 
 
 def saved_window_size(path_config):
@@ -56,6 +59,37 @@ def saved_window_size(path_config):
         return fit_window_size(*map(int, saved.split("x")))
     except (AttributeError, TypeError, ValueError):
         return DEFAULT_WINDOW_SIZE
+
+
+def saved_window_spot(path_config):
+    """Место окна с прошлого запуска; None — его не запоминали"""
+    saved = get_setting(path_config, WINDOW_SPOT_KEY, None)
+
+    try:
+        left, top = (int(part) for part in saved.split(","))
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+    return left, top
+
+
+def visible_spot(left, top, size):
+    """Место, при котором окно не окажется за краем экрана.
+
+    Мониторов может быть несколько, и как они расставлены, система не
+    говорит — там доверяем записи как есть. А на единственном держим окно
+    целиком в его пределах: сохранение переезжает между машинами, и место с
+    большого экрана увело бы окно за край маленького вместе с заголовком,
+    за который его двигают.
+    """
+    desktops = pygame.display.get_desktop_sizes()
+    if len(desktops) != 1:
+        return left, top
+
+    width, height = desktops[0]
+
+    return (min(max(left, 0), max(0, width - size[0])),
+            min(max(top, 0), max(0, height - size[1])))
 
 
 def draw_cover(surface, source, size):
@@ -162,8 +196,10 @@ MIN_WINDOW_SIZE = (1024, MIN_DESIGN_HEIGHT)
 #: полноэкранного режима. 1366x768 влезает в любой современный монитор.
 DEFAULT_WINDOW_SIZE = (1366, 768)
 
-#: Под каким ключом храним размер, до которого игрок растянул окно мышью
+#: Под какими ключами храним размер, до которого игрок растянул окно мышью,
+#: и место, куда он его поставил
 WINDOW_SIZE_KEY = "windowsize"
+WINDOW_SPOT_KEY = "windowpos"
 
 #: Пределы, в которых ширина холста следует за окном. За ними остаются
 #: чёрные поля: вёрстка рассчитана на диапазон от 4:3 до 32:9, а дальше
@@ -327,16 +363,22 @@ def create_window(path):
     else:
         _window = pygame.display.set_mode(size, flags)
 
-    # Ставим окно по центру экрана — и только после того, как оно создано.
-    # Раньше позиция задавалась до set_mode, то есть доставалась ещё старому
-    # окну, а новое система размещала по своему усмотрению: после перехода
-    # из полноэкранного оно оказывалось сдвинутым вниз.
+    # Ставим окно на место — и только после того, как оно создано. Раньше
+    # позиция задавалась до set_mode, то есть доставалась ещё старому окну,
+    # а новое система размещала по своему усмотрению: после перехода из
+    # полноэкранного оно оказывалось сдвинутым вниз.
     #
-    # Обычное окно центрируем лишь при переходе из другого режима: его размер
-    # и место игрок задаёт мышью, и возвращать его в центр на каждое
-    # «Применить» значило бы отменять то, что он сделал.
-    if flags == pygame.NOFRAME or (flags == pygame.RESIZABLE
-                                   and previous_mode not in (None, "window")):
+    # Обычное окно возвращаем туда, откуда его унесли: место игрок выбрал
+    # мышью, и центрировать его на каждое «Применить» значило бы отменять
+    # то, что он сделал. Своего места ещё нет — центрируем, но только при
+    # переходе из другого режима.
+    spot = saved_window_spot(path_config) if flags == pygame.RESIZABLE else None
+
+    if spot is not None:
+        pygame.display.set_window_position(visible_spot(*spot, _window.get_size()))
+
+    elif flags == pygame.NOFRAME or (flags == pygame.RESIZABLE
+                                     and previous_mode not in (None, "window")):
         centre_window()
 
     pygame.display.set_caption("Sea Battle")

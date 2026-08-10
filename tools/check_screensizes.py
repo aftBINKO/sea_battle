@@ -109,14 +109,19 @@ set_values(config, {"screenmode": "window"})
 opened = restart()
 
 window._window = pygame.display.set_mode((1700, 1000), pygame.RESIZABLE)
+pygame.display.set_window_position((120, 60))
 window.remember_window()
+
 saved = get_setting(config, window.WINDOW_SIZE_KEY, "нет")
+spot = get_setting(config, window.WINDOW_SPOT_KEY, "нет")
 again = restart()
 
-print(f"  впервые {opened[0]}x{opened[1]}, растянули до 1700x1000, "
-      f"записали {saved}, после перезапуска {again[0]}x{again[1]}")
+print(f"  впервые {opened[0]}x{opened[1]}, растянули до 1700x1000 и сдвинули на "
+      f"120,60 — записали {saved} и {spot}, после перезапуска {again[0]}x{again[1]}")
 if saved != "1700x1000":
-    problems.append(f"записали {saved} вместо 1700x1000")
+    problems.append(f"записали размер {saved} вместо 1700x1000")
+if spot != "120,60":
+    problems.append(f"записали место {spot} вместо 120,60")
 if again != (1700, 1000):
     problems.append(f"после перезапуска окно {again}, ждали (1700, 1000)")
 
@@ -127,5 +132,27 @@ for value, want in (("400x300", window.MIN_WINDOW_SIZE), ("мусор", window.D
     print(f"  из записи {value!r} вышло {got[0]}x{got[1]}")
     if got != tuple(want):
         problems.append(f"из {value!r} вышло {got}, ждали {tuple(want)}")
+
+# Место с чужого монитора не должно увести окно за край — вместе с
+# заголовком, за который его двигают. Мониторов несколько — раскладку их
+# система не сообщает, и записи доверяем как есть.
+print()
+print("=== место окна и края экрана ===")
+
+standing = pygame.display.get_desktop_sizes
+WINDOW = (1500, 900)
+
+for desktops, spot, want in ((((1920, 1080),), (120, 60), (120, 60)),
+                             (((1920, 1080),), (-40, -10), (0, 0)),
+                             (((1920, 1080),), (5000, 5000), (420, 180)),
+                             (((1920, 1080), (1920, 1080)), (-1800, 100), (-1800, 100))):
+    pygame.display.get_desktop_sizes = lambda sizes=desktops: list(sizes)
+    got = window.visible_spot(*spot, WINDOW)
+
+    print(f"  мониторов {len(desktops)}, записано {spot} -> {got}")
+    if got != want:
+        problems.append(f"место {spot} при {len(desktops)} мониторах: {got}, ждали {want}")
+
+pygame.display.get_desktop_sizes = standing
 
 sys.exit(report("окно и разрешения", problems))
