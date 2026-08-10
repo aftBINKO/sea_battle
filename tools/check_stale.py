@@ -106,4 +106,24 @@ if notes.get("Игрок") != "Открыт":
 if not str(notes.get("Каратель", "")).startswith("Выполните"):
     problems.append(f"под закрытым титулом: {notes.get('Каратель')!r}")
 
+# Пустая таблица роняла экран достижений делением на ноль, а заводится он в
+# главном цикле — игра не запускалась бы вовсе
+print()
+print("=== база без строк ===")
+with storage.connect(db) as con:
+    con.execute("""DELETE FROM achievements""")
+    con.execute("""DELETE FROM titles""")
+
+for name, make in (("достижения", lambda: Achievements(canvas, 200, path)),
+                   ("титулы", lambda: Titles(canvas, 200, path))):
+    try:
+        screen = make()
+        screen.build()
+        outcome = "собрался"
+    except Exception as error:
+        outcome = f"{type(error).__name__}: {error}"
+        problems.append(f"{name} на пустой базе: {outcome}")
+
+    print(f"  {name}: {outcome}")
+
 sys.exit(report("сохранение против базы", problems))

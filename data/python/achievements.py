@@ -177,10 +177,12 @@ class Achievements(Screen):
         # для каждого достижения на каждом кадре.
         self.title_names = storage.title_names(self.path_achievements)
 
-        #: Доля выполненных, в процентах — считается один раз
-        self.completed = int(
-            len(list(filter(lambda q: q[self.columns["progress"]] == 1,
-                            self.achievements))) / len(self.achievements) * 100)
+        #: Доля выполненных, в процентах — считается один раз.
+        #: Пустую таблицу проверяем: делить на неё нельзя, а экран этот
+        #: заводится в главном цикле, и игра не запускалась бы вовсе.
+        done = len(list(filter(lambda q: q[self.columns["progress"]] == 1,
+                               self.achievements)))
+        self.completed = int(done / len(self.achievements) * 100) if self.achievements else 0
 
         self.footer_sprites = pygame.sprite.Group()
         self.title_page = pygame.sprite.Sprite()
