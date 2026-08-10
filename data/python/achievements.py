@@ -18,9 +18,9 @@ from .saves import set_statistic, get_values
 CARD_WIDTH = 500
 CARD_HEIGHT = 225
 
-#: Полосы сверху и снизу экрана титулов, между ними стоит сетка карточек
-TITLES_HEADER = 100
-TITLES_FOOTER = 50
+#: Наименьший зазор между карточками титулов. Меньше него сетка не жмётся —
+#: вместо этого ужимаются сами карточки.
+TITLES_GAP = 20
 
 #: Шаг между строками списка: высота строки плюс зазор
 ROW_STEP = 175
@@ -118,6 +118,14 @@ def recount(trophy=None):
     """
     if _recount is not None:
         _recount(trophy)
+
+
+def size_of(image, scale):
+    """Размер картинки, ужатой в такую долю"""
+    picture = load_image(image)
+
+    return (max(1, round(picture.get_width() * scale)),
+            max(1, round(picture.get_height() * scale)))
 
 
 def sort_achievements(rows, columns):
@@ -544,17 +552,31 @@ class Titles(Screen):
         self.apply_buttons = {}
         self.remove_buttons = {}
 
-        # Сетка два на два по центру экрана. Зазор между карточками
-        # одинаков по обеим осям — берём меньший из того, что позволяют
-        # ширина и высота, иначе по узкой стороне карточки не влезут.
-        field = pygame.Rect(0, TITLES_HEADER, self.size[0],
-                            self.size[1] - TITLES_HEADER - TITLES_FOOTER)
-        gap = max(0, min((field.width - CARD_WIDTH * 2) // 3,
-                         (field.height - CARD_HEIGHT * 2) // 3))
+        # Сетка два на два по середине подложки, а не экрана: раньше
+        # карточки отмерялись от краёв холста и на 1024 вылезали за подложку
+        # на четыре десятка пикселей с каждой стороны — две по пятьсот в неё
+        # просто не помещаются.
+        #
+        # Не помещаются — ужимаем: карточка нарисована картинкой, поэтому
+        # вместе с ней в той же доле едут значок, кнопка и кегли надписей.
+        scale = min(1.0,
+                    (self.panel.width - TITLES_GAP * 3) / (CARD_WIDTH * 2),
+                    (self.panel.height - TITLES_GAP * 3) / (CARD_HEIGHT * 2))
+        card = (round(CARD_WIDTH * scale), round(CARD_HEIGHT * scale))
 
-        column_x = ((self.size[0] - CARD_WIDTH * 2 - gap) // 2,)
-        column_x += (column_x[0] + CARD_WIDTH + gap,)
-        top = field.y + (field.height - CARD_HEIGHT * 2 - gap) // 2
+        # Зазор одинаков по обеим осям — берём меньший из того, что позволяют
+        # ширина и высота, иначе по узкой стороне карточки не влезут.
+        gap = max(0, min((self.panel.width - card[0] * 2) // 3,
+                         (self.panel.height - card[1] * 2) // 3))
+
+        column_x = (self.panel.x + (self.panel.width - card[0] * 2 - gap) // 2,)
+        column_x += (column_x[0] + card[0] + gap,)
+        top = self.panel.y + (self.panel.height - card[1] * 2 - gap) // 2
+
+        def put(sprite, image, x, y):
+            """Спрайт карточки в её доле"""
+            create_sprite(sprite, image, x, y, self.title_sprites,
+                          transform=None if scale == 1 else size_of(image, scale))
 
         # Колонки базы берём по именам, а не по номерам: с номерами уже
         # разъезжались достижения, когда в их таблице прибавилось поле
@@ -564,24 +586,24 @@ class Titles(Screen):
 
         worn = get_values(self.path_statistic, "title")[0]
 
+        def inside(value):
+            """Отступ внутри карточки в её доле"""
+            return round(value * scale)
+
         a, b = column_x[0], top
         for title in self.titles:
-            square = pygame.sprite.Sprite()
-            create_sprite(square, f"square_{title[completed]}.png", a, b, self.title_sprites)
-
-            image = pygame.sprite.Sprite()
-            create_sprite(image, title[picture], a + 25, b + 25, self.title_sprites)
+            put(pygame.sprite.Sprite(), f"square_{title[completed]}.png", a, b)
+            put(pygame.sprite.Sprite(), title[picture], a + inside(25), b + inside(25))
 
             if title[completed] == 1:
-                if worn != str(title[number]):
-                    apply = pygame.sprite.Sprite()
-                    create_sprite(apply, "apply_white.png", a + 125, b + 150, self.title_sprites)
-                    # добавляем в список кнопку и id титула, к которому она принадлежит
-                    self.apply_buttons[apply] = title[number]
-                else:
-                    remove = pygame.sprite.Sprite()
-                    create_sprite(remove, "remove.png", a + 125, b + 150, self.title_sprites)
-                    self.remove_buttons[remove] = title[number]
+                button = pygame.sprite.Sprite()
+                worn_now = worn == str(title[number])
+                put(button, "remove.png" if worn_now else "apply_white.png",
+                    a + inside(125), b + inside(150))
+
+                # кнопка и id титула, к которому она принадлежит
+                target = self.remove_buttons if worn_now else self.apply_buttons
+                target[button] = title[number]
 
             # Под открытым титулом — когда он открыт, под закрытым — что для
             # этого сделать. Условие висело и на открытых: указание к
@@ -592,13 +614,16 @@ class Titles(Screen):
             else:
                 note = title[access]
 
-            self.text.extend([[title[name], (255, 255, 255), a + 150, b + 25, 50, 1],
-                              [note, (192, 192, 192), a + 150, b + 100, 15, 2]])
+            self.text.extend(
+                [[title[name], (255, 255, 255), a + inside(150), b + inside(25),
+                  inside(50), 1],
+                 [note, (192, 192, 192), a + inside(150), b + inside(100),
+                  inside(15), 2]])
 
             if a == column_x[0]:
                 a = column_x[1]
             else:
-                a, b = column_x[0], top + CARD_HEIGHT + gap
+                a, b = column_x[0], top + card[1] + gap
 
     def handle(self, event):
         """Надеть или снять титул: экран после этого перезапускают"""

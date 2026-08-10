@@ -296,4 +296,26 @@ if len(set(wide.values())) > 1:
     problems.append(f"название→прогресс гуляет: {sorted(set(wide.values()))}")
 print(f"  название→прогресс на экранах от 1366: {sorted(set(wide.values()))}")
 
-sys.exit(report("прокрутка списков", problems))
+# Карточки титулов не вылезают за подложку. На 1024 две по пятьсот в неё
+# просто не помещаются, а отмерялись они от краёв холста, а не от подложки.
+print()
+print("=== карточки титулов ===")
+
+from data.python.achievements import Titles
+
+for width, height in ((1024, 768), (1280, 720), (1366, 768), (1920, 1080),
+                      (2560, 1440), (3840, 1080)):
+    resize(width, height)
+    board = Titles(canvas, 200, path)
+    board.build()
+
+    cards = [sprite.rect for sprite in board.title_sprites if sprite.rect.width > 200]
+    outside = [rect for rect in cards if not board.panel.contains(rect)]
+
+    print(f"  {width}x{height}: подложка {board.panel.width}x{board.panel.height}, "
+          f"карточка {cards[0].width}x{cards[0].height}"
+          f"{f' — {len(outside)} вылезает за подложку' if outside else ''}")
+    if outside:
+        problems.append(f"{width}x{height}: карточки титулов вылезают за подложку")
+
+sys.exit(report("экраны достижений", problems))

@@ -20,7 +20,7 @@ CHECKS = (
     ("две сборки из одного кода", ["check_builds.py"]),
     ("где лежит сохранение", ["check_saves.py"]),
     ("сохранение против базы", ["check_stale.py"]),
-    ("прокрутка списков", ["check_scroll.py"]),
+    ("экраны достижений", ["check_scroll.py"]),
     ("достижения за режим", ["check_achievements.py"]),
     ("достижения за посещение", ["check_visits.py"]),
     ("плашка с наградой", ["check_notify.py"]),
