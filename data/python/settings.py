@@ -30,11 +30,23 @@ class Settings(Screen):
     #: сложность читаются экранами заново, окно из-за них моргать не должно.
     WINDOW_SETTINGS = ("screensize", "screenmode", "fps", "vsync", "smoothing")
 
-    #: Выше этого строки не поднимаются: там заголовок и версия файла
-    TOP = 150
+    #: Разделы: подпись и настройки, которые в нём показываются. Раньше все
+    #: восемь строк стояли подряд и упирались в опасную зону — на холсте 768
+    #: между ними не оставалось ни пикселя.
+    TABS = (
+        ("Видео и звук", ("screensize", "screenmode", "fps", "volume",
+                          "vsync", "smoothing")),
+        ("Геймплей", ("difficulty", "theme")),
+    )
 
-    #: Шаг между строками настроек
+    #: Первая строка раздела и шаг между строками
+    top = 230
     step = 50
+
+    #: Полоса разделов: где стоит и какой высоты
+    TABS_TOP = 150
+    TABS_HEIGHT = 50
+    TABS_GAP = 40
 
     #: Ширина, под которую свёрстан экран: строки слева, кнопки справа, между
     #: ними ровно столько, сколько нужно. Шире холста содержимое не
@@ -49,8 +61,8 @@ class Settings(Screen):
     DANGER_HEIGHT = 150
     DANGER_BOTTOM = 60
 
-    #: Сколько занимает строка настроек по высоте: кегль 50 плюс подстрочье
-    ROW_HEIGHT = 58
+    #: Все настройки — стрелки заводятся на каждую, показываются по разделу
+    OPTIONS = tuple(name for _title, names in TABS for name in names)
 
     #: Подписи для экрана. В config.json значения остаются английскими,
     #: чтобы сохранения от прошлых версий читались без миграции.
@@ -99,6 +111,9 @@ class Settings(Screen):
         self.value_smoothing = self.choice(
             self.values_smoothing, bool(get_setting(self.path_config, "smoothing", True)), True)
 
+        #: Открытый раздел настроек
+        self.tab = 0
+
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
 
@@ -134,6 +149,10 @@ class Settings(Screen):
         width = min(self.size[0], self.CONTENT_WIDTH)
 
         return pygame.Rect((self.size[0] - width) // 2, 0, width, self.size[1])
+
+    def shown(self):
+        """Настройки открытого раздела"""
+        return self.TABS[self.tab][1]
 
     @property
     def resizable_window(self):
@@ -218,10 +237,6 @@ class Settings(Screen):
                 and values["screenmode"] == "fullscreen"
                 and values["screensize"] != self.saved["screensize"])
 
-    #: Настройки по порядку строк; у каждой пара стрелок
-    OPTIONS = ("screensize", "screenmode", "fps", "volume", "difficulty", "theme",
-               "vsync", "smoothing")
-
     def build(self):
         """Расставить всё, что привязано к краям, под текущую ширину"""
         self.fon = cover("fon_3.png", self.size)
@@ -252,13 +267,21 @@ class Settings(Screen):
                                   min(self.developers.rect.left - band.x - 120, 800),
                                   self.DANGER_HEIGHT)
 
-        # Строки стоят по середине того, что осталось между заголовком и
-        # опасной зоной. Прежде они начинались от верха, и на высоком холсте
-        # между ними и зоной зияла пустота в пол-экрана.
-        block = (len(self.OPTIONS) - 1) * self.step + self.ROW_HEIGHT
-        self.top = max(self.TOP, self.TOP + (self.danger.y - self.TOP - block) // 2)
+        # Полоса разделов над строками, по середине той же колонки
+        self.tabs = []
+        titles = [get_font(custom_font(1), 40).render(title, True, (255, 255, 255))
+                  for title, _names in self.TABS]
+        row_width = sum(title.get_width() for title in titles) + self.TABS_GAP * (len(titles) - 1)
 
-        for index, name in enumerate(self.OPTIONS):
+        left = band.x + 100 + (850 - row_width) // 2
+        for title in titles:
+            self.tabs.append(pygame.Rect(left, self.TABS_TOP, title.get_width(),
+                                         self.TABS_HEIGHT))
+            left += title.get_width() + self.TABS_GAP
+
+        # Стрелки стоят только у строк открытого раздела; прочие уходят с
+        # экрана вместе со своим разделом
+        for index, name in enumerate(self.shown()):
             for side, column in (("left", 450), ("right", 900)):
                 put_sprite(self.arrows[f"{side}_{name}"], band.x + column, self.row(index))
 
@@ -314,6 +337,11 @@ class Settings(Screen):
         for key, arrow in self.arrows.items():
             side, name = key.split("_", 1)
 
+            # Стрелки закрытых разделов лежат там же, где стояли: кликать по
+            # ним нельзя, их на экране нет
+            if name not in self.shown():
+                continue
+
             # В оконном режиме разрешение не выбирается, и стрелок там нет
             if name == "screensize" and not self.resizable_window:
                 continue
@@ -332,6 +360,13 @@ class Settings(Screen):
             return
 
         if event.button == 1:
+            for index, tab in enumerate(self.tabs):
+                if tab.collidepoint(event.pos) and index != self.tab:
+                    pygame.mixer.Sound(self.click).play()
+                    self.tab = index
+                    self.build()
+                    return
+
             name, direction = self.arrow_hit(event.pos)
             if name is not None:
                 pygame.mixer.Sound(self.click).play()
@@ -388,10 +423,13 @@ class Settings(Screen):
                              warning.get_rect(midtop=(self.danger.centerx,
                                                       self.danger.y + offset)))
 
-        # Стрелки выбора разрешения прячем вместе с самой настройкой
-        for side in ("left", "right"):
-            arrow = self.arrows[f"{side}_screensize"]
-            self.sprites.add(arrow) if self.resizable_window else arrow.remove(self.sprites)
+        # На экране только стрелки открытого раздела; у разрешения их нет и
+        # в оконном режиме — там размер задают мышью
+        for name in self.OPTIONS:
+            visible = name in self.shown() and (name != "screensize" or self.resizable_window)
+            for side in ("left", "right"):
+                arrow = self.arrows[f"{side}_{name}"]
+                self.sprites.add(arrow) if visible else arrow.remove(self.sprites)
 
         self.sprites.draw(self.screen)
 
@@ -400,26 +438,31 @@ class Settings(Screen):
 
         difficulty_name, difficulty_color = self.difficulty
 
-        # подпись, значение, цвет подписи, цвет значения
-        rows = [
-            ("Размер экрана: ",
+        # настройка -> подпись, значение, цвет подписи, цвет значения
+        rows = {
+            "screensize": ("Размер экрана: ",
              self.label(self.values_screensize[self.value_screensize])
              if self.resizable_window else "тянется за край окна",
              screen_color, screen_color),
-            ("Режим экрана: ", self.label(self.values_screenmode[self.value_screenmode]),
-             white, white),
-            ("FPS: ", str(self.values_fps[self.value_fps]), white, white),
-            ("Громкость: ", f"{self.values_volume[self.value_volume]}%", white, white),
+            "screenmode": ("Режим экрана: ",
+                           self.label(self.values_screenmode[self.value_screenmode]),
+                           white, white),
+            "fps": ("FPS: ", str(self.values_fps[self.value_fps]), white, white),
+            "volume": ("Громкость: ", f"{self.values_volume[self.value_volume]}%",
+                       white, white),
             # Сюжет несёт свою сложность в файле миссии, эта настройка его не
             # касается — по одному слову «Сложность» этого было не понять.
             # Длиннее подпись не делаем: на неё отведено 400 пикселей, а
             # «Сложность боя с ботом» занимает 425 и лезет на значение
-            ("Сложность бота: ", difficulty_name, white, difficulty_color),
-            ("Тема: ", self.label(self.values_theme[self.value_theme]), white, white),
-            ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]), white, white),
-            ("Сглаживание: ", self.label(self.values_smoothing[self.value_smoothing]),
-             white, white),
-        ]
+            "difficulty": ("Сложность бота: ", difficulty_name, white, difficulty_color),
+            "theme": ("Тема: ", self.label(self.values_theme[self.value_theme]),
+                      white, white),
+            "vsync": ("V-Sync: ", self.label(self.values_vsync[self.value_vsync]),
+                      white, white),
+            "smoothing": ("Сглаживание: ",
+                          self.label(self.values_smoothing[self.value_smoothing]),
+                          white, white),
+        }
 
         # Предупреждаем до нажатия, а не после: перезапуск — не сюрприз.
         # Место рядом со строкой разрешения не годится: надпись шире, чем
@@ -434,9 +477,20 @@ class Settings(Screen):
                 [f"Версия конфигурационного файла: {self.version}", grey, self.left + 100,
                  self.panel.y + 10, 25, 2]]
 
-        for index, (caption, value, caption_color, value_color) in enumerate(rows):
+        for index, name in enumerate(self.shown()):
+            caption, value, caption_color, value_color = rows[name]
             text.append([caption, caption_color, self.left + 100, self.row(index), 50, 1])
             text.append([value, value_color, self.left + 500, self.row(index), 50, 2])
+
+        # Полоса разделов: открытый белый и подчёркнут, закрытый серый
+        for index, (rect, (title, _names)) in enumerate(zip(self.tabs, self.TABS)):
+            colour = white if index == self.tab else grey
+            caption = get_font(custom_font(1), 40).render(title, True, colour)
+            self.screen.blit(caption, caption.get_rect(midleft=(rect.x, rect.centery)))
+
+            if index == self.tab:
+                pygame.draw.line(self.screen, colour, (rect.x, rect.bottom - 8),
+                                 (rect.right, rect.bottom - 8), 3)
 
         for i in text:
             self.screen.blit(
