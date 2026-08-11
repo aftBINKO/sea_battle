@@ -435,6 +435,23 @@ class Settings(Screen):
 
         return None, 0
 
+    def next_row(self, direction):
+        """Соседняя строка, которая крутится.
+
+        Строку, которой сейчас не крутят — разрешение в оконном режиме, — с
+        клавиатуры проходим насквозь: подсветки на ней нет, и курсор на ней
+        просто пропадал бы.
+        """
+        rows = self.shown()
+        cursor = self.cursor
+
+        for _step in range(len(rows)):
+            cursor = (cursor + direction) % len(rows)
+            if self.adjustable(rows[cursor]):
+                return cursor
+
+        return self.cursor  # не крутится ни одна — остаёмся где были
+
     def turn(self, index, direction):
         """Покрутить строку по её номеру — колесом или с клавиатуры"""
         name = self.shown()[index]
@@ -452,6 +469,7 @@ class Settings(Screen):
         play_sound(self.click)
         self.tab = index
         self.cursor = 0
+        self.hover = None  # стрелка под мышью осталась в закрытом разделе
         self.build()
 
     def confirm(self):
@@ -474,8 +492,7 @@ class Settings(Screen):
         """Клавиатура: строка вверх-вниз, значение влево-вправо, Tab — раздел"""
         if key in (pygame.K_UP, pygame.K_DOWN):
             play_sound(self.click)
-            self.cursor = (self.cursor + (1 if key == pygame.K_DOWN else -1)) \
-                % len(self.shown())
+            self.cursor = self.next_row(1 if key == pygame.K_DOWN else -1)
 
         elif key in (pygame.K_LEFT, pygame.K_RIGHT):
             self.turn(self.cursor, 1 if key == pygame.K_RIGHT else -1)

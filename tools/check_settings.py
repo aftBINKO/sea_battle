@@ -240,6 +240,14 @@ print(f"  разрешение в оконном режиме: {was} -> {page.va
 if page.value_screensize != was:
     problems.append(f"разрешение в оконном режиме крутится: {was} -> {page.value_screensize}")
 
+# И курсор через него проходит насквозь: подсветки там нет
+page.cursor = page.shown().index("screenmode")
+press(pygame.K_DOWN)
+
+print(f"  строка вниз с режима экрана: {page.cursor} ({page.shown()[page.cursor]})")
+if page.shown()[page.cursor] == "screensize":
+    problems.append("курсор встал на строку, которая не крутится")
+
 # Tab переключает раздел, и подсветка не остаётся за его пределами
 page.cursor = 4
 press(pygame.K_TAB)
