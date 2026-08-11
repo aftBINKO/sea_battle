@@ -40,6 +40,81 @@ def scroll_width(height):
     return tuned(height, *SCROLL_WIDTH)
 
 
+class TextScroll:
+    """Текст, разложенный по строкам, и место, на котором стоит читатель.
+
+    Место запоминается словом, а не строкой: другая ширина разложит текст
+    иначе, и та же третья строка окажется совсем в другом месте рассказа.
+    """
+
+    def __init__(self):
+        #: Строки и номер слова, с которого каждая начинается
+        self.lines, self.starts = [], []
+
+        #: Первая видимая строка, слово, по которому её ищут, и сколько
+        #: строк помещается на экране
+        self.row = self.anchor = 0
+        self.visible = 1
+
+    def wrap(self, paragraphs, font, limit):
+        """Разложить абзацы по строкам, влезающим в эту ширину.
+
+        Пустой абзац даёт пустую строку: ею и разделяются остальные.
+        """
+        self.lines, self.starts = [], []
+        index = 0
+
+        for paragraph in paragraphs:
+            words = paragraph.split()
+            if not words:
+                self.lines.append("")
+                self.starts.append(index)
+                continue
+
+            line, start = "", index
+            for word in words:
+                if line and font.size(line + word)[0] > limit:
+                    self.lines.append(line)
+                    self.starts.append(start)
+                    line, start = "", index
+
+                line, index = line + word + " ", index + 1
+
+            self.lines.append(line)
+            self.starts.append(start)
+
+    def fit(self, visible):
+        """Сколько строк помещается на экране — от этого зависит прокрутка"""
+        self.visible = max(1, visible)
+
+    def last(self):
+        """Строка, дальше которой начинать показ незачем"""
+        return max(0, len(self.lines) - self.visible)
+
+    def show_row(self, row):
+        """Поставить эту строку первой видимой, не выходя за края текста"""
+        self.row = min(max(row, 0), self.last())
+        self.anchor = self.starts[self.row] if self.starts else 0
+
+    def scroll_to(self, word):
+        """Показать строку, в которую попало это слово.
+
+        Слово запоминаем как есть, а не пересчитываем из начала найденной
+        строки: строка почти всегда начинается раньше, и от пересчёта
+        прокрутка отползала бы к началу с каждым изменением размера.
+        """
+        row = 0
+        while row + 1 < len(self.starts) and self.starts[row + 1] <= word:
+            row += 1
+
+        self.show_row(row)
+        self.anchor = word
+
+    def shown(self):
+        """Видимые строки — их и рисуют"""
+        return self.lines[self.row:self.row + self.visible]
+
+
 class Scrollbar:
     """Полоса прокрутки списка: жёлоб, ползунок и две стрелки.
 

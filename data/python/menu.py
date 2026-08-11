@@ -5,14 +5,37 @@ from cv2 import VideoCapture  # для воспроизведения заста
 
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
-from .draw import tuned, create_sprite, put_sprite, draw_panel
-from .assets import cover, add_fon, load_image, custom_font, get_font, fit_size, \
+from .draw import tuned, create_sprite, put_sprite, draw_panel, scroll_width, \
+    Scrollbar, TextScroll
+from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
 from .saves import format_xp, get_values, extract_files, package
 from .screen import Screen
 
 #: Высоты, под которые снята заставка
 VIDEO_HEIGHTS = (768, 1080)
+
+#: Ширина, под которую свёрстаны текстовые экраны: содержимое держится
+#: середины холста, а не расползается по его краям
+CONTENT_WIDTH = 1366
+
+#: Размер текста статистики и обучения — он же шаг между строками. Один на
+#: оба экрана: прежде обучение подбирало свой под ширину окна и мельчало до
+#: нечитаемого, а теперь текст переносится и прокручивается.
+TEXT_SIZE = 42
+
+#: Первая строка обоих экранов
+TEXT_TOP = 150
+
+
+def text_band(width):
+    """Ширина колонки текста на холсте такой ширины"""
+    return min(width, CONTENT_WIDTH) - 200
+
+
+def text_left(width, block):
+    """Левый край блока такой ширины, поставленного по середине холста"""
+    return max(100, (width - block) // 2)
 
 
 def nearest_video(height):
@@ -338,31 +361,44 @@ class Statistic(Screen):
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
+    def rows(self):
+        """Строки статистики — их же меряет проверка вёрстки"""
+        xp, title, games, victories, defeats, impossible, completed, mission = get_values(
+            self.path_statistic, a=True)
+        title = storage.title_field(self.path_achievements, title, "name") or "отсутствует"
+
+        return [
+            f"Всего опыта: {xp} XP",
+            f"Уровень: {format_xp(self.path_statistic)[1]}/100",
+            f"Титул: {title}",
+            f"Количество игр: {games}",
+            f"Побед: {victories}",
+            f"Поражений: {defeats}",
+            f"Невозможных уровней выиграно: {impossible}",
+            f"Достижений выполнено: "
+            f"{completed}/{storage.achievement_count(self.path_achievements)}",
+            f"Сюжет: {int(((int(mission) - 1) / 8) * 100) if mission not in ['8a', '8b'] else 100}%",
+        ]
+
     def paint(self):
         """Меню статистики"""
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)
         self.sprites.draw(self.screen)
 
-        xp, t, g, v, d, il, ca, m = get_values(self.path_statistic, a=True)
-        t = storage.title_field(self.path_achievements, t, "name") or "отсутствует"
-        text = [["Статистика", (255, 255, 255), 50, 50, 50, 1],
-                [f"Всего опыта: {xp} XP", (255, 255, 255), 100, 150, 50, 2],
-                [f"Уровень: {format_xp(self.path_statistic)[1]}/100", (255, 255, 255), 100, 200,
-                 50, 2], [f"Титул: {t}", (255, 255, 255), 100, 250, 50, 2],
-                [f"Количество игр: {g}", (255, 255, 255), 100, 300, 50, 2],
-                [f"Побед: {v}", (255, 255, 255), 100, 350, 50, 2],
-                [f"Поражений: {d}", (255, 255, 255), 100, 400, 50, 2],
-                [f"Невозможных уровней выиграно: {il}", (255, 255, 255), 100, 450, 50, 2],
-                [f"Достижений выполнено: \
-{ca}/{storage.achievement_count(self.path_achievements)}", (255, 255, 255),
-                 100, 500, 50, 2],
-                [f"Сюжет: {int(((int(m) - 1) / 8) * 100) if m not in ['8a', '8b'] else 100}%",
-                 (255, 255, 255), 100, 550, 50, 2]]
-        for j in text:
-            self.screen.blit(
-                get_font(custom_font(j[5]), j[4]).render(
-                    j[0], True, j[1]), (j[2], j[3]))
+        white = (255, 255, 255)
+        font = get_font(custom_font(2), TEXT_SIZE)
+        rows = self.rows()
+
+        # Строки стоят столбцом по середине холста: считанные от левого края,
+        # они на широком экране жались в угол, а справа зияла пустая подложка
+        left = text_left(self.size[0], max(font.size(row)[0] for row in rows))
+
+        self.screen.blit(get_font(custom_font(1), 50).render("Статистика", True, white), (50, 50))
+
+        for index, row in enumerate(rows):
+            self.screen.blit(font.render(row, True, white),
+                             (left, TEXT_TOP + TEXT_SIZE * index))
 
 
 class Instruction(Screen):
@@ -380,25 +416,35 @@ class Instruction(Screen):
         self.path_config = os.path.join(path, "config.json")
         super().__init__(screen, fps)
 
-    def lines(self):
-        """Текст обучения, подогнанный под ширину подложки.
+    def __init__(self, screen, fps, path):
+        self.path_config = os.path.join(path, "config.json")
 
-        Размер шрифта был задан числом, и на узком окне строки уезжали за
-        правый край подложки, обрываясь на полуслове.
+        #: Текст и место, на котором стоит читатель
+        self.text = TextScroll()
+        self.scrollbar = Scrollbar()
+
+        super().__init__(screen, fps)
+
+    def paragraphs(self):
+        """Текст обучения абзацами; пустая строка разделяет их.
+
+        Переносы в самом файле не в счёт: строки в нём разбиты под давнюю
+        ширину экрана, а раскладываем мы по нынешней.
         """
-        text = [["Обучение", (255, 255, 255), 50, 50, 50, 1]]
+        with open(self.instruction, encoding="utf-8") as source:
+            rows = source.read().split("\n")
 
-        with open(self.instruction, encoding="utf-8") as f:
-            rows = f.read().split("\n")
+        text, paragraph = [], []
+        for row in rows:
+            if row.strip():
+                paragraph.append(row.strip())
+            elif paragraph:
+                text.append(" ".join(paragraph))
+                text.append("")
+                paragraph = []
 
-        c = tuned(self.size[1], 25, 35)
-        widest = max(rows, key=lambda row: get_font(self.font_2, c).size(row)[0])
-        c = fit_size(widest, self.font_2, c, self.size[0] - 200, minimum=12)
-
-        y = 150
-        for line in rows:
-            text.append([line, (255, 255, 255), 100, y, c, 2])
-            y += c
+        if paragraph:
+            text.append(" ".join(paragraph))
 
         return text
 
@@ -409,7 +455,70 @@ class Instruction(Screen):
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
 
-        self.text = self.lines()  # размер шрифта считается от ширины
+        self.font = get_font(self.font_2, TEXT_SIZE)
+        self.block = text_band(self.size[0])
+        self.left = text_left(self.size[0], self.block)
+        self.bottom = self.panel.bottom - 30
+
+        # Место под полосу прокрутки отводим всегда, даже когда её нет: иначе
+        # перенос зависел бы от того, нужна ли полоса, а нужна она — от
+        # переноса. Полторы ширины: сама полоса и зазор до текста.
+        width = scroll_width(self.size[1])
+        self.text.wrap(self.paragraphs(), self.font, self.block - round(width * 1.5))
+        self.text.fit((self.bottom - TEXT_TOP) // TEXT_SIZE)
+
+        self.scrollbar.place(self.left + self.block - width, TEXT_TOP, self.bottom, width)
+
+        # На каком слове стоял читатель: другая ширина разложит текст иначе,
+        # и та же строка окажется в другом месте
+        self.text.scroll_to(self.text.anchor)
+        self.scrollbar.follow(self.text.row, len(self.text.lines), self.text.visible)
+
+    def show_row(self, row):
+        """Поставить эту строку первой видимой"""
+        self.text.show_row(row)
+        self.scrollbar.follow(self.text.row, len(self.text.lines), self.text.visible)
+
+    def step(self, row):
+        """Перейти на эту строку и щёлкнуть, если сдвинулись.
+
+        Молча щёлкать на упоре нельзя: звук означает, что что-то произошло.
+        """
+        was = self.text.row
+        self.show_row(row)
+
+        if self.text.row != was:
+            self.sound.play()
+
+    def handle(self, event):
+        """Прокрутка: колесом, полосой, стрелками клавиатуры"""
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            if event.button == 1:
+                row = self.scrollbar.press(event.pos)
+                if row is not None:
+                    # Взявшись за ползунок, никуда не едем — но щёлкаем:
+                    # игрок должен слышать, что взялся
+                    self.sound.play() if row == self.text.row else self.step(row)
+
+            # Колесо не щёлкает: щелчок на каждый зубец превратился бы в треск
+            elif event.button == 4:
+                self.show_row(self.text.row - 1)
+            elif event.button == 5:
+                self.show_row(self.text.row + 1)
+
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.scrollbar.release()
+
+        elif event.type == pygame.MOUSEMOTION:
+            row = self.scrollbar.drag(event.pos[1])
+            if row is not None:
+                self.show_row(row)
+
+        elif event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_UP:
+                self.step(self.text.row - 1)
+            elif event.key == pygame.K_DOWN:
+                self.step(self.text.row + 1)
 
     def paint(self):
         """Меню обучения"""
@@ -417,6 +526,12 @@ class Instruction(Screen):
         draw_panel(self.screen, self.panel)
         self.sprites.draw(self.screen)
 
-        for j in self.text:
-            self.screen.blit(
-                get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+        white = (255, 255, 255)
+        self.screen.blit(get_font(custom_font(1), 50).render("Обучение", True, white), (50, 50))
+
+        for index, line in enumerate(self.text.shown()):
+            self.screen.blit(self.font.render(line, True, white),
+                             (self.left, TEXT_TOP + TEXT_SIZE * index))
+
+        if self.scrollbar.needed():
+            self.scrollbar.paint(self.screen)
