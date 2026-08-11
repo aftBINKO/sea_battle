@@ -195,13 +195,14 @@ print("=== список достижений ===")
 from data.python.achievements import (Achievements, ROW_MARGIN, ROW_STEP,
                                       ROW_NAME, ROW_PROGRESS)
 
-#: Сколько карточек должно быть видно на любом холсте и насколько сильно
-#: строку ради этого позволено ужимать. Числа свои, а не из самого экрана:
-#: сверять его с его же настройками — значит не сверять ничего.
+#: Сколько карточек должно быть видно на любом холсте и до какой доли строку
+#: позволено ужимать — на узком экране она ужимается целиком, вместе с
+#: колонками. Числа свои, а не из самого экрана: сверять его с его же
+#: настройками — значит не сверять ничего.
 MIN_SHOWN = 3
-TIGHTEST = 0.85
+TIGHTEST = 0.6
 from data.python.draw import ROW_HEIGHT
-from data.python.assets import cover, custom_font, get_font
+from data.python.assets import cover, custom_font, fit_size, get_font
 
 shares, spans = {}, {}
 for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
@@ -260,6 +261,22 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     if CARD_BAR[0] >= ROW_PROGRESS - ROW_REWARD:
         bad.append(f"{width}x{height}: полоска в карточке шире места до награды")
 
+    # Название и описание не залезают на колонку прогресса. Места под них
+    # тем меньше, чем уже экран, поэтому кегль подбирается — но у подбора
+    # есть предел, и на 1024 описание наезжало на дату выполнения
+    space = (list_screen.content_width - list_screen.column(ROW_NAME)
+             - list_screen.column(ROW_PROGRESS) - list_screen.column(20))
+    for row in list_screen.achievements:
+        for column, font, base in (("name", 1, 50), ("description", 2, 20)):
+            line = row[list_screen.columns[column]]
+            size = fit_size(line, custom_font(font), list_screen.inside(base), space)
+            room_needed = get_font(custom_font(font), size).size(line)[0]
+
+            if room_needed > space:
+                bad.append(f"{width}x{height}: {line!r} занимает {room_needed} px "
+                           f"при {space} px места")
+                break
+
     # Полоса выполнения показывает свою долю без поправок. Прежде заливка
     # складывалась из кусочков числом «процент минус четыре», и до пяти
     # процентов полоса пустовала, а на ста не заполнялась.
@@ -277,7 +294,8 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
 
     # Расстояние от названия до колонки «Прогресс». Начинка строки не тянется
     # за экраном, поэтому везде, где ей хватает места, оно одно и то же
-    spans[(width, height)] = list_screen.content_width - ROW_NAME - ROW_PROGRESS
+    spans[(width, height)] = (list_screen.content_width - list_screen.column(ROW_NAME)
+                              - list_screen.column(ROW_PROGRESS))
 
     # Свободные от карточек полосы кадра должны совпадать с обрезанным фоном
     # пиксель в пиксель. Пока сверху и снизу клали картинки mat_2 и mat_3 —

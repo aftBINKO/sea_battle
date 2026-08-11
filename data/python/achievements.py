@@ -268,6 +268,13 @@ class Achievements(Screen):
         self.content_width = min(self.row_width, CONTENT_WIDTH)
         self.content_x = self.row_x + (self.row_width - self.content_width) // 2
 
+        # Узкой строке начинку не режем, а ужимаем целиком: колонки прогресса
+        # и награды отмеряются от правого края, значок и номер — от левого, и
+        # весь недостаток ширины доставался названию. На 1024 под него
+        # оставалось семьдесят пикселей — шрифт упирался в наименьший, а
+        # описание налезало на дату
+        self.width_scale = self.content_width / CONTENT_WIDTH
+
         # Кнопка и полоса выполнения стоят в подвале подложки, отступив от её
         # низа то же поле
         create_sprite(self.title_page, "title_page.png", 0, 0, self.footer_sprites)
@@ -305,14 +312,16 @@ class Achievements(Screen):
         room = self.list_bottom - self.list_top
         gap = ROW_STEP - ROW_HEIGHT
 
-        # Зазор последней строке не нужен: он идёт после неё
-        self.scale = 1.0
-        self.visible = max(1, (room + gap) // ROW_STEP)
+        # Строка идёт в той доле, какую позволила ширина; зазор последней
+        # строке не нужен — он идёт после неё
+        self.scale = self.width_scale
+        self.visible = max(1, int((room + gap * self.scale) // (ROW_STEP * self.scale)))
 
         if self.visible < MIN_ROWS:
             tighter = room / (MIN_ROWS * ROW_HEIGHT + (MIN_ROWS - 1) * gap)
-            if tighter >= MIN_ROW_SCALE:
-                self.scale, self.visible = tighter, MIN_ROWS
+            if tighter >= self.width_scale * MIN_ROW_SCALE:
+                self.scale = min(self.width_scale, tighter)
+                self.visible = MIN_ROWS
 
         # Округляем вниз: от округления к ближайшему три ужатых строки
         # выходили на пиксель длиннее отведённого им места
@@ -393,7 +402,7 @@ class Achievements(Screen):
              self.footer_top, 25, 1]], []
         rows, bars = [], []
         row_x, row_width = self.row_x, self.row_width
-        inside = self.inside
+        inside, column = self.inside, self.column
 
         # Всё, что внутри строки, отсчитывается от начинки, а не от краёв
         # строки: строка тянется за экраном, начинка — нет
@@ -417,24 +426,24 @@ class Achievements(Screen):
             # холсте она ужата ради третьей карточки
             picture = f"frame_{achievement[self.columns['difficulty']]}.png"
             frame = pygame.sprite.Sprite()
-            create_sprite(frame, picture, content_x + ROW_FRAME, y + inside(25),
+            create_sprite(frame, picture, content_x + column(ROW_FRAME), y + inside(25),
                           achievement_sprites, transform=self.shrunk(picture))
 
             try:
                 picture = achievement[self.columns["image"]]
                 image = pygame.sprite.Sprite()
-                create_sprite(image, picture, content_x + ROW_IMAGE, y + inside(30),
+                create_sprite(image, picture, content_x + column(ROW_IMAGE), y + inside(30),
                               achievement_sprites, transform=self.shrunk(picture))
             except TypeError:
                 pass
 
-            progress_x = content_right - ROW_PROGRESS
-            reward_x = content_right - ROW_REWARD
-            name_x = content_x + ROW_NAME
+            progress_x = content_right - column(ROW_PROGRESS)
+            reward_x = content_right - column(ROW_REWARD)
+            name_x = content_x + column(ROW_NAME)
 
             # Место под название зависит от ширины окна, поэтому шрифт
             # подбираем: иначе длинные названия наезжали на «Прогресс»
-            space = progress_x - name_x - 20
+            space = progress_x - name_x - column(20)
             name_size = fit_size(name, custom_font(1), inside(50), space)
             note_size = fit_size(note, custom_font(2), inside(20), space)
 
@@ -442,9 +451,9 @@ class Achievements(Screen):
             # насколько достижение близко. Само число подписано внутри —
             # точное значение никуда не делось
             bars.append((pygame.Rect(progress_x, y + inside(CARD_BAR_TOP),
-                                     inside(CARD_BAR[0]), inside(CARD_BAR[1])), progress))
+                                     column(CARD_BAR[0]), inside(CARD_BAR[1])), progress))
 
-            text_achievements.extend([[str(i), (255, 255, 255), content_x + ROW_NUMBER,
+            text_achievements.extend([[str(i), (255, 255, 255), content_x + column(ROW_NUMBER),
                                        y + inside(25), inside(50), 1],
                                       [name, (255, 255, 255), name_x, y + inside(25),
                                        name_size, 1],
@@ -499,8 +508,18 @@ class Achievements(Screen):
                     j[0], True, j[1]), (j[2], j[3]))
 
     def inside(self, value):
-        """Размер внутри строки в её нынешней доле"""
+        """Высота или кегль внутри строки в её нынешней доле"""
         return max(1, round(value * self.scale))
+
+    def column(self, value):
+        """Отступ по горизонтали в доле, какую позволила ширина.
+
+        Долей две: строку ужимает и узкий экран, и низкий. Низкий не трогает
+        колонки — от него строка становится короче, а не уже, — иначе от
+        одной лишь высоты окна разъезжалось расстояние от названия до
+        прогресса.
+        """
+        return max(1, round(value * self.width_scale))
 
     def shrunk(self, image):
         """Размер картинки в доле строки; None — строка полного размера"""
