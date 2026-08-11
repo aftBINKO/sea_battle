@@ -1,7 +1,7 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
-    DIFFICULTIES, put_sprite, scroll_width, Scrollbar
+    DIFFICULTIES, TEXT_SIZE, put_sprite, scroll_width, Scrollbar
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -686,13 +686,12 @@ class About(Screen):
     INSET = 50
     GAP = 25
 
-    #: Кегль строки титров и во сколько раз крупнее неё заголовок раздела.
-    #: Постоянные, а не подобранные по высоте холста: на высоком экране
-    #: строка вырастала до трёх десятков пикселей, а заголовки — до шести, и
-    #: титры выглядели плакатом. Заголовок был ровно вдвое выше строки и
-    #: перевешивал имена, ради которых экран и открывают.
-    LINE = 20
-    HEAD = 1.7
+    #: Кегль строки титров — тот же, каким набраны статистика и обучение, —
+    #: и во сколько раз крупнее неё заголовок раздела. Постоянные, а не
+    #: подобранные по высоте холста: прежде строка росла вместе с окном и на
+    #: 2К выходила вдвое крупнее, чем на Full HD, а на низком мельчала вдвое.
+    LINE = TEXT_SIZE
+    HEAD = 1.4
 
     titles = os.path.join("data", os.path.join("txt", "titles.txt"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))

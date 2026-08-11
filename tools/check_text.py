@@ -201,10 +201,12 @@ for width, height in ((1024, 768), (1366, 768), (2560, 1080), (3840, 1440)):
     for _turn in range(len(about.lines) + 5):
         about.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=5, pos=(10, 10)))
 
+    # Докрутили до конца: остаток заполняет окно, а строка выше уже не влезла
     tail = sum(height for _surface, height in about.lines[about.row:])
-    if crowded and not about.credits.height - about.lines[-1][1] <= tail <= about.credits.height:
+    above = about.lines[about.row - 1][1] if about.row else 0
+    if crowded and not about.credits.height - above <= tail <= about.credits.height:
         problems.append(f"титры на {size[0]}: докрутили до {tail} px при окне "
-                        f"{about.credits.height}")
+                        f"{about.credits.height} и строке выше в {above} px")
     about.show_row(0)
 
     # Всё, что на них нарисовано, лежит внутри подложки

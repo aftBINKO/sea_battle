@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    CONTENT_WIDTH, scroll_width, Scrollbar, TextScroll
+    CONTENT_WIDTH, TEXT_SIZE, scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
 from .saves import format_xp, get_values, extract_files, package
@@ -14,11 +14,6 @@ from .screen import Screen
 
 #: Высоты, под которые снята заставка
 VIDEO_HEIGHTS = (768, 1080)
-
-#: Размер текста статистики и обучения — он же шаг между строками. Один на
-#: оба экрана: прежде обучение подбирало свой под ширину окна и мельчало до
-#: нечитаемого, а теперь текст переносится и прокручивается.
-TEXT_SIZE = 42
 
 #: Первая строка обоих экранов
 TEXT_TOP = 150
