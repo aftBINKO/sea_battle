@@ -4,7 +4,7 @@ import os
 
 from .window import terminate, present, get_events, design_size
 from .draw import create_sprite, put_sprite, content_rect, BoardLayout
-from .assets import get_font
+from .assets import get_font, play_sound
 from .screen import Screen
 
 
@@ -442,13 +442,13 @@ class Customization(Screen):
         Из-за этого закрытое окно не закрывало игру: управление возвращалось
         в главный цикл. Уход отмечаем полем, а SystemExit оставляем выходу.
         """
-        pg.mixer.Sound(self.click).play()
+        play_sound(self.click)
         self.left = True
 
     def start_battle(self):
         """В бой пускаем только с полным флотом"""
         if self.placement.placed_count == 10:
-            pg.mixer.Sound(self.enter).play()
+            play_sound(self.enter)
             self.close()
             return True
 
@@ -464,12 +464,12 @@ class Customization(Screen):
         """Кнопки, горячие клавиши и перетаскивание кораблей"""
         if event.type == pg.KEYDOWN:
             if event.key == pg.K_r:
-                pg.mixer.Sound(self.click).play()
+                play_sound(self.click)
                 self.rebuild_fleet()
 
             elif event.key == pg.K_SPACE and not any(
                     ship.hover for ship in self.placement.ship_group):
-                pg.mixer.Sound(self.click).play()
+                play_sound(self.click)
                 self.shuffle()  # пробел свободен, пока корабль не в руке
 
             elif event.key == pg.K_RETURN and self.start_battle():
@@ -480,12 +480,12 @@ class Customization(Screen):
             # нажатием попадал в корабль под курсором. Сегодня кнопки с
             # кораблями не пересекаются, но держится это на одной вёрстке.
             if self.reset.rect.collidepoint(event.pos):
-                pg.mixer.Sound(self.click).play()
+                play_sound(self.click)
                 self.rebuild_fleet()
                 return
 
             if self.shuffle_button.rect.collidepoint(event.pos):
-                pg.mixer.Sound(self.click).play()
+                play_sound(self.click)
                 self.shuffle()
                 return
 

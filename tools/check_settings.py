@@ -1,10 +1,14 @@
-"""Вёрстка настроек: строки, опасная зона и кнопки не встречаются друг с другом.
+"""Экран настроек: вёрстка обоих разделов и громкость, которая правда слышна.
 
 Экран собран из двух половин: строки отмеряются от середины холста, кнопки и
 опасная зона — от краёв полосы. Такие половины рано или поздно встречаются, и
 встречались уже трижды: правая стрелка налезала на «Разработчиков», зона
 выходила уже пары своих кнопок, а сама зона липла к краю подложки. Здесь
 меряются оба раздела на всех проверяемых размерах холста.
+
+Громкость проверяется до самого звука: она ставилась каналам микшера, а
+играющий звук задаёт каналу свою собственную — на нуле щелчки звучали ровно
+так же, как на сотне.
 """
 import sys
 
@@ -12,7 +16,7 @@ from harness import WIDTHS, report, resize, start
 
 import pygame
 
-from data.python import window
+from data.python.screen import Screen
 from data.python.settings import Settings
 from data.python.assets import custom_font, get_font, fit_size
 
@@ -125,4 +129,27 @@ for width in WIDTHS:
                   f"{panel.bottom}{' — ' + '; '.join(bad) if bad else ''}")
             problems.extend(bad)
 
-sys.exit(report("вёрстка настроек", problems))
+
+# --- громкость -------------------------------------------------------------
+
+print()
+print("=== громкость ===")
+
+resize(1366, 768)
+page = Settings(canvas, 200, path)
+click = Screen(canvas, 200).sound
+
+for percent in (100, 40, 0):
+    page.value_volume = page.values_volume.index(percent)
+    page.apply()
+
+    # Звук, заведённый до правки, и звук, заведённый после неё
+    after = Screen(canvas, 200).sound
+    got = (round(click.get_volume(), 2), round(after.get_volume(), 2))
+    want = percent / 100
+
+    print(f"  {percent:>3}%: щелчок {got[0]}, заведённый после {got[1]}")
+    if got != (want, want):
+        problems.append(f"на {percent}% громкость звука {got}, ждали {want}")
+
+sys.exit(report("экран настроек", problems))

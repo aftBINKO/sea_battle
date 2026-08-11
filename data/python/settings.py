@@ -1,7 +1,8 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
 from .draw import tuned, create_sprite, draw_panel, DIFFICULTIES, put_sprite
-from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, fit_size
+from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
+    fit_size, play_sound
 from .screen import Screen
 from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
@@ -388,29 +389,29 @@ class Settings(Screen):
         """Стрелки крутят настройки, кнопки применяют и сбрасывают"""
         if event.type != pygame.MOUSEBUTTONDOWN:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN and self.changed:
-                pygame.mixer.Sound(self.enter).play()
+                play_sound(self.enter)
                 self.close(self.apply())
             return
 
         if event.button == 1:
             for index, tab in enumerate(self.tabs):
                 if tab.collidepoint(event.pos) and index != self.tab:
-                    pygame.mixer.Sound(self.click).play()
+                    play_sound(self.click)
                     self.tab = index
                     self.build()
                     return
 
             name, direction = self.arrow_hit(event.pos)
             if name is not None:
-                pygame.mixer.Sound(self.click).play()
+                play_sound(self.click)
                 self.cycle(name, direction)
 
             elif self.developers.rect.collidepoint(event.pos):
-                pygame.mixer.Sound(self.enter).play()
+                play_sound(self.enter)
                 self.close("developers")
 
             elif self.apply_button.rect.collidepoint(event.pos) and self.changed:
-                pygame.mixer.Sound(self.enter).play()
+                play_sound(self.enter)
                 self.close(self.apply())
 
         elif event.button == 3:
@@ -422,7 +423,7 @@ class Settings(Screen):
                 values = ["statistic.json", "achievements.sqlite"]
 
             if values is not None:
-                pygame.mixer.Sound(self.enter).play()
+                play_sound(self.enter)
                 extract_files(package(), self.path, *values)
 
                 # В эталоне записано «оконный, 1366x768» — с ним игра
@@ -627,7 +628,7 @@ class About(Screen):
     def on_close(self, event):
         """Крестик щёлкает, Esc выходит молча — так было и раньше"""
         if event.type == pygame.MOUSEBUTTONDOWN:
-            pygame.mixer.Sound(self.click).play()
+            play_sound(self.click)
 
     def handle(self, event):
         """Клик по иконке открывает ссылку в браузере"""
@@ -638,7 +639,7 @@ class About(Screen):
             if not sprite.rect.collidepoint(event.pos):
                 continue
 
-            pygame.mixer.Sound(self.enter).play()
+            play_sound(self.enter)
             self.award(1, achievement, True)
 
             # Отдельным потоком: запуск браузера отдаёт управление не сразу,

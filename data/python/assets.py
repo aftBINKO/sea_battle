@@ -14,6 +14,11 @@ import pygame
 #: заново больше двухсот ttf — отсюда просадка до 36 кадров в секунду.
 _image_cache = {}
 _font_cache = {}
+_sound_cache = {}
+
+#: Общая громкость звуков, от 0 до 1. Списком, а не числом: её ставят из
+#: window, а звуки заводятся здесь и после этого.
+_volume = [1.0]
 
 
 def load_image(name):
@@ -53,6 +58,37 @@ def get_font(path, size):
         font = pygame.font.Font(path, size)
         _font_cache[key] = font
     return font
+
+
+def get_sound(path):
+    """Звук из кэша, с общей громкостью игры.
+
+    Громкость держим у самих звуков, а не у каналов микшера: играющий звук
+    ставит каналу свою собственную, и настройка громкости не делала ничего —
+    на нуле щелчки звучали ровно так же, как на сотне.
+
+    Кэш заодно избавляет от чтения ogg с диска на каждый щелчок.
+    """
+    sound = _sound_cache.get(path)
+    if sound is None:
+        sound = pygame.mixer.Sound(path)
+        _sound_cache[path] = sound
+
+    sound.set_volume(_volume[0])
+
+    return sound
+
+
+def play_sound(path):
+    """Проиграть звук из кэша — то, ради чего его и заводят"""
+    get_sound(path).play()
+
+
+def set_sound_volume(level):
+    """Общая громкость звуков, от 0 до 1; помним её для тех, что заведут потом"""
+    _volume[0] = level
+    for sound in _sound_cache.values():
+        sound.set_volume(level)
 
 
 def fit_size(text, path, size, width, minimum=14):

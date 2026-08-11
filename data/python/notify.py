@@ -10,7 +10,7 @@ import os
 import pygame
 
 from .window import design_size, set_overlay
-from .assets import custom_font, fit_size, get_font, load_image
+from .assets import custom_font, fit_size, get_font, load_image, play_sound
 
 SIZE = (440, 100)
 COLOR = (0, 85, 0)  # тот же зелёный, что у выполненного достижения
@@ -99,7 +99,7 @@ def click(position):
 
     number = _push["number"]
     _push = None  # плашка своё отслужила
-    pygame.mixer.Sound(CLICK).play()
+    play_sound(CLICK)
 
     if _open_achievements is not None:
         _inside_achievements = True
@@ -126,7 +126,7 @@ def draw(surface, size):
         _push["offset"] = min(0, _push["offset"] + SPEED * step)
         if _push["offset"] == 0:
             _push["stage"], _push["until"] = "hold", now + HOLD
-            pygame.mixer.Sound(SOUND).play()
+            play_sound(SOUND)
 
     elif _push["stage"] == "hold":
         if now >= _push["until"]:

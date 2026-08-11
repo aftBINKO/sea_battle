@@ -167,16 +167,16 @@ banner.draw(canvas, window.design_size())
 banner._push["offset"], banner._push["stage"] = 0.0, "hold"
 
 played = []
-_sound = pygame.mixer.Sound
+_play = banner.play_sound
 
 
-def traced_sound(name):
+def traced_play(name):
     played.append(name)
 
-    return _sound(name)
+    return _play(name)
 
 
-pygame.mixer.Sound = traced_sound
+banner.play_sound = traced_play
 
 plate = banner.push_rect()
 pygame.event.clear()  # в очереди лежит всё, что накопили прошлые экраны
@@ -197,7 +197,7 @@ print(f"  звук клика: {'сыграл' if clicked else 'НЕ СЫГРА�
 if not clicked:
     problems.append("звук клика")
 
-pygame.mixer.Sound = _sound
+banner.play_sound = _play
 
 # И список открывается на том достижении, которое получено
 achievements = Achievements(canvas, fps, path)

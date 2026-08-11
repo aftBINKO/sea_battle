@@ -15,7 +15,7 @@ CHECKS = (
     ("повторное открытие экрана", ["check_reenter.py"]),
     ("геометрия расстановки", ["check_place.py"]),
     ("окно и разрешения", ["check_screensizes.py"]),
-    ("вёрстка настроек", ["check_settings.py"]),
+    ("экран настроек", ["check_settings.py"]),
     ("высота холста 1440", ["check_height.py"]),
     ("запросы к GameJolt", ["check_gamejolt.py"]),
     ("две сборки из одного кода", ["check_builds.py"]),

@@ -1,7 +1,8 @@
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    scroll_width, BoardLayout, Scrollbar, BOARD_BORDER, DIFFICULTIES)
-from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, get_font
+from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
+    get_font, play_sound
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
 from .achievements import recount
@@ -361,7 +362,7 @@ class GameOver(Screen):
 
     def on_close(self, event):
         """Уходя, звучим как подтверждение, а не как щелчок"""
-        pg.mixer.Sound(self.enter).play()
+        play_sound(self.enter)
 
     def handle(self, event):
         """Кнопки закрывают экран наравне с Enter, но ведут в разные места"""
@@ -801,7 +802,7 @@ class Play(Screen):
 
         Имя не surrender: так называется спрайт кнопки.
         """
-        pg.mixer.Sound(self.enter).play()
+        play_sound(self.enter)
 
         set_statistic(self.path_statistic, "8b", key="mission", add=False)
 
@@ -1014,7 +1015,7 @@ class Play(Screen):
         if event.type == pg.MOUSEBUTTONDOWN:
             if event.button == 1:
                 if self.play is not None and self.play.rect.collidepoint(event.pos):
-                    pg.mixer.Sound(self.enter).play()
+                    play_sound(self.enter)
                     self.close(self.reward())
 
                 elif self.surrender is not None and self.surrender.rect.collidepoint(event.pos):
@@ -1044,7 +1045,7 @@ class Play(Screen):
 
         elif event.type == pg.KEYDOWN:
             if event.key == pg.K_RETURN and self.mode != "text":
-                pg.mixer.Sound(self.enter).play()
+                play_sound(self.enter)
                 self.close(self.reward())
 
             elif event.key == pg.K_BACKSPACE and self.mode == "choice":

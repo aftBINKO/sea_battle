@@ -6,7 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel
-from .assets import cover, add_fon, load_image, custom_font, get_font, fit_size
+from .assets import cover, add_fon, load_image, custom_font, get_font, fit_size, \
+    get_sound, play_sound
 from .saves import format_xp, get_values, extract_files, package
 from .screen import Screen
 
@@ -86,7 +87,7 @@ class Menu(Screen):
         cap = VideoCapture(self.path_screensaver)
 
         # т.к видео воспроизводится без звука, мы его добавим вручную
-        s = pygame.mixer.Sound(self.sound_screensaver)
+        s = get_sound(self.sound_screensaver)
 
         running, img = cap.read()  # running — кадры остались? img — изображение
         if not running:
@@ -236,7 +237,7 @@ class Menu(Screen):
 
     def choose(self):
         """Нажали на кнопку в вырезе: уходим в выбранный режим"""
-        pygame.mixer.Sound(self.enter).play()
+        play_sound(self.enter)
         if self.n == len(self.actions):
             terminate()  # последняя кнопка карусели — выход из игры
 

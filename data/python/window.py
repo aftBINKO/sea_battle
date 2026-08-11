@@ -3,7 +3,7 @@ import sys
 import math
 import os
 
-from .assets import load_image
+from .assets import load_image, set_sound_volume
 from .saves import extract_files, get_setting, get_values, package, set_values, version
 
 
@@ -17,18 +17,15 @@ def terminate():
 def set_volume(percent):
     """Общая громкость игры, в процентах.
 
-    Ставим её каналам микшера, а не каждому звуку: звуки заводятся в десятке
-    мест по всей игре, а каналов восемь, и громкость канала умножается на
-    громкость того, что на нём играет.
+    Каналам микшера её ставить бесполезно: играющий звук задаёт каналу свою
+    собственную громкость, затирая выставленную. Поэтому громкость идёт
+    самим звукам — они все проходят через кэш в assets.
     """
-    if not pygame.mixer.get_init():
-        return
-
     level = min(max(percent, 0), 100) / 100
-    for number in range(pygame.mixer.get_num_channels()):
-        pygame.mixer.Channel(number).set_volume(level)
+    set_sound_volume(level)
 
-    pygame.mixer.music.set_volume(level)
+    if pygame.mixer.get_init():
+        pygame.mixer.music.set_volume(level)
 
 
 def fit_window_size(width, height):

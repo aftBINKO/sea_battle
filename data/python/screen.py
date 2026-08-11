@@ -10,6 +10,7 @@ import os
 import pygame
 
 from .window import terminate, present, get_events, design_size
+from .assets import get_sound
 from .draw import create_sprite, put_sprite
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -46,8 +47,9 @@ class Screen:
         self.clock = pygame.time.Clock()
 
         # Звук держим объектом: раньше каждый экран заводил свой, а иные
-        # читали ogg заново на каждый клик
-        self.sound = pygame.mixer.Sound(CLICK)
+        # читали ogg заново на каждый клик. Из кэша — там ему заодно ставят
+        # общую громкость игры
+        self.sound = get_sound(CLICK)
 
         self.sprites = pygame.sprite.Group()
         self.close_button = None
