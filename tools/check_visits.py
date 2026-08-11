@@ -100,17 +100,33 @@ frame[0] = 0
 clicked = [False]
 
 
+holder = {}
+
+
+class ProbeAbout(About):
+    """Титры, которые говорят, куда они положили свои кнопки"""
+
+    def build(self):
+        super().build()
+        holder["page"] = self
+
+
 def link_events():
-    """Первым делом жмём на кнопку «Сказать спасибо»"""
+    """Первым делом жмём на кнопку «Сказать спасибо».
+
+    Место кнопки спрашиваем у самого экрана: вбитые числа устарели, стоило
+    титрам переехать на общую подложку, и проверка стала жать в пустоту.
+    """
     frame[0] += 1
     if frame[0] > FRAMES:
         raise Done
 
-    if clicked[0]:
+    if clicked[0] or "page" not in holder:
         return []
 
     clicked[0] = True
-    return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(140, 265))]
+    return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                               pos=holder["page"].thank.rect.center)]
 
 
 set_events(link_events, "settings")
@@ -118,7 +134,7 @@ settings_module.webbrowser.open = lambda *a, **k: None  # браузер отк�
 
 banner._push = None
 try:
-    About(canvas, fps, os.path.join(path, "config.json"), award).menu()
+    ProbeAbout(canvas, fps, os.path.join(path, "config.json"), award).menu()
 except (Done, SystemExit):
     pass
 

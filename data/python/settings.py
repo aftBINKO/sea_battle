@@ -682,6 +682,10 @@ class Settings(Screen):
 class About(Screen):
     """Титры"""
 
+    #: Поле от края подложки до значков и зазор между ними
+    INSET = 50
+    GAP = 25
+
     titles = os.path.join("data", os.path.join("txt", "titles.txt"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
@@ -711,7 +715,13 @@ class About(Screen):
         return super().menu()
 
     def build(self):
-        """Фон, подложка и всё, что прижато к краям подложки"""
+        """Три полосы на подложке: значки студии, титры, кому спасибо.
+
+        Прежде значки стояли каждый по своим координатам — логотип у левого
+        края, ссылки правее и выше, кнопка под ними, а логотипы Яндекса и
+        pygame у правого нижнего угла холста, — и экран выглядел россыпью.
+        Теперь это верхняя полоса, столбец титров и нижняя полоса.
+        """
         self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
@@ -721,15 +731,39 @@ class About(Screen):
         if not hasattr(self, "links"):
             self.add_sprites()
 
-        # Всё отмеряется от полосы, а не от краёв холста: на широком экране
-        # подложка стоит по середине, и прижатые к краям иконки оказывались
-        # рядом с ней, а не на ней
-        self.logo.rect = self.logo.image.get_rect(midleft=(self.band.x + 100, 170))
-        put_sprite(self.discord, self.band.x + 300, 150)
-        put_sprite(self.vk, self.band.x + 375, 150)
-        put_sprite(self.thank, self.band.x + 100, 250)
-        put_sprite(self.pygame_sprite, self.band.right - 200, self.size[1] - 100)
-        put_sprite(self.yandex, self.band.right - 450, self.size[1] - 100)
+        left = self.panel.x + self.INSET
+        right = self.panel.right - self.INSET
+
+        # Верхняя полоса: логотип студии и ссылки на неё, в один ряд
+        top = self.panel.y + self.INSET
+        row = max(self.logo.rect.height, self.discord.rect.height)
+
+        self.logo.rect = self.logo.image.get_rect(midleft=(left, top + row // 2))
+        put_sprite(self.discord, self.logo.rect.right + self.GAP,
+                   top + (row - self.discord.rect.height) // 2)
+        put_sprite(self.vk, self.discord.rect.right + self.GAP,
+                   top + (row - self.vk.rect.height) // 2)
+
+        # Нижняя: слева «сказать спасибо», справа те, на чём игра сделана
+        bottom = self.panel.bottom - self.INSET
+        put_sprite(self.thank, left, bottom - self.thank.rect.height)
+        put_sprite(self.pygame_sprite, right - self.pygame_sprite.rect.width,
+                   bottom - self.pygame_sprite.rect.height)
+        put_sprite(self.yandex,
+                   self.pygame_sprite.rect.x - self.GAP - self.yandex.rect.width,
+                   bottom - self.yandex.rect.height)
+
+        # Титры — столбцом по середине подложки, между полосами. Кегль
+        # подбираем под оставшуюся высоту: строк всегда одно и то же число,
+        # а места между полосами тем меньше, чем ниже окно
+        head = max(self.logo.rect.bottom, self.vk.rect.bottom)
+        foot = min(self.thank.rect.top, self.yandex.rect.top)
+        room = foot - head - 2 * self.GAP
+
+        self.line = max(8, min(tuned(self.size[1], 15, 25),
+                               room // max(1, len(self.titles_text))))
+        self.titles_top = head + self.GAP + max(
+            0, (room - self.line * len(self.titles_text)) // 2)
 
     def add_sprites(self):
         """Иконки со ссылками и логотип студии.
@@ -800,7 +834,7 @@ class About(Screen):
         draw_panel(self.screen, self.panel)
         self.sprites.draw(self.screen)
 
-        c, y = tuned(self.size[1], 15, 25), 250
+        y = self.titles_top
         for line in self.titles_text:
             count = 1
             for symbol in line:
@@ -808,10 +842,10 @@ class About(Screen):
                     count += 1
                 else:
                     break
-            text = get_font(self.font_2, c * count).render(
+            text = get_font(self.font_2, self.line * count).render(
                 line.lstrip("#" * (count - 1) + " "), True, (255, 255, 255))
-            self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, y)))
-            y += c
+            self.screen.blit(text, text.get_rect(center=(self.panel.centerx, y)))
+            y += self.line
 
         self.screen.blit(
             get_font(self.font_1, 50).render(
