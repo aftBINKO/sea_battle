@@ -7,9 +7,16 @@ from .assets import load_image, set_sound_volume
 from .saves import extract_files, get_setting, get_values, package, set_values, version
 
 
-def terminate():
-    """Стандартная функция для безопасного выхода"""
-    remember_window()
+def terminate(remember=True):
+    """Стандартная функция для безопасного выхода.
+
+    `remember=False` — уходим, не записывая размер и место окна: восстановление
+    настроек только что вернуло config.json эталонным, и запись поверх него
+    оставила бы окно ровно таким, каким его и просили не оставлять.
+    """
+    if remember:
+        remember_window()
+
     pygame.quit()
     sys.exit()
 

@@ -70,7 +70,7 @@ def resize(width, height=768):
     window._fit_view()
 
 
-def _quit():
+def _quit(remember=True):
     raise Quit
 
 

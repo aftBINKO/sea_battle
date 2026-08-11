@@ -218,11 +218,25 @@ print("=== кнопка «Восстановить настройки» ===")
 from harness import set_events
 from data.python import settings as settings_module
 
-settings_module.terminate = lambda: None  # выход отсюда погасил бы pygame
+def leave(remember=True):
+    """Настоящий выход, только без гашения pygame: стенду он нужен живым"""
+    if remember:
+        window.remember_window()
+
+
+settings_module.terminate = leave
 set_events(lambda: [], "settings")
+
+# Играем в растянутом окне: его размер и место лежат в том же файле, что и
+# настройки, и запись их при выходе переживала восстановление
+window._window = pygame.display.set_mode((1700, 1000), pygame.RESIZABLE)
+window._screenmode = "window"
+window.remember_window()
 
 set_values(config, {"screenmode": "window", "screensize": "1280x720", "theme": "night"})
 before = get_values(config, "screenmode", "screensize")
+kept = (get_setting(config, window.WINDOW_SIZE_KEY, "нет"),
+        get_setting(config, window.WINDOW_SPOT_KEY, "нет"))
 
 danger = settings_module.Settings(canvas, 200, path)
 danger.build()
@@ -230,10 +244,15 @@ danger.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3,
                                  pos=danger.recovery_settings.rect.center))
 
 after = get_values(config, "screenmode", "screensize", "theme")
+left = (get_setting(config, window.WINDOW_SIZE_KEY, "нет"),
+        get_setting(config, window.WINDOW_SPOT_KEY, "нет"))
 
 print(f"  было {before[0]} {before[1]} -> стало {after[0]} {after[1]}, тема {after[2]}")
+print(f"  окно было записано как {kept[0]} {kept[1]}, после кнопки {left[0]} {left[1]}")
 if after[0] != "fullscreen":
     problems.append(f"после кнопки режим {after[0]}, ждали fullscreen")
+if left != ("нет", "нет"):
+    problems.append(f"после кнопки окно осталось записанным как {left}")
 if after[2] != SETTING_VALUES["theme"][1]:
     problems.append(f"после кнопки тема {after[2]}, а настройки должны быть эталонными")
 

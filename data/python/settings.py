@@ -431,10 +431,13 @@ class Settings(Screen):
                 # В эталоне записано «оконный, 1366x768» — с ним игра
                 # открылась бы маленьким окном на любом мониторе. Подбираем
                 # режим под экран, как при первом запуске.
-                if "config.json" in values:
+                settings_restored = "config.json" in values
+                if settings_restored:
                     match_desktop(self.path_config, available_sizes(SCREEN_SIZES))
 
-                terminate()  # сохранения переписаны, читать их заново
+                # Размер окна и его место лежат там же и тоже настройки:
+                # записанные при выходе, они пережили бы восстановление
+                terminate(remember=not settings_restored)
 
     def texts(self):
         """Настройка -> подпись, значение, цвет подписи, цвет значения.
