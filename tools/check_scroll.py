@@ -218,6 +218,14 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     if spare >= ROW_STEP:
         bad.append(f"{width}x{height}: под списком пустует {spare} — "
                    f"влезла бы ещё строка")
+    panel = list_screen.panel
+    for gap, side in ((list_screen.row_x - panel.left, "слева"),
+                      (panel.right - list_screen.scrollbar.bar.right, "справа"),
+                      (list_screen.list_top - panel.top, "сверху"),
+                      (panel.bottom - list_screen.title_page.rect.bottom, "снизу")):
+        if gap < 25:
+            bad.append(f"{width}x{height}: до края подложки {side} {gap} px")
+
     if list_screen.scrollbar.bar.colliderect(list_screen.title_page.rect):
         bad.append(f"{width}x{height}: полоса прокрутки наезжает на «Титульную»")
 
@@ -227,8 +235,7 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     if list_screen.progress_line.right + 25 + label > list_screen.title_page.rect.x:
         bad.append(f"{width}x{height}: полоса выполнения наезжает на «Титульную»")
 
-    share = list_screen.row_width / width
-    shares[(width, height)] = share
+    shares[(width, height)] = list_screen.row_width
 
     # Полоска прогресса в карточке не залезает в колонку «Награда»
     from data.python.achievements import CARD_BAR, ROW_PROGRESS, ROW_REWARD
@@ -268,26 +275,27 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     clean.blit(cover("fon_4.png", (width, height)), (0, 0))
 
     torn = 0
-    for probe in (20, tail + 12):
+    for probe in (20, list_screen.panel.bottom + 10):
         for x in range(400, width, 17):
             if canvas.get_at((x, probe))[:3] != clean.get_at((x, probe))[:3]:
                 torn += 1
     if torn:
         bad.append(f"{width}x{height}: фон разошёлся в {torn} точках")
 
-    print(f"  {width}x{height}: строк {seen}, карточка {share:.0%} ширины, "
+    print(f"  {width}x{height}: строк {seen}, карточка {list_screen.row_width} px, "
           f"название→прогресс {spans[(width, height)]}, фон "
           f"{'рвётся' if torn else 'цел'}"
           f"{' — ' + '; '.join(bad) if bad else ''}")
     problems.extend(bad)
 
-# Одна и та же карточка на всех пропорциях занимает одну и ту же долю экрана.
-# Раньше ширину ограничивал потолок, посчитанный по высоте холста, и на
-# широком экране карточка съёживалась до двух третей.
-spread = max(shares.values()) - min(shares.values())
-if spread > 0.1:
-    problems.append(f"доля ширины гуляет на {spread:.0%}")
-print(f"  разброс доли ширины: {spread:.0%}")
+# Карточка стоит на подложке, а подложка шире 1366 не растёт: везде, где
+# места ей хватает, карточка одной и той же ширины. Раньше её ширину
+# ограничивал потолок, посчитанный по высоте холста, и на широком экране
+# карточка съёживалась до двух третей.
+wide_rows = {size: row for size, row in shares.items() if size[0] >= 1366}
+if len(set(wide_rows.values())) > 1:
+    problems.append(f"ширина карточки гуляет: {sorted(set(wide_rows.values()))}")
+print(f"  ширина карточки на экранах от 1366: {sorted(set(wide_rows.values()))}")
 
 # А вот расстояние внутри строки на всём, чему хватает места, обязано
 # совпадать до пикселя: на 2К оно было в полтора раза больше, чем на Full HD.

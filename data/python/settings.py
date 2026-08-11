@@ -815,4 +815,4 @@ class About(Screen):
 
         self.screen.blit(
             get_font(self.font_1, 50).render(
-                "Разработчики", True, (255, 255, 255)), (self.band.x + 50, 50))
+                "Разработчики", True, (255, 255, 255)), (50, 50))

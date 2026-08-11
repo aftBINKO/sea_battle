@@ -40,8 +40,10 @@ LIST_TOP = 150
 ROW_MARGIN = 50
 
 #: Ширина начинки строки: номер, рамка, название и колонки справа. Ровно
-#: столько её помещается на 1366×768 — на самом тесном экране, которому её
-#: ещё хватает целиком.
+#: столько её помещается на подложке шириной 1366 — на самом тесном экране,
+#: которому её ещё хватает целиком: минус поля подложки, поля строки и место
+#: под полосу прокрутки, взятое по самой широкой (она зависит от высоты
+#: холста, и без этого запаса начинка гуляла бы вслед за ней).
 #:
 #: Величина постоянная, не считается ни по ширине, ни по высоте холста. Всё
 #: остальное внутри строки — её высота, кегли, отступы — тоже постоянное, и
@@ -50,7 +52,12 @@ ROW_MARGIN = 50
 #: полей по-прежнему, а начинка стоит по её середине — на большом экране она
 #: просто отходит подальше от краёв. Экрану, которому и столько много,
 #: начинка достаётся во всю строку.
-CONTENT_WIDTH = 1366 - 2 * 50 - 27
+CONTENT_WIDTH = 1366 - 2 * 50 - 2 * 50 - 50
+
+#: Место под полосу прокрутки справа от строки. Постоянное, хотя сама полоса
+#: тем шире, чем выше холст: считай мы место по ней, начинка строки — а с ней
+#: и расстояние от названия до прогресса — гуляла бы вслед за высотой окна.
+SCROLL_RESERVE = 50
 
 #: Полоса выполнения под списком: высота и место справа под подпись.
 #:
@@ -236,26 +243,34 @@ class Achievements(Screen):
         """Расставить всё, что зависит от ширины"""
         self.fon = cover("fon_4.png", self.size)
 
-        # Полосу прокрутки ставим в правое поле, а строку сужаем на её
-        # ширину с зазором — иначе прогресс и награда оказались бы под ней
-        self.bar_width = scroll_width(self.size[1])
-        reserve = round(self.bar_width * 1.5)
+        # Подложка та же, что на остальных экранах, а список стоит на ней с
+        # тем же полем, что и всё прочее: прежде строки шли от края холста и
+        # на широком экране лежали прямо на фоне
+        self.panel = panel_rect(self.size)
 
-        self.row_x = ROW_MARGIN
-        self.row_width = max(1, self.size[0] - 2 * ROW_MARGIN - reserve)
+        # Полоса прокрутки стоит между строкой и полем подложки, в отведённом
+        # ей постоянном месте: иначе прогресс и награда оказались бы под ней
+        self.bar_width = min(scroll_width(self.size[1]), SCROLL_RESERVE - 12)
+
+        self.row_x = self.panel.x + ROW_MARGIN
+        self.row_width = max(1, self.panel.width - 2 * ROW_MARGIN - SCROLL_RESERVE)
 
         # Начинка стоит по середине строки и шире положенного не расходится
         self.content_width = min(self.row_width, CONTENT_WIDTH)
         self.content_x = self.row_x + (self.row_width - self.content_width) // 2
 
-        create_sprite(self.title_page, "title_page.png", self.size[0] - 300, self.size[1] - 100,
-                      self.footer_sprites)
+        # Кнопка и полоса выполнения стоят в подвале подложки, отступив от её
+        # низа то же поле
+        create_sprite(self.title_page, "title_page.png", 0, 0, self.footer_sprites)
+        self.footer_top = self.panel.bottom - ROW_MARGIN - self.title_page.rect.height
+        put_sprite(self.title_page,
+                   self.panel.right - ROW_MARGIN - self.title_page.rect.width, self.footer_top)
 
         # Полоса выполнения идёт под начинкой строк, оставляя справа место
         # под подпись с процентом, но не дальше кнопки «Титульная»
         room = min(self.content_width,
                    self.title_page.rect.x - PROGRESS_GAP - self.content_x)
-        self.progress_line = pygame.Rect(self.content_x, self.size[1] - 100,
+        self.progress_line = pygame.Rect(self.content_x, self.footer_top,
                                          max(1, room - PROGRESS_LABEL),
                                          PROGRESS_HEIGHT)
 
@@ -270,7 +285,7 @@ class Achievements(Screen):
         на глаз место под ними оставалось свободным.
         """
         self.list_top = LIST_TOP
-        self.list_bottom = self.size[1] - 100
+        self.list_bottom = self.footer_top
 
         # Зазор последней строке не нужен: он идёт после неё
         self.visible = max(1, (self.list_bottom - self.list_top
@@ -282,7 +297,9 @@ class Achievements(Screen):
         self.list_tail = (self.list_top + self.visible * ROW_STEP
                           - (ROW_STEP - ROW_HEIGHT))
 
-        self.scrollbar.place(self.size[0] - ROW_MARGIN - self.bar_width,
+        # Полоса — по середине отведённого ей места, а не впритык к строке
+        self.scrollbar.place(self.row_x + self.row_width
+                             + (SCROLL_RESERVE - self.bar_width) // 2,
                              self.list_top, self.list_tail, self.bar_width)
 
         self.show_row(self.row)
@@ -340,11 +357,12 @@ class Achievements(Screen):
     def paint(self):
         """Список достижений и полоса выполнения под ним"""
         self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
 
         achievement_sprites, y, text, text_achievements = pygame.sprite.Group(), self.list_top, [
             ["Достижения", (255, 255, 255), 50, 50, 50, 1],
             [f"{self.completed}%", (255, 255, 255), self.progress_line.right + 25,
-             self.size[1] - 100, 25, 1]], []
+             self.footer_top, 25, 1]], []
         rows, bars = [], []
         row_x, row_width = self.row_x, self.row_width
 
@@ -548,8 +566,7 @@ class Titles(Screen):
         for sprite in list(self.title_sprites):
             sprite.kill()
 
-        # Название стоит над левым краем подложки, как на прочих экранах
-        self.text = [["Титульная", (255, 255, 255), self.panel.x, 50, 50, 1]]
+        self.text = [["Титульная", (255, 255, 255), 50, 50, 50, 1]]
 
         #: Кнопка -> id титула: надеть и снять
         self.apply_buttons = {}

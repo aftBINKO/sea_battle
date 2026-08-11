@@ -391,7 +391,7 @@ class Statistic(Screen):
         left = text_left(self.size[0], max(font.size(row)[0] for row in rows))
 
         self.screen.blit(get_font(custom_font(1), 50).render("Статистика", True, white),
-                         (self.panel.x, 50))
+                         (50, 50))
 
         for index, row in enumerate(rows):
             self.screen.blit(font.render(row, True, white),
@@ -525,7 +525,7 @@ class Instruction(Screen):
 
         white = (255, 255, 255)
         self.screen.blit(get_font(custom_font(1), 50).render("Обучение", True, white),
-                         (self.panel.x, 50))
+                         (50, 50))
 
         for index, line in enumerate(self.text.shown()):
             self.screen.blit(self.font.render(line, True, white),
