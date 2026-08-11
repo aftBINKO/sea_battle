@@ -686,6 +686,12 @@ class About(Screen):
     INSET = 50
     GAP = 25
 
+    #: Кегль строки титров. Постоянный, а не подобранный по высоте холста:
+    #: на высоком экране строка вырастала до трёх десятков пикселей, а
+    #: заголовки — до шести, и титры выглядели плакатом. Меньше становится
+    #: только там, где строки иначе не помещаются между полосами.
+    LINE = 25
+
     titles = os.path.join("data", os.path.join("txt", "titles.txt"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
@@ -760,8 +766,7 @@ class About(Screen):
         foot = min(self.thank.rect.top, self.yandex.rect.top)
         room = foot - head - 2 * self.GAP
 
-        self.line = max(8, min(tuned(self.size[1], 15, 25),
-                               room // max(1, len(self.titles_text))))
+        self.line = max(8, min(self.LINE, room // max(1, len(self.titles_text))))
         self.titles_top = head + self.GAP + max(
             0, (room - self.line * len(self.titles_text)) // 2)
 
