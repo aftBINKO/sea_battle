@@ -50,11 +50,11 @@ class Settings(Screen):
     ARROW_RIGHT = 800
 
     #: Первая строка раздела и шаг между строками
-    top = 230
+    top = 190
     step = 50
 
     #: Полоса разделов: где стоит и какой высоты
-    TABS_TOP = 150
+    TABS_TOP = 120
     TABS_HEIGHT = 50
     TABS_GAP = 40
 
@@ -67,9 +67,18 @@ class Settings(Screen):
 
     #: Опасная зона: высота и отступ её низа от низа холста. Высоту убавили,
     #: когда прибавилась восьмая строка настроек: на холсте 768 строки и зона
-    #: сходились вплотную.
+    #: сходились вплотную. Отступ снизу — тот же, что был до 1.4: зона и
+    #: кнопки стояли в десяти пикселях от края подложки и липли к нему.
     DANGER_HEIGHT = 150
-    DANGER_BOTTOM = 60
+    DANGER_BOTTOM = 100
+
+    #: Отступ зоны от левого края подложки — такой же, как у кнопок справа.
+    #: Если с ним зона выходит уже пары своих кнопок, отступ убавляется.
+    DANGER_INSET = 50
+
+    #: Предупреждение в зоне: строка и её отступ от верха рамки
+    WARNING = (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
+               ("Игра закроется — запустите её заново", 72))
 
     #: Все настройки — стрелки заводятся на каждую, показываются по разделу
     OPTIONS = tuple(name for _title, names in TABS for name in names)
@@ -276,13 +285,17 @@ class Settings(Screen):
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
         # при узком окне та налезала на кнопки справа. Шире восьмисот не
         # растягиваем — иначе две кнопки разъезжаются по краям пустой рамки.
-        # Начинается у края подложки, а не отступя сотню: на 1024 зона иначе
-        # выходила уже пары кнопок, те вставали в столбик и налезали друг на
-        # друга и на предупреждение — высоты им в ней не хватает
-        left = band.x + 50
-        self.danger = pygame.Rect(left, self.size[1] - self.DANGER_BOTTOM - self.DANGER_HEIGHT,
-                                  min(self.developers.rect.left - 20 - left, 800),
-                                  self.DANGER_HEIGHT)
+        # Отступ от края подложки убавляем, если зона иначе выходит уже своей
+        # пары кнопок: в столбик они в ней не помещаются — высоты на две
+        # кнопки и предупреждение над ними нет
+        right = self.developers.rect.left - 20
+        room = self.recovery_settings.rect.width * 2 + 40
+        left = min(band.x + 50 + self.DANGER_INSET, max(band.x + 50, right - room))
+        self.danger = pygame.Rect(left, top, min(right - left, 800), self.DANGER_HEIGHT)
+
+        # Версия — в подвале подложки, под зоной: сверху её место понадобилось
+        # строкам настроек, а здесь как раз остаётся полоса
+        self.version_spot = (self.danger.x, (self.danger.bottom + self.panel.bottom) // 2)
 
         # Блок настроек по середине холста, а не у левого края полосы
         self.rows_x = max(band.x, (self.size[0] - self.ROWS_WIDTH) // 2)
@@ -420,50 +433,22 @@ class Settings(Screen):
 
                 terminate()  # сохранения переписаны, читать их заново
 
-    def paint(self):
-        """Меню настроек"""
-        self.apply_button.image = self.apply_active if self.changed else self.apply_idle
+    def texts(self):
+        """Настройка -> подпись, значение, цвет подписи, цвет значения.
 
-        self.screen.blit(self.fon, (0, 0))
-        draw_panel(self.screen, self.panel)
-
-        red = (255, 0, 0)
-        pygame.draw.rect(self.screen, red, self.danger, 4, border_radius=30)
-        title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
-        self.screen.blit(title, title.get_rect(midtop=(self.danger.centerx, self.danger.y + 10)))
-
-        # Предупреждение в две строки, каждая по ширине рамки: одной
-        # строкой оно вылезало за красную рамку на узком окне
-        for line, offset in (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
-                             ("Игра закроется — запустите её заново", 72)):
-            font = get_font(custom_font(2),
-                            fit_size(line, custom_font(2), 18, self.danger.width - 40, minimum=10))
-            warning = font.render(line, True, red)
-            self.screen.blit(warning,
-                             warning.get_rect(midtop=(self.danger.centerx,
-                                                      self.danger.y + offset)))
-
-        # На экране только стрелки открытого раздела; у разрешения их нет и
-        # в оконном режиме — там размер задают мышью
-        for name in self.OPTIONS:
-            visible = name in self.shown() and (name != "screensize" or self.resizable_window)
-            for side in ("left", "right"):
-                arrow = self.arrows[f"{side}_{name}"]
-                self.sprites.add(arrow) if visible else arrow.remove(self.sprites)
-
-        self.sprites.draw(self.screen)
-
+        Отдельно от отрисовки, чтобы проверка вёрстки мерила те же строки,
+        какие видит игрок: длина подписи и значения решает, где кончается
+        блок настроек.
+        """
         white, grey = (255, 255, 255), (128, 128, 128)
         screen_color = white if self.resizable_window else grey
-
         difficulty_name, difficulty_color = self.difficulty
 
-        # настройка -> подпись, значение, цвет подписи, цвет значения
-        rows = {
+        return {
             "screensize": ("Размер экрана: ",
-             self.label(self.values_screensize[self.value_screensize])
-             if self.resizable_window else "тянется за край окна",
-             screen_color, screen_color),
+                           self.label(self.values_screensize[self.value_screensize])
+                           if self.resizable_window else "тянется за край окна",
+                           screen_color, screen_color),
             "screenmode": ("Режим экрана: ",
                            self.label(self.values_screenmode[self.value_screenmode]),
                            white, white),
@@ -484,6 +469,42 @@ class Settings(Screen):
                           white, white),
         }
 
+    def paint(self):
+        """Меню настроек"""
+        self.apply_button.image = self.apply_active if self.changed else self.apply_idle
+
+        self.screen.blit(self.fon, (0, 0))
+        draw_panel(self.screen, self.panel)
+
+        red = (255, 0, 0)
+        pygame.draw.rect(self.screen, red, self.danger, 4, border_radius=30)
+        title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
+        self.screen.blit(title, title.get_rect(midtop=(self.danger.centerx, self.danger.y + 10)))
+
+        # Предупреждение в две строки, каждая по ширине рамки: одной
+        # строкой оно вылезало за красную рамку на узком окне
+        for line, offset in self.WARNING:
+            font = get_font(custom_font(2),
+                            fit_size(line, custom_font(2), 18, self.danger.width - 40, minimum=10))
+            warning = font.render(line, True, red)
+            self.screen.blit(warning,
+                             warning.get_rect(midtop=(self.danger.centerx,
+                                                      self.danger.y + offset)))
+
+        # На экране только стрелки открытого раздела; у разрешения их нет и
+        # в оконном режиме — там размер задают мышью
+        for name in self.OPTIONS:
+            visible = name in self.shown() and (name != "screensize" or self.resizable_window)
+            for side in ("left", "right"):
+                arrow = self.arrows[f"{side}_{name}"]
+                self.sprites.add(arrow) if visible else arrow.remove(self.sprites)
+
+        self.sprites.draw(self.screen)
+
+        white, grey = (255, 255, 255), (128, 128, 128)
+
+        rows = self.texts()
+
         # Предупреждаем до нажатия, а не после: перезапуск — не сюрприз.
         # Место рядом со строкой разрешения не годится: надпись шире, чем
         # остаток строки, и на узком холсте обрезалась бы. Ставим под
@@ -493,9 +514,11 @@ class Settings(Screen):
                 "смена разрешения потребует перезапуска игры", True, (255, 165, 0))
             self.screen.blit(note, note.get_rect(midtop=(self.rows_x + self.ROWS_WIDTH // 2, 60)))
 
-        text = [["Настройки", white, self.left + 50, 50, 50, 1],
-                [f"Версия конфигурационного файла: {self.version}", grey, self.left + 100,
-                 self.panel.y + 10, 25, 2]]
+        version = get_font(custom_font(2), 25).render(
+            f"Версия конфигурационного файла: {self.version}", True, grey)
+        self.screen.blit(version, version.get_rect(midleft=self.version_spot))
+
+        text = [["Настройки", white, self.left + 50, 50, 50, 1]]
 
         for index, name in enumerate(self.shown()):
             caption, value, caption_color, value_color = rows[name]
