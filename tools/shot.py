@@ -70,6 +70,20 @@ from data.python import menu as menu_module
 # разный от запуска к запуску. Замораживаем её на месте.
 menu_module.arrow_offset = lambda: 0
 
+
+class VideoTab(Settings):
+    """Настройки, открытые на втором разделе.
+
+    Разделы верстаются по-разному — в одном две строки, в другом шесть, — и
+    хеш первого о втором ничего не говорит.
+    """
+
+    def __init__(self, *values):
+        super().__init__(*values)
+        self.tab = 1
+        self.build()
+
+
 SCREENS = (
     ("статистика", lambda: Statistic(canvas, 200, path).menu()),
     ("обучение", lambda: Instruction(canvas, 200, path).menu()),
@@ -77,6 +91,7 @@ SCREENS = (
     ("достижения", lambda: Achievements(canvas, 200, path).menu()),
     ("титулы", lambda: Titles(canvas, 200, path).menu()),
     ("настройки", lambda: Settings(canvas, 200, path).menu()),
+    ("настройки, видео", lambda: VideoTab(canvas, 200, path).menu()),
     ("задания", lambda: Play(canvas, 200, path).menu()),
     ("завершение", lambda: GameOver(canvas, 200, path, True, 14, 300, 3)),
     ("меню", lambda: make_menu(canvas, 200, path).menu()),
