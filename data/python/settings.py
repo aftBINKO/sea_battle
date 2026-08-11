@@ -1,7 +1,7 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
-from .draw import tuned, create_sprite, draw_panel, panel_band, panel_rect, \
-    DIFFICULTIES, put_sprite
+from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
+    DIFFICULTIES, put_sprite, scroll_width, Scrollbar
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -705,10 +705,15 @@ class About(Screen):
         # доставались игроку только при выходе отсюда, вместе с плашкой
         self.award = award or (lambda *values: None)
 
-        super().__init__(screen, fps)
-
         with open(self.titles, encoding="utf-8") as titles:
             self.titles_text = titles.read().splitlines()
+
+        #: Первая видимая строка титров и полоса прокрутки к ним
+        self.row = 0
+        self.visible = 1
+        self.scrollbar = Scrollbar()
+
+        super().__init__(screen, fps)
 
     def menu(self):
         """Достижение даём при открытии экрана, а не при создании объекта.
@@ -759,16 +764,22 @@ class About(Screen):
                    self.pygame_sprite.rect.x - self.GAP - self.yandex.rect.width,
                    bottom - self.yandex.rect.height)
 
-        # Титры — столбцом по середине подложки, между полосами. Кегль
-        # подбираем под оставшуюся высоту: строк всегда одно и то же число,
-        # а места между полосами тем меньше, чем ниже окно
+        # Титры — столбцом по середине подложки, между полосами. Кегль один
+        # и тот же на любом экране: на низком строки не мельчают, а
+        # прокручиваются, как текст обучения и задания
         head = max(self.logo.rect.bottom, self.vk.rect.bottom)
         foot = min(self.thank.rect.top, self.yandex.rect.top)
-        room = foot - head - 2 * self.GAP
 
-        self.line = max(8, min(self.LINE, room // max(1, len(self.titles_text))))
-        self.titles_top = head + self.GAP + max(
-            0, (room - self.line * len(self.titles_text)) // 2)
+        width = scroll_width(self.size[1])
+        self.credits = pygame.Rect(left, head + self.GAP,
+                                   right - left - round(width * 1.5),
+                                   max(self.LINE, foot - self.GAP - head - self.GAP))
+
+        self.compose()
+
+        # Полоса прокрутки — у правого поля подложки, вровень со столбцом
+        self.scrollbar.place(right - width, self.credits.top, self.credits.bottom, width)
+        self.show_row(self.row)
 
     def add_sprites(self):
         """Иконки со ссылками и логотип студии.
@@ -815,9 +826,88 @@ class About(Screen):
         if event.type == pygame.MOUSEBUTTONDOWN:
             play_sound(self.click)
 
+    def compose(self):
+        """Отрисовать строки титров и посчитать, сколько их видно разом.
+
+        Строки разной высоты: заголовок вдвое выше прочих, поэтому прокрутка
+        считается по их настоящим высотам, а не по числу строк на кегль.
+        Заодно текст перестал отрисовываться заново на каждом кадре.
+        """
+        self.lines = []
+        for line in self.titles_text:
+            count = 1
+            for symbol in line:
+                if symbol == "#":
+                    count += 1
+                else:
+                    break
+
+            surface = get_font(self.font_2, self.LINE * count).render(
+                line.lstrip("#" * (count - 1) + " "), True, (255, 255, 255))
+            self.lines.append((surface, surface.get_height()))
+
+        self.total = sum(height for _surface, height in self.lines)
+        self.visible = max(1, len(self.lines) - self.last_row())
+
+    def last_row(self):
+        """Строка, дальше которой листать некуда: за ней виден конец титров"""
+        room, filled = self.credits.height, 0
+        for index in range(len(self.lines) - 1, -1, -1):
+            filled += self.lines[index][1]
+            if filled > room:
+                return index + 1
+
+        return 0
+
+    def show_row(self, row):
+        """Поставить эту строку первой видимой, не выходя за края столбца"""
+        self.row = min(max(row, 0), self.last_row())
+        self.scrollbar.follow(self.row, len(self.lines), self.visible)
+
+    def step(self, row):
+        """Перейти на эту строку и щёлкнуть, если сдвинулись"""
+        was = self.row
+        self.show_row(row)
+
+        if self.row != was:
+            self.sound.play()
+
     def handle(self, event):
-        """Клик по иконке открывает ссылку в браузере"""
-        if not (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+        """Клик по иконке открывает ссылку, колесо крутит титры"""
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.scrollbar.release()
+            return
+
+        if event.type == pygame.MOUSEMOTION:
+            row = self.scrollbar.drag(event.pos[1])
+            if row is not None:
+                self.show_row(row)
+            return
+
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_UP:
+                self.step(self.row - 1)
+            elif event.key == pygame.K_DOWN:
+                self.step(self.row + 1)
+            return
+
+        if event.type != pygame.MOUSEBUTTONDOWN:
+            return
+
+        # Колесо не щёлкает: щелчок на каждый зубец превратился бы в треск
+        if event.button == 4:
+            self.show_row(self.row - 1)
+            return
+        if event.button == 5:
+            self.show_row(self.row + 1)
+            return
+
+        if event.button != 1:
+            return
+
+        row = self.scrollbar.press(event.pos)
+        if row is not None:
+            self.sound.play() if row == self.row else self.step(row)
             return
 
         for sprite, link, achievement in self.links:
@@ -839,18 +929,22 @@ class About(Screen):
         draw_panel(self.screen, self.panel)
         self.sprites.draw(self.screen)
 
-        y = self.titles_top
-        for line in self.titles_text:
-            count = 1
-            for symbol in line:
-                if symbol == "#":
-                    count += 1
-                else:
-                    break
-            text = get_font(self.font_2, self.line * count).render(
-                line.lstrip("#" * (count - 1) + " "), True, (255, 255, 255))
-            self.screen.blit(text, text.get_rect(center=(self.panel.centerx, y)))
-            y += self.line
+        # Столбец рисуем в его окне: прокрученные строки не должны выезжать
+        # на полосы со значками, а заголовок вдвое выше строки и выехал бы
+        self.screen.set_clip(self.credits)
+
+        # Пока строки помещаются целиком, столбец стоит по середине окна
+        y = self.credits.top + max(0, (self.credits.height - self.total) // 2)
+        y -= sum(height for _surface, height in self.lines[:self.row])
+
+        for surface, height in self.lines:
+            self.screen.blit(surface, surface.get_rect(midtop=(self.credits.centerx, y)))
+            y += height
+
+        self.screen.set_clip(None)
+
+        if self.scrollbar.needed():
+            self.scrollbar.paint(self.screen)
 
         self.screen.blit(
             get_font(self.font_1, 50).render(

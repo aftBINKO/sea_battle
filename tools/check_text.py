@@ -149,8 +149,10 @@ from data.python.settings import About, Settings
 from data.python.draw import panel_rect
 from data.python.window import design_size
 
-for width in (1024, 1366, 2560, 3840):
-    resize(width, 1080)
+heights = set()
+
+for width, height in ((1024, 768), (1366, 768), (2560, 1080), (3840, 1440)):
+    resize(width, height)
 
     # Настоящий размер холста, а не запрошенный: слишком узкое окно
     # растягивается до 4:3, слишком широкое ужимается до 32:9
@@ -177,13 +179,44 @@ for width in (1024, 1366, 2560, 3840):
         if tuple(rect) != tuple(want):
             problems.append(f"{name} на {size[0]}: подложка {tuple(rect)}, ждали {tuple(want)}")
 
-    # Всё, что на них нарисовано, лежит внутри подложки
+    # Титры набраны одним кеглем на любом холсте, а что не влезло —
+    # прокручивается: прежде строки мельчали до нечитаемых на низком окне
     about = dict(pages)["титры"]
+    tallest = max(height for _surface, height in about.lines)
+    crowded = about.total > about.credits.height
+
+    # Кегль строки один на всех холстах: заголовок вдвое выше обычной строки,
+    # и самая высокая строка везде должна выходить одинаковой
+    heights.add(tallest)
+
+    print(f"    титры: строк {len(about.lines)} на {about.total} px, окно "
+          f"{about.credits.height}, полоса "
+          f"{'есть' if about.scrollbar.needed() else 'нет'}")
+    if about.scrollbar.needed() != crowded:
+        problems.append(f"титры на {size[0]}: строк на {about.total} px, окно "
+                        f"{about.credits.height}, полоса "
+                        f"{'есть' if about.scrollbar.needed() else 'нет'}")
+
+    # Докручиваются до последней строки и не дальше
+    for _turn in range(len(about.lines) + 5):
+        about.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=5, pos=(10, 10)))
+
+    tail = sum(height for _surface, height in about.lines[about.row:])
+    if crowded and not about.credits.height - about.lines[-1][1] <= tail <= about.credits.height:
+        problems.append(f"титры на {size[0]}: докрутили до {tail} px при окне "
+                        f"{about.credits.height}")
+    about.show_row(0)
+
+    # Всё, что на них нарисовано, лежит внутри подложки
     for sprite in about.sprites:
         if sprite is about.close_button:
             continue  # крестик стоит в углу холста, а не на подложке
         if not about.panel.contains(sprite.rect):
             problems.append(f"титры на {size[0]}: иконка {sprite.rect} вне подложки "
                             f"{about.panel}")
+
+if len(heights) > 1:
+    problems.append(f"кегль титров гуляет: строки {sorted(heights)} px")
+print(f"  самая высокая строка титров: {sorted(heights)} px")
 
 sys.exit(report("текстовые экраны", problems))
