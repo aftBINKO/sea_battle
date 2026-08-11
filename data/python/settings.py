@@ -34,10 +34,20 @@ class Settings(Screen):
     #: восемь строк стояли подряд и упирались в опасную зону — на холсте 768
     #: между ними не оставалось ни пикселя.
     TABS = (
+        ("Геймплей", ("difficulty", "theme")),
         ("Видео и звук", ("screensize", "screenmode", "fps", "volume",
                           "vsync", "smoothing")),
-        ("Геймплей", ("difficulty", "theme")),
     )
+
+    #: Ширина блока настроек: от подписи до правой стрелки. Блок стоит по
+    #: середине холста — прежде он жался к левому краю полосы, и на широком
+    #: экране весь экран выглядел сдвинутым влево.
+    ROWS_WIDTH = 850
+
+    #: Внутри блока: колонка значений и две стрелки, от его левого края
+    VALUE_COLUMN = 400
+    ARROW_LEFT = 350
+    ARROW_RIGHT = 800
 
     #: Первая строка раздела и шаг между строками
     top = 230
@@ -256,16 +266,26 @@ class Settings(Screen):
         if not hasattr(self, "arrows"):
             self.add_sprites()
 
-        put_sprite(self.apply_button, band.right - 350, self.size[1] - 150)
-        put_sprite(self.developers, band.right - 350, self.size[1] - 250)
+        # Кнопки стоят вровень с опасной зоной, а не выше неё: над зоной
+        # последняя строка настроек упиралась в «Разработчиков»
+        top = self.size[1] - self.DANGER_BOTTOM - self.DANGER_HEIGHT
+        put_sprite(self.developers, band.right - 350, top)
+        put_sprite(self.apply_button, band.right - 350,
+                   self.size[1] - self.DANGER_BOTTOM - 50)
 
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
         # при узком окне та налезала на кнопки справа. Шире восьмисот не
         # растягиваем — иначе две кнопки разъезжаются по краям пустой рамки.
-        self.danger = pygame.Rect(band.x + 100,
-                                  self.size[1] - self.DANGER_BOTTOM - self.DANGER_HEIGHT,
-                                  min(self.developers.rect.left - band.x - 120, 800),
+        # Начинается у края подложки, а не отступя сотню: на 1024 зона иначе
+        # выходила уже пары кнопок, те вставали в столбик и налезали друг на
+        # друга и на предупреждение — высоты им в ней не хватает
+        left = band.x + 50
+        self.danger = pygame.Rect(left, self.size[1] - self.DANGER_BOTTOM - self.DANGER_HEIGHT,
+                                  min(self.developers.rect.left - 20 - left, 800),
                                   self.DANGER_HEIGHT)
+
+        # Блок настроек по середине холста, а не у левого края полосы
+        self.rows_x = max(band.x, (self.size[0] - self.ROWS_WIDTH) // 2)
 
         # Полоса разделов над строками, по середине той же колонки
         self.tabs = []
@@ -273,7 +293,7 @@ class Settings(Screen):
                   for title, _names in self.TABS]
         row_width = sum(title.get_width() for title in titles) + self.TABS_GAP * (len(titles) - 1)
 
-        left = band.x + 100 + (850 - row_width) // 2
+        left = self.rows_x + (self.ROWS_WIDTH - row_width) // 2
         for title in titles:
             self.tabs.append(pygame.Rect(left, self.TABS_TOP, title.get_width(),
                                          self.TABS_HEIGHT))
@@ -282,8 +302,8 @@ class Settings(Screen):
         # Стрелки стоят только у строк открытого раздела; прочие уходят с
         # экрана вместе со своим разделом
         for index, name in enumerate(self.shown()):
-            for side, column in (("left", 450), ("right", 900)):
-                put_sprite(self.arrows[f"{side}_{name}"], band.x + column, self.row(index))
+            for side, column in (("left", self.ARROW_LEFT), ("right", self.ARROW_RIGHT)):
+                put_sprite(self.arrows[f"{side}_{name}"], self.rows_x + column, self.row(index))
 
         # Рядом, если помещаются, иначе одна под другой
         if self.danger.width >= self.recovery_settings.rect.width * 2 + 40:
@@ -471,7 +491,7 @@ class Settings(Screen):
         if self.needs_restart():
             note = get_font(custom_font(2), 25).render(
                 "смена разрешения потребует перезапуска игры", True, (255, 165, 0))
-            self.screen.blit(note, note.get_rect(midleft=(self.left + 350, 75)))
+            self.screen.blit(note, note.get_rect(midtop=(self.rows_x + self.ROWS_WIDTH // 2, 60)))
 
         text = [["Настройки", white, self.left + 50, 50, 50, 1],
                 [f"Версия конфигурационного файла: {self.version}", grey, self.left + 100,
@@ -479,8 +499,9 @@ class Settings(Screen):
 
         for index, name in enumerate(self.shown()):
             caption, value, caption_color, value_color = rows[name]
-            text.append([caption, caption_color, self.left + 100, self.row(index), 50, 1])
-            text.append([value, value_color, self.left + 500, self.row(index), 50, 2])
+            text.append([caption, caption_color, self.rows_x, self.row(index), 50, 1])
+            text.append([value, value_color, self.rows_x + self.VALUE_COLUMN,
+                         self.row(index), 50, 2])
 
         # Полоса разделов: открытый белый и подчёркнут, закрытый серый
         for index, (rect, (title, _names)) in enumerate(zip(self.tabs, self.TABS)):
