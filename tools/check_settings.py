@@ -172,6 +172,38 @@ print(f"  колесом по громкости: {was} -> {turned}, мимо с
 if turned != was + 1 or page.value_volume != turned:
     problems.append(f"колесо: {was} -> {turned} -> {page.value_volume}")
 
+# Подсветка: подпись строки под курсором жёлтая, чужие — своего цвета
+page.cursor = page.shown().index("fps")
+lit = page.caption_colour(page.cursor, "fps", (255, 255, 255))
+plain = page.caption_colour(page.cursor + 1, page.shown()[page.cursor + 1], (255, 255, 255))
+
+print(f"  подпись под курсором {lit}, соседняя {plain}")
+if lit != Settings.HIGHLIGHT or plain == Settings.HIGHLIGHT:
+    problems.append(f"подсветка строки: своя {lit}, чужая {plain}")
+
+# Стрелка под мышью жёлтая, отвели мышь — снова белая
+arrow = page.arrows["right_fps"]
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=arrow.rect.center))
+page.paint()
+under = arrow.image is page.arrow_images["right_fps"][1]
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(page.rows_x, page.row(0))))
+page.paint()
+
+print(f"  стрелка под мышью {'подсвечена' if under else 'НЕ подсвечена'}, "
+      f"мимо {'подсвечена' if arrow.image is page.arrow_images['right_fps'][1] else 'обычная'}")
+if not under or arrow.image is not page.arrow_images["right_fps"][0]:
+    problems.append("подсветка стрелки под мышью")
+
+# Подсвеченная копия и правда другого цвета — на пикселях самой стрелки
+usual, highlighted = page.arrow_images["right_fps"]
+spots = pygame.mask.from_surface(usual).get_bounding_rects()
+sample = spots[0].center if spots else (0, 0)
+colours = (usual.get_at(sample)[:3], highlighted.get_at(sample)[:3])
+
+print(f"  цвет стрелки: обычной {colours[0]}, подсвеченной {colours[1]}")
+if colours[0] == colours[1] or colours[1][2] >= colours[1][0]:
+    problems.append(f"подсвеченная стрелка того же цвета: {colours}")
+
 # Мышь ведёт за собой подсветку, стрелки её двигают
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.row_rect(2).center))
 moved = page.cursor

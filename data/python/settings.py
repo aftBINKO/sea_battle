@@ -79,6 +79,9 @@ class Settings(Screen):
     #: Если с ним зона выходит уже пары своих кнопок, отступ убавляется.
     DANGER_INSET = 50
 
+    #: Цвет строки, на которой стоят, и стрелки под мышью
+    HIGHLIGHT = (255, 210, 0)
+
     #: Предупреждение в зоне: строка и её отступ от верха рамки
     WARNING = (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
                ("Игра закроется — запустите её заново", 72))
@@ -139,6 +142,9 @@ class Settings(Screen):
         #: Строка, на которой стоят: её крутят колесом и стрелками клавиатуры.
         #: Идёт за мышью, поэтому наводиться и нажимать можно вперемешку.
         self.cursor = 0
+
+        #: Стрелка под мышью — «сторона_настройка» или None
+        self.hover = None
 
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
@@ -333,6 +339,18 @@ class Settings(Screen):
             self.recovery_settings.rect.center = (self.danger.centerx, self.danger.bottom - 60)
             self.new_game.rect.center = (self.danger.centerx, self.danger.bottom - 20)
 
+    @staticmethod
+    def lit(image):
+        """Та же картинка в цвете подсветки.
+
+        Стрелки нарисованы белым, поэтому умножение на цвет и красит их в
+        него, не трогая прозрачные края.
+        """
+        image = image.copy()
+        image.fill(Settings.HIGHLIGHT, special_flags=pygame.BLEND_RGBA_MULT)
+
+        return image
+
     def add_sprites(self):
         """Кнопки и стрелки выбора; ставятся один раз, дальше только двигаются"""
         # Имя не apply: так называется метод, применяющий настройки
@@ -347,12 +365,15 @@ class Settings(Screen):
 
         #: «сторона_настройка» -> стрелка. Раньше на каждую из четырнадцати
         #: стрелок была своя ветка в разборе клика — по восемь строк каждая.
-        self.arrows = {}
+        #: Рядом со стрелкой её же подсвеченная копия: под мышью стрелка
+        #: жёлтая, чтобы было видно, что она нажимается.
+        self.arrows, self.arrow_images = {}, {}
         for name in self.OPTIONS:
             for side in ("left", "right"):
                 arrow = pygame.sprite.Sprite()
                 create_sprite(arrow, f"{side}_arrow.png", 0, 0, self.sprites)
                 self.arrows[f"{side}_{name}"] = arrow
+                self.arrow_images[f"{side}_{name}"] = (arrow.image, self.lit(arrow.image))
 
         self.developers = pygame.sprite.Sprite()
         create_sprite(self.developers, "developers.png", 0, 0, self.sprites)
@@ -380,6 +401,16 @@ class Settings(Screen):
         """Место строки: по нему её и подсвечивают, и наводятся колесом"""
         return pygame.Rect(self.rows_x - 15, self.row(index) - 5,
                            self.ROWS_WIDTH + 30, self.step)
+
+    def caption_colour(self, index, name, base):
+        """Цвет подписи строки: та, на которой стоят, — жёлтая.
+
+        Значение красит себя само: у сложности цвет говорит, какая она, а у
+        разрешения в оконном режиме — что его сейчас не выбирают. Строку,
+        которая не крутится, и не подсвечиваем: подсветка обещала бы, что
+        стрелки на ней сработают.
+        """
+        return self.HIGHLIGHT if index == self.cursor and self.adjustable(name) else base
 
     def row_at(self, position):
         """Номер строки под курсором; None — мимо строк"""
@@ -466,6 +497,10 @@ class Settings(Screen):
             row = self.row_at(event.pos)
             if row is not None:
                 self.cursor = row
+
+            name, direction = self.arrow_hit(event.pos)
+            self.hover = None if name is None \
+                else f"{'left' if direction < 0 else 'right'}_{name}"
             return
 
         if event.type != pygame.MOUSEBUTTONDOWN:
@@ -575,17 +610,15 @@ class Settings(Screen):
                              warning.get_rect(midtop=(self.danger.centerx,
                                                       self.danger.y + offset)))
 
-        # Строка, на которой стоят: её крутят колесом и стрелками клавиатуры
-        plate = pygame.Surface(self.row_rect(self.cursor).size, pygame.SRCALPHA)
-        pygame.draw.rect(plate, (255, 255, 255, 30), plate.get_rect(), border_radius=12)
-        self.screen.blit(plate, self.row_rect(self.cursor))
-
         # На экране только стрелки открытого раздела; у разрешения их нет и
-        # в оконном режиме — там размер задают мышью
+        # в оконном режиме — там размер задают мышью. Та, на которой стоит
+        # мышь, — жёлтая
         for name in self.OPTIONS:
             visible = name in self.shown() and self.adjustable(name)
             for side in ("left", "right"):
-                arrow = self.arrows[f"{side}_{name}"]
+                key = f"{side}_{name}"
+                arrow = self.arrows[key]
+                arrow.image = self.arrow_images[key][key == self.hover]
                 self.sprites.add(arrow) if visible else arrow.remove(self.sprites)
 
         self.sprites.draw(self.screen)
@@ -611,7 +644,9 @@ class Settings(Screen):
 
         for index, name in enumerate(self.shown()):
             caption, value, caption_color, value_color = rows[name]
-            text.append([caption, caption_color, self.rows_x, self.row(index), 50, 1])
+
+            text.append([caption, self.caption_colour(index, name, caption_color),
+                         self.rows_x, self.row(index), 50, 1])
             text.append([value, value_color, self.rows_x + self.VALUE_COLUMN,
                          self.row(index), 50, 2])
 
