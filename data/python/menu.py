@@ -5,8 +5,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
-from .draw import tuned, create_sprite, put_sprite, draw_panel, scroll_width, \
-    Scrollbar, TextScroll
+from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
+    CONTENT_WIDTH, scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
 from .saves import format_xp, get_values, extract_files, package
@@ -14,10 +14,6 @@ from .screen import Screen
 
 #: Высоты, под которые снята заставка
 VIDEO_HEIGHTS = (768, 1080)
-
-#: Ширина, под которую свёрстаны текстовые экраны: содержимое держится
-#: середины холста, а не расползается по его краям
-CONTENT_WIDTH = 1366
 
 #: Размер текста статистики и обучения — он же шаг между строками. Один на
 #: оба экрана: прежде обучение подбирало свой под ширину окна и мельчало до
@@ -29,7 +25,7 @@ TEXT_TOP = 150
 
 
 def text_band(width):
-    """Ширина колонки текста на холсте такой ширины"""
+    """Ширина колонки текста: полоса экрана без полей по краям"""
     return min(width, CONTENT_WIDTH) - 200
 
 
@@ -359,7 +355,7 @@ class Statistic(Screen):
         self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = panel_rect(self.size)
 
     def rows(self):
         """Строки статистики — их же меряет проверка вёрстки"""
@@ -394,7 +390,8 @@ class Statistic(Screen):
         # они на широком экране жались в угол, а справа зияла пустая подложка
         left = text_left(self.size[0], max(font.size(row)[0] for row in rows))
 
-        self.screen.blit(get_font(custom_font(1), 50).render("Статистика", True, white), (50, 50))
+        self.screen.blit(get_font(custom_font(1), 50).render("Статистика", True, white),
+                         (self.panel.x, 50))
 
         for index, row in enumerate(rows):
             self.screen.blit(font.render(row, True, white),
@@ -453,7 +450,7 @@ class Instruction(Screen):
         self.fon = cover("fon_6.png", self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = panel_rect(self.size)
 
         self.font = get_font(self.font_2, TEXT_SIZE)
         self.block = text_band(self.size[0])
@@ -527,7 +524,8 @@ class Instruction(Screen):
         self.sprites.draw(self.screen)
 
         white = (255, 255, 255)
-        self.screen.blit(get_font(custom_font(1), 50).render("Обучение", True, white), (50, 50))
+        self.screen.blit(get_font(custom_font(1), 50).render("Обучение", True, white),
+                         (self.panel.x, 50))
 
         for index, line in enumerate(self.text.shown()):
             self.screen.blit(self.font.render(line, True, white),

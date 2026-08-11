@@ -1,5 +1,5 @@
 from .window import terminate, present, get_events, design_size
-from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
+from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect, panel_rect,
                    scroll_width, BoardLayout, Scrollbar, BOARD_BORDER, DIFFICULTIES)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
@@ -339,7 +339,7 @@ class GameOver(Screen):
         self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        self.panel = pg.Rect(50, 50, self.size[0] - 100, self.size[1] - 100)
+        self.panel = panel_rect(self.size, top=50)
 
         self.again_font = get_font(custom_font(1), AGAIN_TEXT)
         self.again_rect = None

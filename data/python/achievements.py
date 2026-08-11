@@ -7,7 +7,7 @@ from threading import Thread
 from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
-from .draw import (tuned, create_sprite, put_sprite, draw_panel, scroll_width,
+from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, scroll_width,
                    Scrollbar, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
@@ -543,12 +543,13 @@ class Titles(Screen):
         """Разложить карточки титулов под текущую ширину"""
         self.fon = cover("fon_5.png", self.size)
         self.read_titles()
-        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.panel = panel_rect(self.size)
 
         for sprite in list(self.title_sprites):
             sprite.kill()
 
-        self.text = [["Титульная", (255, 255, 255), 50, 50, 50, 1]]
+        # Название стоит над левым краем подложки, как на прочих экранах
+        self.text = [["Титульная", (255, 255, 255), self.panel.x, 50, 50, 1]]
 
         #: Кнопка -> id титула: надеть и снять
         self.apply_buttons = {}

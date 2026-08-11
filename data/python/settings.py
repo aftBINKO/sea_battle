@@ -1,6 +1,7 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
-from .draw import tuned, create_sprite, draw_panel, DIFFICULTIES, put_sprite
+from .draw import tuned, create_sprite, draw_panel, panel_band, panel_rect, \
+    DIFFICULTIES, put_sprite
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -60,13 +61,6 @@ class Settings(Screen):
     TABS_TOP = 120
     TABS_HEIGHT = 50
     TABS_GAP = 40
-
-    #: Ширина, под которую свёрстан экран: строки слева, кнопки справа, между
-    #: ними ровно столько, сколько нужно. Шире холста содержимое не
-    #: растягиваем, а ставим этой полосой по середине — иначе строки остаются
-    #: у левого края, а кнопки уезжают к правому, и на 3840 между ними
-    #: оказывалась тысяча пустых пикселей.
-    CONTENT_WIDTH = 1366
 
     #: Опасная зона: высота и отступ её низа от низа холста. Высоту убавили,
     #: когда прибавилась восьмая строка настроек: на холсте 768 строки и зона
@@ -177,10 +171,13 @@ class Settings(Screen):
         return self.top + self.step * index
 
     def band(self):
-        """Полоса по середине холста, в которой стоит весь экран"""
-        width = min(self.size[0], self.CONTENT_WIDTH)
+        """Полоса по середине холста, в которой стоит весь экран.
 
-        return pygame.Rect((self.size[0] - width) // 2, 0, width, self.size[1])
+        Та же, что у подложек остальных экранов: они все свёрстаны под одну
+        ширину, иначе на широком экране один экран выглядел карточкой по
+        середине, а соседний — подложкой от края до края.
+        """
+        return panel_band(self.size)
 
     def shown(self):
         """Настройки открытого раздела"""
@@ -283,7 +280,7 @@ class Settings(Screen):
         self.left = band.x
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        self.panel = pygame.Rect(band.x + 50, 100, band.width - 100, self.size[1] - 150)
+        self.panel = panel_rect(self.size)
 
         if not hasattr(self, "arrows"):
             self.add_sprites()
@@ -714,23 +711,32 @@ class About(Screen):
         return super().menu()
 
     def build(self):
-        """Фон, подложка и всё, что прижато к краям холста"""
+        """Фон, подложка и всё, что прижато к краям подложки"""
         self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
 
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
-        self.panel = pygame.Rect(50, 100, self.size[0] - 100, self.size[1] - 150)
+        self.band = panel_band(self.size)
+        self.panel = panel_rect(self.size)
 
         if not hasattr(self, "links"):
             self.add_sprites()
 
-        put_sprite(self.pygame_sprite, self.size[0] - 200, self.size[1] - 100)
-        put_sprite(self.yandex, self.size[0] - 450, self.size[1] - 100)
+        # Всё отмеряется от полосы, а не от краёв холста: на широком экране
+        # подложка стоит по середине, и прижатые к краям иконки оказывались
+        # рядом с ней, а не на ней
+        self.logo.rect = self.logo.image.get_rect(midleft=(self.band.x + 100, 170))
+        put_sprite(self.discord, self.band.x + 300, 150)
+        put_sprite(self.vk, self.band.x + 375, 150)
+        put_sprite(self.thank, self.band.x + 100, 250)
+        put_sprite(self.pygame_sprite, self.band.right - 200, self.size[1] - 100)
+        put_sprite(self.yandex, self.band.right - 450, self.size[1] - 100)
 
     def add_sprites(self):
         """Иконки со ссылками и логотип студии.
 
         Раньше на каждую ссылку была своя ветка в разборе клика — пять
-        одинаковых кусков; теперь это список.
+        одинаковых кусков; теперь это список. Места им раздаёт build: они
+        зависят от ширины холста.
         """
         self.pygame_sprite = pygame.sprite.Sprite()
         create_sprite(self.pygame_sprite, "pygame.png", 0, 0, self.sprites)
@@ -738,31 +744,31 @@ class About(Screen):
         self.yandex = pygame.sprite.Sprite()
         create_sprite(self.yandex, "yandex.png", 0, 0, self.sprites)
 
-        discord = pygame.sprite.Sprite()
-        create_sprite(discord, "discord.png", 300, 150, self.sprites)
+        self.discord = pygame.sprite.Sprite()
+        create_sprite(self.discord, "discord.png", 0, 0, self.sprites)
 
-        vk = pygame.sprite.Sprite()
-        create_sprite(vk, "vk.png", 375, 150, self.sprites)
+        self.vk = pygame.sprite.Sprite()
+        create_sprite(self.vk, "vk.png", 0, 0, self.sprites)
 
-        thank = pygame.sprite.Sprite()
-        create_sprite(thank, "thank.png", 100, 250, self.sprites)
+        self.thank = pygame.sprite.Sprite()
+        create_sprite(self.thank, "thank.png", 0, 0, self.sprites)
 
         # Логотип студии статичный: анимация из пяти кадров была нарисована
         # под старое лого aft games, а нового набора кадров нет.
-        logo = pygame.sprite.Sprite()
+        self.logo = pygame.sprite.Sprite()
         # Ширина ограничена соседями: иконки соцсетей начинаются с x = 300
-        logo.image = scale_logo("zf.png", 180)
-        logo.rect = logo.image.get_rect(midleft=(100, 170))
-        self.sprites.add(logo)
+        self.logo.image = scale_logo("zf.png", 180)
+        self.logo.rect = self.logo.image.get_rect()
+        self.sprites.add(self.logo)
 
         #: Иконка, куда она ведёт и за какое достижение. Порядок разбора
         #: клика тот же, каким он был ветками.
         self.links = (
-            (discord, "https://discord.gg/scu923dpdA", 32),
-            (vk, "https://vk.ru/aftcis", 32),
+            (self.discord, "https://discord.gg/scu923dpdA", 32),
+            (self.vk, "https://vk.ru/aftcis", 32),
             (self.yandex, "https://yandex.ru", 32),
             (self.pygame_sprite, "https://www.pygame.org", 32),
-            (thank, "https://www.donationalerts.com/r/binko", 31),
+            (self.thank, "https://www.donationalerts.com/r/binko", 31),
         )
 
     def on_close(self, event):
@@ -809,4 +815,4 @@ class About(Screen):
 
         self.screen.blit(
             get_font(self.font_1, 50).render(
-                "Разработчики", True, (255, 255, 255)), (50, 50))
+                "Разработчики", True, (255, 255, 255)), (self.band.x + 50, 50))

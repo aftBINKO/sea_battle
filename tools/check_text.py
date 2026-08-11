@@ -8,6 +8,7 @@
 Меряем: текст не вылезает за подложку, колонка стоит по середине, прокрутка
 доходит до последней строки, а место чтения переживает изменение размера.
 """
+import os
 import sys
 
 from harness import WIDTHS, report, resize, start
@@ -136,5 +137,53 @@ else:
 
 if "(НОВОЕ!)" in " ".join(page.text.lines):
     problems.append("в обучении осталось «(НОВОЕ!)»")
+
+
+# --- подложки --------------------------------------------------------------
+
+print()
+print("=== подложка одна на всех экранах ===")
+
+from data.python.achievements import Titles
+from data.python.settings import About, Settings
+from data.python.draw import panel_rect
+from data.python.window import design_size
+
+for width in (1024, 1366, 2560, 3840):
+    resize(width, 1080)
+
+    # Настоящий размер холста, а не запрошенный: слишком узкое окно
+    # растягивается до 4:3, слишком широкое ужимается до 32:9
+    size = design_size()
+    want = panel_rect(size)
+
+    pages = (("статистика", Statistic(canvas, 200, path)),
+             ("обучение", Instruction(canvas, 200, path)),
+             ("титульная", Titles(canvas, 200, path)),
+             ("настройки", Settings(canvas, 200, path)),
+             ("титры", About(canvas, 200, os.path.join(path, "config.json"))))
+
+    shapes = {}
+    for name, page in pages:
+        page.build()
+        shapes[name] = page.panel
+
+    same = len(set(tuple(rect) for rect in shapes.values())) == 1
+    print(f"  {size[0]:>4}: {tuple(want)} — "
+          f"{'у всех одинаковая' if same else 'РАЗНЫЕ: ' + str(shapes)}")
+    if not same:
+        problems.append(f"на {size[0]} подложки разные: {shapes}")
+    for name, rect in shapes.items():
+        if tuple(rect) != tuple(want):
+            problems.append(f"{name} на {size[0]}: подложка {tuple(rect)}, ждали {tuple(want)}")
+
+    # Всё, что на них нарисовано, лежит внутри подложки
+    about = dict(pages)["титры"]
+    for sprite in about.sprites:
+        if sprite is about.close_button:
+            continue  # крестик стоит в углу холста, а не на подложке
+        if not about.panel.contains(sprite.rect):
+            problems.append(f"титры на {size[0]}: иконка {sprite.rect} вне подложки "
+                            f"{about.panel}")
 
 sys.exit(report("текстовые экраны", problems))
