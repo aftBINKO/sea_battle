@@ -136,6 +136,10 @@ class Settings(Screen):
         #: Открытый раздел настроек
         self.tab = 0
 
+        #: Строка, на которой стоят: её крутят колесом и стрелками клавиатуры.
+        #: Идёт за мышью, поэтому наводиться и нажимать можно вперемешку.
+        self.cursor = 0
+
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
 
@@ -368,6 +372,23 @@ class Settings(Screen):
         setattr(self, f"value_{name}",
                 (getattr(self, f"value_{name}") + direction) % len(values))
 
+    def adjustable(self, name):
+        """Крутится ли строка. В оконном режиме разрешение задают мышью"""
+        return name != "screensize" or self.resizable_window
+
+    def row_rect(self, index):
+        """Место строки: по нему её и подсвечивают, и наводятся колесом"""
+        return pygame.Rect(self.rows_x - 15, self.row(index) - 5,
+                           self.ROWS_WIDTH + 30, self.step)
+
+    def row_at(self, position):
+        """Номер строки под курсором; None — мимо строк"""
+        for index in range(len(self.shown())):
+            if self.row_rect(index).collidepoint(position):
+                return index
+
+        return None
+
     def arrow_hit(self, position):
         """Какую настройку и в какую сторону крутит клик сюда"""
         for key, arrow in self.arrows.items():
@@ -375,11 +396,7 @@ class Settings(Screen):
 
             # Стрелки закрытых разделов лежат там же, где стояли: кликать по
             # ним нельзя, их на экране нет
-            if name not in self.shown():
-                continue
-
-            # В оконном режиме разрешение не выбирается, и стрелок там нет
-            if name == "screensize" and not self.resizable_window:
+            if name not in self.shown() or not self.adjustable(name):
                 continue
 
             if arrow.rect.collidepoint(position):
@@ -387,20 +404,82 @@ class Settings(Screen):
 
         return None, 0
 
-    def handle(self, event):
-        """Стрелки крутят настройки, кнопки применяют и сбрасывают"""
-        if event.type != pygame.MOUSEBUTTONDOWN:
-            if event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN and self.changed:
-                play_sound(self.enter)
-                self.close(self.apply())
+    def turn(self, index, direction):
+        """Покрутить строку по её номеру — колесом или с клавиатуры"""
+        name = self.shown()[index]
+        if not self.adjustable(name):
             return
 
-        if event.button == 1:
+        play_sound(self.click)
+        self.cycle(name, direction)
+
+    def open_tab(self, index):
+        """Открыть раздел; строки в нём другие, поэтому экран собирается заново"""
+        if index == self.tab or not 0 <= index < len(self.TABS):
+            return
+
+        play_sound(self.click)
+        self.tab = index
+        self.cursor = 0
+        self.build()
+
+    def confirm(self):
+        """«Применить».
+
+        Экран закрываем только тогда, когда без этого не обойтись: окно
+        пересоздают снаружи, а громкость, тема и сложность встают на месте —
+        ради них выкидывать игрока в главное меню незачем.
+        """
+        if not self.changed:
+            return
+
+        play_sound(self.enter)
+        outcome = self.apply()
+
+        if outcome != "applied":
+            self.close(outcome)
+
+    def on_key(self, key):
+        """Клавиатура: строка вверх-вниз, значение влево-вправо, Tab — раздел"""
+        if key in (pygame.K_UP, pygame.K_DOWN):
+            play_sound(self.click)
+            self.cursor = (self.cursor + (1 if key == pygame.K_DOWN else -1)) \
+                % len(self.shown())
+
+        elif key in (pygame.K_LEFT, pygame.K_RIGHT):
+            self.turn(self.cursor, 1 if key == pygame.K_RIGHT else -1)
+
+        elif key == pygame.K_TAB:
+            self.open_tab((self.tab + 1) % len(self.TABS))
+
+        elif key == pygame.K_RETURN:
+            self.confirm()
+
+    def handle(self, event):
+        """Стрелки крутят настройки, кнопки применяют и сбрасывают"""
+        if event.type == pygame.KEYDOWN:
+            self.on_key(event.key)
+            return
+
+        # Подсветка идёт за мышью: колесо крутит ту строку, на которой стоят
+        if event.type == pygame.MOUSEMOTION:
+            row = self.row_at(event.pos)
+            if row is not None:
+                self.cursor = row
+            return
+
+        if event.type != pygame.MOUSEBUTTONDOWN:
+            return
+
+        if event.button in (4, 5):
+            row = self.row_at(event.pos)
+            if row is not None:
+                self.turn(row, -1 if event.button == 4 else 1)
+
+        elif event.button == 1:
             for index, tab in enumerate(self.tabs):
-                if tab.collidepoint(event.pos) and index != self.tab:
-                    play_sound(self.click)
-                    self.tab = index
-                    self.build()
+                if tab.collidepoint(event.pos):
+                    self.open_tab(index)
                     return
 
             name, direction = self.arrow_hit(event.pos)
@@ -412,9 +491,8 @@ class Settings(Screen):
                 play_sound(self.enter)
                 self.close("developers")
 
-            elif self.apply_button.rect.collidepoint(event.pos) and self.changed:
-                play_sound(self.enter)
-                self.close(self.apply())
+            elif self.apply_button.rect.collidepoint(event.pos):
+                self.confirm()
 
         elif event.button == 3:
             # Правой кнопкой — то, что стирает сохранения: случайно не нажать
@@ -497,10 +575,15 @@ class Settings(Screen):
                              warning.get_rect(midtop=(self.danger.centerx,
                                                       self.danger.y + offset)))
 
+        # Строка, на которой стоят: её крутят колесом и стрелками клавиатуры
+        plate = pygame.Surface(self.row_rect(self.cursor).size, pygame.SRCALPHA)
+        pygame.draw.rect(plate, (255, 255, 255, 30), plate.get_rect(), border_radius=12)
+        self.screen.blit(plate, self.row_rect(self.cursor))
+
         # На экране только стрелки открытого раздела; у разрешения их нет и
         # в оконном режиме — там размер задают мышью
         for name in self.OPTIONS:
-            visible = name in self.shown() and (name != "screensize" or self.resizable_window)
+            visible = name in self.shown() and self.adjustable(name)
             for side in ("left", "right"):
                 arrow = self.arrows[f"{side}_{name}"]
                 self.sprites.add(arrow) if visible else arrow.remove(self.sprites)

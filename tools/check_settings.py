@@ -10,6 +10,7 @@
 играющий звук задаёт каналу свою собственную — на нуле щелчки звучали ровно
 так же, как на сотне.
 """
+import os
 import sys
 
 from harness import WIDTHS, report, resize, start
@@ -19,6 +20,7 @@ import pygame
 from data.python.screen import Screen
 from data.python.settings import Settings
 from data.python.assets import custom_font, get_font, fit_size
+from data.python.saves import set_values
 
 #: Сколько содержимое должно отступать от края подложки
 MARGIN = 40
@@ -128,6 +130,106 @@ for width in WIDTHS:
                   f"{danger.top}..{danger.bottom} шириной {danger.width}, подложка до "
                   f"{panel.bottom}{' — ' + '; '.join(bad) if bad else ''}")
             problems.extend(bad)
+
+
+# --- управление ------------------------------------------------------------
+
+print()
+print("=== колесо, клавиатура и «Применить» ===")
+
+resize(1366, 768)
+page = Settings(canvas, 200, path)
+page.tab = 1
+page.build()
+
+set_values(os.path.join(path, "config.json"), {"screenmode": "fullscreen"})
+
+
+def press(key):
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=key))
+
+
+def wheel(up, position):
+    page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=4 if up else 5,
+                                   pos=position))
+
+
+def click(position, button=1):
+    page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button, pos=position))
+
+
+# Колесо крутит ту строку, на которой стоит курсор, и молчит мимо строк.
+# Ставим громкость в середину списка: с краю значения идут по кругу
+volume = page.shown().index("volume")
+page.value_volume = was = len(page.values_volume) // 2
+wheel(False, page.row_rect(volume).center)
+wheel(False, page.row_rect(volume).center)
+wheel(True, page.row_rect(volume).center)
+turned = page.value_volume
+wheel(False, (page.rows_x, page.danger.centery))
+
+print(f"  колесом по громкости: {was} -> {turned}, мимо строк -> {page.value_volume}")
+if turned != was + 1 or page.value_volume != turned:
+    problems.append(f"колесо: {was} -> {turned} -> {page.value_volume}")
+
+# Мышь ведёт за собой подсветку, стрелки её двигают
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.row_rect(2).center))
+moved = page.cursor
+press(pygame.K_DOWN)
+press(pygame.K_DOWN)
+down = page.cursor
+press(pygame.K_UP)
+
+print(f"  мышь на третьей строке -> {moved}, две вниз -> {down}, вверх -> {page.cursor}")
+if (moved, down, page.cursor) != (2, 4, 3):
+    problems.append(f"строка: мышь {moved}, вниз {down}, вверх {page.cursor}")
+
+# Стрелки клавиатуры крутят строку под курсором
+page.cursor, was = volume, page.value_volume
+press(pygame.K_RIGHT)
+press(pygame.K_RIGHT)
+press(pygame.K_LEFT)
+
+print(f"  стрелками по громкости: {was} -> {page.value_volume}")
+if page.value_volume != was + 1:
+    problems.append(f"стрелки клавиатуры: {was} -> {page.value_volume}")
+
+# В оконном режиме разрешение не крутится ни колесом, ни стрелками. Список
+# разрешений задаём свой: стенд без окна сообщает всего одно, и крутись оно
+# хоть сколько, значение осталось бы прежним
+page.value_screenmode = page.values_screenmode.index("window")
+page.values_screensize = ["1024x768", "1280x720", "1920x1080"]
+page.cursor = page.shown().index("screensize")
+page.value_screensize = was = 0
+press(pygame.K_RIGHT)
+wheel(False, page.row_rect(page.cursor).center)
+
+print(f"  разрешение в оконном режиме: {was} -> {page.value_screensize}")
+if page.value_screensize != was:
+    problems.append(f"разрешение в оконном режиме крутится: {was} -> {page.value_screensize}")
+
+# Tab переключает раздел, и подсветка не остаётся за его пределами
+page.cursor = 4
+press(pygame.K_TAB)
+switched = (page.tab, page.cursor)
+press(pygame.K_TAB)
+
+print(f"  Tab: раздел {switched[0]}, строка {switched[1]}; ещё раз — раздел {page.tab}")
+if switched != (0, 0) or page.tab != 1:
+    problems.append(f"Tab: {switched}, потом {page.tab}")
+
+# «Применить» закрывает экран только ради того, что пересоздаёт окно
+for name, keeps in (("volume", True), ("fps", False)):
+    page = Settings(canvas, 200, path)
+    page.tab = 1
+    page.build()
+    page.cycle(name, 1)
+    click(page.apply_button.rect.center)
+
+    print(f"  «Применить» после смены {name}: экран "
+          f"{'остался' if not page.done else 'закрылся с ' + str(page.outcome)}")
+    if page.done is keeps:
+        problems.append(f"после смены {name} экран {'закрылся' if page.done else 'остался'}")
 
 
 # --- громкость -------------------------------------------------------------
