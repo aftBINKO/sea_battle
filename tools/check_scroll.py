@@ -194,6 +194,12 @@ print("=== список достижений ===")
 
 from data.python.achievements import (Achievements, ROW_MARGIN, ROW_STEP,
                                       ROW_NAME, ROW_PROGRESS)
+
+#: Сколько карточек должно быть видно на любом холсте и насколько сильно
+#: строку ради этого позволено ужимать. Числа свои, а не из самого экрана:
+#: сверять его с его же настройками — значит не сверять ничего.
+MIN_SHOWN = 3
+TIGHTEST = 0.85
 from data.python.draw import ROW_HEIGHT
 from data.python.assets import cover, custom_font, get_font
 
@@ -210,14 +216,25 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     spare = bottom - tail
 
     bad = []
-    if tail != top + seen * ROW_STEP - (ROW_STEP - ROW_HEIGHT):
+    step, row_height = list_screen.row_step, list_screen.row_height
+    if tail != top + seen * step - (step - row_height):
         bad.append(f"{width}x{height}: полоса кончается не там, где карточка")
     if tail > bottom:
         bad.append(f"{width}x{height}: последняя строка кончается на {tail}, "
                    f"место — до {bottom}")
-    if spare >= ROW_STEP:
+    if spare >= step:
         bad.append(f"{width}x{height}: под списком пустует {spare} — "
                    f"влезла бы ещё строка")
+
+    # Карточек всегда хотя бы три: на низком холсте строку ради этого ужимают,
+    # но не сильнее положенного, и на полосу выполнения она не ложится
+    if seen < MIN_SHOWN:
+        bad.append(f"{width}x{height}: карточек {seen}, ждали хотя бы {MIN_SHOWN}")
+    if list_screen.scale < TIGHTEST:
+        bad.append(f"{width}x{height}: строка ужата до {list_screen.scale:.2f}")
+    if tail > list_screen.footer_top - 10:
+        bad.append(f"{width}x{height}: карточка до {tail}, полоса выполнения с "
+                   f"{list_screen.footer_top}")
     panel = list_screen.panel
     for gap, side in ((list_screen.row_x - panel.left, "слева"),
                       (panel.right - list_screen.scrollbar.bar.right, "справа"),
@@ -282,7 +299,8 @@ for width, height in ((1024, 768), (1366, 768), (2035, 827), (1382, 853),
     if torn:
         bad.append(f"{width}x{height}: фон разошёлся в {torn} точках")
 
-    print(f"  {width}x{height}: строк {seen}, карточка {list_screen.row_width} px, "
+    print(f"  {width}x{height}: строк {seen} по {list_screen.scale:.2f}, "
+          f"карточка {list_screen.row_width} px, "
           f"название→прогресс {spans[(width, height)]}, фон "
           f"{'рвётся' if torn else 'цел'}"
           f"{' — ' + '; '.join(bad) if bad else ''}")

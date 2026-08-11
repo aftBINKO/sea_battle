@@ -654,7 +654,7 @@ class Settings(Screen):
             f"Версия конфигурационного файла: {self.version}", True, grey)
         self.screen.blit(version, version.get_rect(midleft=self.version_spot))
 
-        text = [["Настройки", white, self.left + 50, 50, 50, 1]]
+        text = [["Настройки", white, 50, 50, 50, 1]]
 
         for index, name in enumerate(self.shown()):
             caption, value, caption_color, value_color = rows[name]

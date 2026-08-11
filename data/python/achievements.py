@@ -25,6 +25,15 @@ TITLES_GAP = 20
 #: Шаг между строками списка: высота строки плюс зазор
 ROW_STEP = 175
 
+#: Сколько карточек стараемся показать даже на самом низком холсте и до какой
+#: доли ради этого готовы ужать строку
+MIN_ROWS = 3
+MIN_ROW_SCALE = 0.9
+
+#: Зазор от последней карточки до полосы выполнения. Без него ужатая строка
+#: доходила ровно до полосы, и та ложилась на её нижний край.
+LIST_GAP = 15
+
 #: Сверху над списком оставлено место под заголовок.
 #:
 #: Раньше там лежала картинка mat_2 — и такая же mat_3 внизу. Обе оказались
@@ -277,25 +286,44 @@ class Achievements(Screen):
         self.place_rows()
 
     def place_rows(self):
-        """Где начинается список и сколько строк в него влезает.
+        """Где начинается список, сколько строк в него влезает и какой доли.
 
         Низ отмеряем по полосе выполнения, а не по нижнему затемнению, каким
         он был раньше: то тянулось вместе с высотой холста и на 1341 занимало
         уже три сотни пикселей. Строки, попавшие под него, просто пропадали —
         на глаз место под ними оставалось свободным.
+
+        На низком холсте карточек помещалось две, и список переставал быть
+        списком. Ради третьей карточки строку ужимаем — вместе с ней в той же
+        доле едут значок, полоска прогресса и кегли надписей, — но не сильнее
+        MIN_ROW_SCALE: мельче она читается хуже, чем прокручивается. Где и
+        полноразмерных строк помещается три, ничего не ужимаем.
         """
         self.list_top = LIST_TOP
-        self.list_bottom = self.footer_top
+        self.list_bottom = self.footer_top - LIST_GAP
+
+        room = self.list_bottom - self.list_top
+        gap = ROW_STEP - ROW_HEIGHT
 
         # Зазор последней строке не нужен: он идёт после неё
-        self.visible = max(1, (self.list_bottom - self.list_top
-                               + ROW_STEP - ROW_HEIGHT) // ROW_STEP)
+        self.scale = 1.0
+        self.visible = max(1, (room + gap) // ROW_STEP)
+
+        if self.visible < MIN_ROWS:
+            tighter = room / (MIN_ROWS * ROW_HEIGHT + (MIN_ROWS - 1) * gap)
+            if tighter >= MIN_ROW_SCALE:
+                self.scale, self.visible = tighter, MIN_ROWS
+
+        # Округляем вниз: от округления к ближайшему три ужатых строки
+        # выходили на пиксель длиннее отведённого им места
+        self.row_height = int(ROW_HEIGHT * self.scale)
+        self.row_step = int(ROW_STEP * self.scale)
 
         # Полоса кончается вместе с последней карточкой, а не там, где
         # кончается отведённое списку место: до полосы выполнения остаётся
         # немного пустоты, и в ней полоса наезжала на кнопку «Титульная»
-        self.list_tail = (self.list_top + self.visible * ROW_STEP
-                          - (ROW_STEP - ROW_HEIGHT))
+        self.list_tail = (self.list_top + self.visible * self.row_step
+                          - (self.row_step - self.row_height))
 
         # Полоса — по середине отведённого ей места, а не впритык к строке
         self.scrollbar.place(self.row_x + self.row_width
@@ -365,6 +393,7 @@ class Achievements(Screen):
              self.footer_top, 25, 1]], []
         rows, bars = [], []
         row_x, row_width = self.row_x, self.row_width
+        inside = self.inside
 
         # Всё, что внутри строки, отсчитывается от начинки, а не от краёв
         # строки: строка тянется за экраном, начинка — нет
@@ -381,17 +410,21 @@ class Achievements(Screen):
 
             # Подложку строки рисуем: раньше это была картинка под
             # конкретную высоту экрана и одной фиксированной ширины
-            rows.append((pygame.Rect(row_x, y, row_width, ROW_HEIGHT),
+            rows.append((pygame.Rect(row_x, y, row_width, self.row_height),
                          ROW_COLORS[str(progress).split(".")[0]]))
 
+            # Значок и рамка едут в той же доле, что и сама строка: на низком
+            # холсте она ужата ради третьей карточки
+            picture = f"frame_{achievement[self.columns['difficulty']]}.png"
             frame = pygame.sprite.Sprite()
-            create_sprite(frame, f"frame_{achievement[self.columns['difficulty']]}.png",
-                          content_x + ROW_FRAME, y + 25, achievement_sprites)
+            create_sprite(frame, picture, content_x + ROW_FRAME, y + inside(25),
+                          achievement_sprites, transform=self.shrunk(picture))
 
             try:
+                picture = achievement[self.columns["image"]]
                 image = pygame.sprite.Sprite()
-                create_sprite(image, achievement[self.columns["image"]],
-                              content_x + ROW_IMAGE, y + 30, achievement_sprites)
+                create_sprite(image, picture, content_x + ROW_IMAGE, y + inside(30),
+                              achievement_sprites, transform=self.shrunk(picture))
             except TypeError:
                 pass
 
@@ -402,30 +435,33 @@ class Achievements(Screen):
             # Место под название зависит от ширины окна, поэтому шрифт
             # подбираем: иначе длинные названия наезжали на «Прогресс»
             space = progress_x - name_x - 20
-            name_size = fit_size(name, custom_font(1), 50, space)
-            note_size = fit_size(note, custom_font(2), 20, space)
+            name_size = fit_size(name, custom_font(1), inside(50), space)
+            note_size = fit_size(note, custom_font(2), inside(20), space)
 
             # Прогресс — полоской, а не числом: по ней с одного взгляда видно,
             # насколько достижение близко. Само число подписано внутри —
             # точное значение никуда не делось
-            bars.append((pygame.Rect(progress_x, y + CARD_BAR_TOP, *CARD_BAR), progress))
+            bars.append((pygame.Rect(progress_x, y + inside(CARD_BAR_TOP),
+                                     inside(CARD_BAR[0]), inside(CARD_BAR[1])), progress))
 
             text_achievements.extend([[str(i), (255, 255, 255), content_x + ROW_NUMBER,
-                                       y + 25, 50, 1],
-                                      [name, (255, 255, 255), name_x, y + 25,
+                                       y + inside(25), inside(50), 1],
+                                      [name, (255, 255, 255), name_x, y + inside(25),
                                        name_size, 1],
-                                      [note, (192, 192, 192), name_x, y + 100,
+                                      [note, (192, 192, 192), name_x, y + inside(100),
                                        note_size, 2],
-                                      ["Прогресс", (192, 192, 192), progress_x, y + 10, 25, 2],
-                                      ["Награда", (192, 192, 192), reward_x, y + 10, 25, 2],
+                                      ["Прогресс", (192, 192, 192), progress_x, y + inside(10),
+                                       inside(25), 2],
+                                      ["Награда", (192, 192, 192), reward_x, y + inside(10),
+                                       inside(25), 2],
                                       [f"{achievement[self.columns['experience']]} XP", (255, 255, 255),
-                                       reward_x, y + 45, 40, 1],
+                                       reward_x, y + inside(45), inside(40), 1],
                                       [achievement[self.columns['date_of_completion']], (255, 255, 255),
-                                       progress_x, y + 100, 25, 2]])
+                                       progress_x, y + inside(100), inside(25), 2]])
             if achievement[self.columns["title"]] is not None:
                 text_achievements.append([self.title_names[achievement[self.columns["title"]]], (255, 255, 0),
-                                          reward_x, y + 100, 25, 1])
-            y += ROW_STEP
+                                          reward_x, y + inside(100), inside(25), 1])
+            y += self.row_step
 
         self.footer_sprites.draw(self.screen)
 
@@ -462,6 +498,14 @@ class Achievements(Screen):
                 get_font(custom_font(j[5]), j[4]).render(
                     j[0], True, j[1]), (j[2], j[3]))
 
+    def inside(self, value):
+        """Размер внутри строки в её нынешней доле"""
+        return max(1, round(value * self.scale))
+
+    def shrunk(self, image):
+        """Размер картинки в доле строки; None — строка полного размера"""
+        return None if self.scale == 1 else size_of(image, self.scale)
+
     def paint_bar(self, rect, share):
         """Полоска прогресса в карточке с числом внутри"""
         draw_panel(self.screen, rect, CARD_BAR_TRACK, CARD_BAR_RADIUS)
@@ -473,7 +517,7 @@ class Achievements(Screen):
                                    (max(filled, CARD_BAR_RADIUS * 2), rect.height)),
                        CARD_BAR_FILL, CARD_BAR_RADIUS)
 
-        text = get_font(custom_font(1), CARD_BAR_TEXT).render(
+        text = get_font(custom_font(1), self.inside(CARD_BAR_TEXT)).render(
             f"{int(share * 100)}%", True, (255, 255, 255))
         self.screen.blit(text, text.get_rect(center=rect.center))
 
