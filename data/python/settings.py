@@ -769,7 +769,8 @@ class About(Screen):
         # и тот же на любом экране: на низком строки не мельчают, а
         # прокручиваются, как текст обучения и задания
         head = max(self.logo.rect.bottom, self.vk.rect.bottom)
-        foot = min(self.thank.rect.top, self.yandex.rect.top)
+        foot = min(self.thank.rect.top, self.yandex.rect.top,
+                   self.pygame_sprite.rect.top)
 
         width = scroll_width(self.size[1])
         self.credits = pygame.Rect(left, head + self.GAP,
@@ -790,7 +791,10 @@ class About(Screen):
         зависят от ширины холста.
         """
         self.pygame_sprite = pygame.sprite.Sprite()
-        create_sprite(self.pygame_sprite, "pygame.png", 0, 0, self.sprites)
+        # Логотип pygame-ce: игра идёт на нём, а не на исходном pygame.
+        # Растр снят с pygame_ce_logo.svg под нынешнюю высоту строки — SVG
+        # читает не всякая сборка SDL_image, а рисковать экраном не за чем
+        create_sprite(self.pygame_sprite, "pygame_ce.png", 0, 0, self.sprites)
 
         self.yandex = pygame.sprite.Sprite()
         create_sprite(self.yandex, "yandex.png", 0, 0, self.sprites)
@@ -817,8 +821,8 @@ class About(Screen):
         self.links = (
             (self.discord, "https://discord.gg/scu923dpdA", 32),
             (self.vk, "https://vk.ru/aftcis", 32),
-            (self.yandex, "https://yandex.ru", 32),
-            (self.pygame_sprite, "https://www.pygame.org", 32),
+            (self.yandex, "https://ya.ru", 32),
+            (self.pygame_sprite, "https://github.com/pygame-community/pygame-ce", 32),
             (self.thank, "https://www.donationalerts.com/r/binko", 31),
         )
 
