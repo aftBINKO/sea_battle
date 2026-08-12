@@ -682,6 +682,9 @@ class Settings(Screen):
 class About(Screen):
     """Титры"""
 
+    #: Enter закрывает наравне с Esc: экран только читается
+    close_keys = (pygame.K_ESCAPE, pygame.K_RETURN)
+
     #: Поле от края подложки до значков и зазор между ними
     INSET = 50
     GAP = 25
@@ -692,6 +695,9 @@ class About(Screen):
     #: 2К выходила вдвое крупнее, чем на Full HD, а на низком мельчала вдвое.
     LINE = TEXT_SIZE
     HEAD = 1.4
+
+    #: Какой долей строки идёт пустая строка между разделами
+    BLANK = 0.5
 
     titles = os.path.join("data", os.path.join("txt", "titles.txt"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -850,10 +856,19 @@ class About(Screen):
                 else:
                     break
 
+            words = line.lstrip("#" * (count - 1) + " ")
             size = self.LINE if count == 1 else round(self.LINE * self.HEAD)
-            surface = get_font(self.font_2, size).render(
-                line.lstrip("#" * (count - 1) + " "), True, (255, 255, 255))
-            self.lines.append((surface, surface.get_height()))
+
+            # Строка длиннее столбца иначе просто обрезалась бы по его краю:
+            # столбец рисуется в окне, и обрезка молчаливая
+            size = fit_size(words, self.font_2, size, self.credits.width, minimum=10)
+            surface = get_font(self.font_2, size).render(words, True, (255, 255, 255))
+
+            # Пустая строка разделяет разделы, и целой строки ей много: на
+            # неё уходило две пятых всей высоты титров
+            height = surface.get_height() if words else round(
+                surface.get_height() * self.BLANK)
+            self.lines.append((surface, height))
 
         self.total = sum(height for _surface, height in self.lines)
         self.visible = max(1, len(self.lines) - self.last_row())

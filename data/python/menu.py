@@ -397,6 +397,7 @@ class Instruction(Screen):
     """Обучение"""
 
     #: Enter закрывает наравне с Esc: экран только читается
+    close_keys = (pygame.K_ESCAPE, pygame.K_RETURN)
 
     instruction = os.path.join("data", os.path.join("txt", "instruction.txt"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))

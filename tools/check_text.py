@@ -189,8 +189,15 @@ for width, height in ((1024, 768), (1366, 768), (2560, 1080), (3840, 1440)):
     # и самая высокая строка везде должна выходить одинаковой
     heights.add(tallest)
 
+    # Строка шире столбца обрезалась бы его краем молча
+    widest = max(surface.get_width() for surface, _height in about.lines)
+    if widest > about.credits.width:
+        problems.append(f"титры на {size[0]}: строка {widest} px при столбце "
+                        f"{about.credits.width} px")
+
     print(f"    титры: строк {len(about.lines)} на {about.total} px, окно "
-          f"{about.credits.height}, полоса "
+          f"{about.credits.height}, самая широкая {widest} из "
+          f"{about.credits.width}, полоса "
           f"{'есть' if about.scrollbar.needed() else 'нет'}")
     if about.scrollbar.needed() != crowded:
         problems.append(f"титры на {size[0]}: строк на {about.total} px, окно "
