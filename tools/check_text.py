@@ -204,9 +204,18 @@ for width, height in ((1024, 768), (1366, 768), (2560, 1080), (3840, 1440)):
                         f"{about.credits.height}, полоса "
                         f"{'есть' if about.scrollbar.needed() else 'нет'}")
 
+    # Колесо мимо столбца титры не крутит: внизу подложки крутить нечего
+    about.show_row(0)
+    about.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=5,
+                                    pos=about.thank.rect.center))
+    if about.row:
+        problems.append(f"титры на {size[0]}: колесо мимо столбца увезло на строку "
+                        f"{about.row}")
+
     # Докручиваются до последней строки и не дальше
     for _turn in range(len(about.lines) + 5):
-        about.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=5, pos=(10, 10)))
+        about.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=5,
+                                        pos=about.credits.center))
 
     # Докрутили до конца: остаток заполняет окно, а строка выше уже не влезла
     tail = sum(height for _surface, height in about.lines[about.row:])

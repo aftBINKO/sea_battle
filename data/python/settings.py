@@ -918,12 +918,12 @@ class About(Screen):
         if event.type != pygame.MOUSEBUTTONDOWN:
             return
 
-        # Колесо не щёлкает: щелчок на каждый зубец превратился бы в треск
-        if event.button == 4:
-            self.show_row(self.row - 1)
-            return
-        if event.button == 5:
-            self.show_row(self.row + 1)
+        # Колесо крутит титры, только когда указатель на них или на полосе:
+        # экран не список, и на нижней полосе крутить нечего. Щелчка на
+        # зубец нет — вышел бы треск
+        if event.button in (4, 5) and self.credits.union(
+                self.scrollbar.bar).collidepoint(event.pos):
+            self.show_row(self.row + (-1 if event.button == 4 else 1))
             return
 
         if event.button != 1:
