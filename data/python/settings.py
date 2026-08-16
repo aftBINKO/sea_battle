@@ -1,7 +1,7 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
-    DIFFICULTIES, TEXT_SIZE, put_sprite, scroll_width, Scrollbar
+    DIFFICULTIES, TEXT_SIZE, Button, put_sprite, scroll_width, Scrollbar
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -75,6 +75,11 @@ class Settings(Screen):
 
     #: Цвет строки, на которой стоят, и стрелки под мышью
     HIGHLIGHT = (255, 210, 0)
+
+    #: Цвета кнопок — сняты с картинок, которые они заменили
+    GREEN = (0, 255, 0)
+    CYAN = (0, 255, 255)
+    RED = (255, 0, 0)
 
     #: Предупреждение в зоне: строка и её отступ от верха рамки
     WARNING = (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
@@ -288,9 +293,8 @@ class Settings(Screen):
         # Кнопки стоят вровень с опасной зоной, а не выше неё: над зоной
         # последняя строка настроек упиралась в «Разработчиков»
         top = self.size[1] - self.DANGER_BOTTOM - self.DANGER_HEIGHT
-        put_sprite(self.developers, band.right - 350, top)
-        put_sprite(self.apply_button, band.right - 350,
-                   self.size[1] - self.DANGER_BOTTOM - 50)
+        self.developers.place(band.right - 350, top)
+        self.apply_button.place(band.right - 350, self.size[1] - self.DANGER_BOTTOM - 50)
 
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
         # при узком окне та налезала на кнопки справа. Шире восьмисот не
@@ -336,6 +340,8 @@ class Settings(Screen):
             self.recovery_settings.rect.center = (self.danger.centerx, self.danger.bottom - 60)
             self.new_game.rect.center = (self.danger.centerx, self.danger.bottom - 20)
 
+
+
     @staticmethod
     def lit(image):
         """Та же картинка в цвете подсветки.
@@ -349,16 +355,14 @@ class Settings(Screen):
         return image
 
     def add_sprites(self):
-        """Кнопки и стрелки выбора; ставятся один раз, дальше только двигаются"""
-        # Имя не apply: так называется метод, применяющий настройки
-        self.apply_button = pygame.sprite.Sprite()
-        create_sprite(self.apply_button, "apply.png", 0, 0, self.sprites)
+        """Кнопки и стрелки выбора; ставятся один раз, дальше только двигаются
 
-        # Пока настройки не тронуты, применять нечего: кнопку гасим, чтобы
-        # нажатие вхолостую не пересоздавало окно
-        self.apply_active = self.apply_button.image
-        self.apply_idle = self.apply_active.copy()
-        self.apply_idle.set_alpha(70)
+        Кнопки рисуются, а не берутся картинками: подпись видна в исходнике,
+        погашенная и подсвеченная не требуют второго файла, а цвета взяты с
+        прежних картинок пиксель в пиксель.
+        """
+        # Имя не apply: так называется метод, применяющий настройки
+        self.apply_button = Button("Применить", self.GREEN)
 
         #: «сторона_настройка» -> стрелка. Раньше на каждую из четырнадцати
         #: стрелок была своя ветка в разборе клика — по восемь строк каждая.
@@ -372,14 +376,13 @@ class Settings(Screen):
                 self.arrows[f"{side}_{name}"] = arrow
                 self.arrow_images[f"{side}_{name}"] = (arrow.image, self.lit(arrow.image))
 
-        self.developers = pygame.sprite.Sprite()
-        create_sprite(self.developers, "developers.png", 0, 0, self.sprites)
+        self.developers = Button("Разработчики", self.CYAN)
+        self.recovery_settings = Button("Восстановить настройки", self.RED)
+        self.new_game = Button("Начать новую игру", self.RED)
 
-        self.recovery_settings = pygame.sprite.Sprite()
-        create_sprite(self.recovery_settings, "recovery_settings.png", 0, 0, self.sprites)
-
-        self.new_game = pygame.sprite.Sprite()
-        create_sprite(self.new_game, "new_game.png", 0, 0, self.sprites)
+        #: Кнопки экрана: их и рисуют, и опрашивают одним списком
+        self.buttons = (self.apply_button, self.developers,
+                        self.recovery_settings, self.new_game)
 
     def cycle(self, name, direction):
         """Переключить настройку по кругу.
@@ -515,6 +518,9 @@ class Settings(Screen):
             name, direction = self.arrow_hit(event.pos)
             self.hover = None if name is None \
                 else f"{'left' if direction < 0 else 'right'}_{name}"
+
+            for button in self.buttons:
+                button.track(event.pos)
             return
 
         if event.type != pygame.MOUSEBUTTONDOWN:
@@ -536,19 +542,21 @@ class Settings(Screen):
                 play_sound(self.click)
                 self.cycle(name, direction)
 
-            elif self.developers.rect.collidepoint(event.pos):
+            elif self.developers.hit(event.pos):
                 play_sound(self.enter)
                 self.close("developers")
 
+            # Не hit: погашенная кнопка мышь не ловит, а «Применить» гаснет
+            # только на вид — нажатие вхолостую отсекает сам confirm
             elif self.apply_button.rect.collidepoint(event.pos):
                 self.confirm()
 
         elif event.button == 3:
             # Правой кнопкой — то, что стирает сохранения: случайно не нажать
             values = None
-            if self.recovery_settings.rect.collidepoint(event.pos):
+            if self.recovery_settings.hit(event.pos):
                 values = ["config.json"]
-            elif self.new_game.rect.collidepoint(event.pos):
+            elif self.new_game.hit(event.pos):
                 values = ["statistic.json", "achievements.sqlite"]
 
             if values is not None:
@@ -604,8 +612,6 @@ class Settings(Screen):
 
     def paint(self):
         """Меню настроек"""
-        self.apply_button.image = self.apply_active if self.changed else self.apply_idle
-
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)
 
@@ -636,6 +642,14 @@ class Settings(Screen):
                 self.sprites.add(arrow) if visible else arrow.remove(self.sprites)
 
         self.sprites.draw(self.screen)
+
+        # «Применить» гаснет, пока настройки не тронуты: нажатие вхолостую
+        # пересоздавало окно. Считаем это в отрисовке, а не при сборке:
+        # настройки крутят, не пересобирая экран
+        self.apply_button.active = self.changed
+
+        for button in self.buttons:
+            button.paint(self.screen)
 
         white, grey = (255, 255, 255), (128, 128, 128)
 

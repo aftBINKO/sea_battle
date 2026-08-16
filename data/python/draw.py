@@ -4,7 +4,7 @@
 """
 import pygame
 
-from .assets import load_image
+from .assets import load_image, custom_font, fit_size, get_font
 
 
 #: Подложки: цвет с прозрачностью и скругление углов.
@@ -70,6 +70,79 @@ SCROLL_ARROW_DIM = (90, 90, 90)
 def scroll_width(height):
     """Ширина полосы прокрутки на холсте такой высоты"""
     return tuned(height, *SCROLL_WIDTH)
+
+
+#: Кнопка-надпись: рамка в три пикселя и подпись её же цветом. Такими же
+#: нарисованы картинки, которые виджет заменил, — 250×50, рамка в три
+#: пикселя, — только теперь подпись живёт в коде: её видно в исходнике, она
+#: подгоняется под ширину кнопки, а гасить и подсвечивать кнопку можно без
+#: второй картинки.
+BUTTON_HEIGHT = 50
+BUTTON_WIDTH = 250
+BUTTON_TEXT = 30
+BUTTON_PAD = 20
+BUTTON_BORDER = 3
+
+#: Насколько прозрачна погашенная кнопка и насколько густа заливка под мышью
+BUTTON_DIM = 70
+BUTTON_HOVER = 40
+
+
+class Button:
+    """Кнопка с подписью: сама себя меряет, рисует и ловит попадание мыши.
+
+    Ширину можно задать — тогда подпись подбирается под неё, как было у
+    картинок в 250 пикселей. Не задать — кнопка вырастет по подписи.
+    """
+
+    def __init__(self, caption, colour=(255, 255, 255), width=BUTTON_WIDTH,
+                 height=BUTTON_HEIGHT, size=BUTTON_TEXT, face=1):
+        self.caption = caption
+        self.colour = colour
+
+        if width is None:
+            self.font = get_font(custom_font(face), size)
+            width = max(BUTTON_WIDTH, self.font.size(caption)[0] + BUTTON_PAD * 2)
+        else:
+            # Подпись длиннее кнопки иначе вылезла бы за рамку
+            self.font = get_font(custom_font(face),
+                                 fit_size(caption, custom_font(face), size,
+                                          width - BUTTON_PAD * 2, minimum=12))
+
+        self.rect = pygame.Rect(0, 0, width, height)
+
+        #: Нажимается ли кнопка сейчас и стоит ли на ней мышь
+        self.active = True
+        self.hover = False
+
+    def place(self, x, y):
+        """Поставить кнопку левым верхним углом сюда"""
+        self.rect.topleft = (x, y)
+
+    def hit(self, position):
+        """Попадает ли клик в кнопку; погашенная не нажимается"""
+        return self.active and bool(self.rect.collidepoint(position))
+
+    def track(self, position):
+        """Запомнить, стоит ли на кнопке мышь"""
+        self.hover = self.active and bool(self.rect.collidepoint(position))
+
+    def paint(self, surface):
+        """Рамка, подпись и — под мышью — лёгкая заливка"""
+        face = pygame.Surface(self.rect.size, pygame.SRCALPHA)
+
+        if self.hover:
+            pygame.draw.rect(face, (*self.colour, BUTTON_HOVER), face.get_rect())
+
+        pygame.draw.rect(face, self.colour, face.get_rect(), BUTTON_BORDER)
+
+        caption = self.font.render(self.caption, True, self.colour)
+        face.blit(caption, caption.get_rect(center=face.get_rect().center))
+
+        if not self.active:
+            face.set_alpha(BUTTON_DIM)
+
+        surface.blit(face, self.rect)
 
 
 class TextScroll:
