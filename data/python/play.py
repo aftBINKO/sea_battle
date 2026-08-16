@@ -884,6 +884,11 @@ class Play(Screen):
 
         self.info = self.info_texts(self.mission_file)
 
+        # Название читаем здесь, а не в отрисовке: пока оно бралось из файла
+        # миссии на каждом кадре, экран задания открывал json шестьдесят раз
+        # в секунду
+        self.name = get_values(self.mission_file, "name")[0]
+
         self.wrap()
 
         # Полоса прокрутки в правом поле окна задания. Место под неё в строке
@@ -1098,6 +1103,5 @@ class Play(Screen):
                     get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
 
         self.screen.blit(
-            self.title_font.render(
-                get_values(self.mission_file, "name")[0], True, (255, 255, 255)),
+            self.title_font.render(self.name, True, (255, 255, 255)),
             (self.window.x + self.side, self.window.y + self.pad))

@@ -171,6 +171,11 @@ class Menu(Screen):
         if self.offline:
             self.text_menu.append(['offline', (255, 255, 255), 0, self.size[1] - 25, 25, 2])
 
+        # Опыт читаем при сборке: пока строки брались в отрисовке, меню
+        # открывало сохранение на каждом кадре, а меняется опыт между
+        # партиями — то есть между заходами в меню
+        self.experience = format_xp(self.path_statistic)[0].split("\n")
+
         # Карусель и стрелки раскладываются раз в кадр; после пересборки их
         # надо разложить сразу, иначе кадр растягивания выйдет со старыми
         self.update()
@@ -311,7 +316,7 @@ class Menu(Screen):
         self.arrow_sprites.draw(self.screen)
 
         y = 0
-        for line in format_xp(self.path_statistic)[0].split("\n"):
+        for line in self.experience:
             self.screen.blit(
                 get_font(self.font_1, 50).render(line, True, (255, 255, 255)), (0, y))
             y += 50
@@ -352,6 +357,11 @@ class Statistic(Screen):
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = panel_rect(self.size)
 
+        # Числа читаем при сборке экрана: пока строки собирались в отрисовке,
+        # каждый кадр открывал сохранение дважды и ходил в базу за титулом.
+        # Поменяться им, пока экран открыт, всё равно неоткуда.
+        self.shown = self.rows()
+
     def rows(self):
         """Строки статистики — их же меряет проверка вёрстки"""
         xp, title, games, victories, defeats, impossible, completed, mission = get_values(
@@ -379,7 +389,7 @@ class Statistic(Screen):
 
         white = (255, 255, 255)
         font = get_font(custom_font(2), TEXT_SIZE)
-        rows = self.rows()
+        rows = self.shown
 
         # Строки стоят столбцом по середине холста: считанные от левого края,
         # они на широком экране жались в угол, а справа зияла пустая подложка

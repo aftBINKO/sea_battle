@@ -1,0 +1,168 @@
+"""Холостой кадр должен быть дешёвым: ни пересборок экрана, ни чтений с диска.
+
+Экран пересобирается, когда меняется размер холста, — раз на растягивание
+окна. Расстановка и бой звали размер клетки тем же именем, каким каркас зовёт
+размер холста, сверка не сходилась никогда, и пересборка шла каждый кадр: в
+бою впустую собирались две сотни клеток, а на расстановке пропадал корабль,
+который держали мышью, — перенести его на поле было нельзя вовсе.
+
+Диск — та же история: настройки открывали config.json на каждом кадре,
+статистика открывала сохранение дважды и ходила в базу за титулом, а экран
+задания читал файл миссии. Всё это меняется не чаще, чем экран собирается.
+
+Меряем по каждому экрану: сколько кадров, сколько пересборок, сколько чтений
+после первого кадра.
+"""
+import os
+import sys
+
+from harness import Done, make_menu, report, resize, patch_events, start
+
+import pygame
+
+from data.python import window
+from data.python.saves import set_values
+
+#: Сколько холостых кадров крутим и сколько пересборок при этом позволено:
+#: одна — та, с которой экран начинается
+FRAMES = 6
+BUILDS = 1
+
+path, canvas = start({"XP": 3000, "games": 8, "victories": 3, "defeats": 4, "mission": "4"})
+set_values(os.path.join(path, "config.json"), {"theme": "day"})
+resize(1366, 768)
+patch_events(lambda: [])
+problems = []
+
+counters = {"frames": 0, "builds": 0, "reads": 0}
+
+#: Модули с циклом кадра — в них и подменяем показ кадра
+SCREENS = ("menu", "settings", "achievements", "play", "custom_map", "screen")
+
+for name in SCREENS:
+    module = __import__(f"data.python.{name}", fromlist=["x"])
+
+    def counted():
+        counters["frames"] += 1
+        if counters["frames"] > FRAMES:
+            raise Done
+
+    module.present = counted
+
+    # Чтение сохранений на первом кадре законно: экран как раз собирается
+    for reader in ("get_values", "get_setting", "format_xp"):
+        if not hasattr(module, reader):
+            continue
+
+        original = getattr(module, reader)
+
+        def counting(*args, _original=original, **kwargs):
+            if counters["frames"] >= 2:
+                counters["reads"] += 1
+            return _original(*args, **kwargs)
+
+        setattr(module, reader, counting)
+
+# Запросы в базу достижений считаем там же, где их задают экраны
+from data.python import menu as menu_module
+from data.python import storage
+
+for query in ("title_field", "achievement_count", "fetch_achievements"):
+    original = getattr(storage, query)
+
+    def counting_query(*args, _original=original, **kwargs):
+        if counters["frames"] >= 2:
+            counters["reads"] += 1
+        return _original(*args, **kwargs)
+
+    setattr(storage, query, counting_query)
+    setattr(menu_module.storage, query, getattr(storage, query))
+
+from data.python.menu import Instruction, Statistic
+from data.python.settings import About, Settings
+from data.python.achievements import Achievements, Titles
+from data.python.play import Play
+from data.python.custom_map import Customization
+
+
+def spin(name, make, opens_itself=False):
+    """Покрутить экран вхолостую и посчитать, во что обошлись кадры"""
+    counters.update(frames=0, builds=0, reads=0)
+
+    page = None
+    try:
+        page = make()
+    except (Done, SystemExit):
+        pass  # расстановка крутит свой цикл прямо из конструктора
+
+    if page is not None and not opens_itself:
+        screen_class = type(page)
+        original = screen_class.build
+
+        def counted_build(self, _original=original):
+            counters["builds"] += 1
+            return _original(self)
+
+        screen_class.build = counted_build
+        try:
+            page.menu()
+        except (Done, SystemExit):
+            pass
+        finally:
+            screen_class.build = original
+
+    bad = []
+    if counters["builds"] > BUILDS:
+        bad.append(f"{name}: пересборок {counters['builds']} за {counters['frames']} кадров")
+    if counters["reads"]:
+        bad.append(f"{name}: чтений сохранений после сборки {counters['reads']}")
+
+    print(f"  {name:12}: кадров {counters['frames']}, пересборок {counters['builds']}, "
+          f"чтений после сборки {counters['reads']}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
+
+config = os.path.join(path, "config.json")
+
+spin("меню", lambda: make_menu(canvas, 200, path))
+spin("настройки", lambda: Settings(canvas, 200, path))
+spin("титры", lambda: About(canvas, 200, config))
+spin("статистика", lambda: Statistic(canvas, 200, path))
+spin("обучение", lambda: Instruction(canvas, 200, path))
+spin("достижения", lambda: Achievements(canvas, 200, path))
+spin("титулы", lambda: Titles(canvas, 200, path))
+spin("задания", lambda: Play(canvas, 200, path))
+
+
+# Расстановка открывает свой цикл прямо из конструктора, поэтому пересборки
+# считаем на самом классе, а не на объекте
+placement_builds = [0]
+_original_build = Customization.build
+
+
+def counted_placement(self):
+    placement_builds[0] += 1
+    return _original_build(self)
+
+
+Customization.build = counted_placement
+counters.update(frames=0, builds=0, reads=0)
+try:
+    Customization(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+finally:
+    Customization.build = _original_build
+
+bad = []
+if placement_builds[0] > BUILDS:
+    bad.append(f"расстановка: пересборок {placement_builds[0]} за {counters['frames']} кадров")
+if counters["reads"]:
+    bad.append(f"расстановка: чтений сохранений после сборки {counters['reads']}")
+
+print(f"  {'расстановка':12}: кадров {counters['frames']}, пересборок {placement_builds[0]}, "
+      f"чтений после сборки {counters['reads']}{' — ' + '; '.join(bad) if bad else ''}")
+problems.extend(bad)
+
+sys.exit(report("холостой кадр", problems))
