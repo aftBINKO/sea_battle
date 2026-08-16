@@ -16,7 +16,7 @@
 import os
 import sys
 
-from harness import Done, make_menu, report, resize, patch_events, start
+from harness import Done, make_menu, report, resize, patch_events, set_events, start
 
 import pygame
 
@@ -36,6 +36,10 @@ problems = []
 
 counters = {"frames": 0, "builds": 0, "reads": 0}
 
+#: Считаем ли кадры прямо сейчас. Бой открывается через расстановку, а
+#: экран завершения — из боя: их кадры считать нельзя, пока не дошли
+counting = [True]
+
 #: Модули с циклом кадра — в них и подменяем показ кадра
 SCREENS = ("menu", "settings", "achievements", "play", "custom_map", "screen")
 
@@ -43,6 +47,11 @@ for name in SCREENS:
     module = __import__(f"data.python.{name}", fromlist=["x"])
 
     def counted():
+        # Пока считать нечего — экран ещё только открывается, — кадры
+        # пропускаем: бою предшествует расстановка, ей нужны свои
+        if not counting[0]:
+            return
+
         counters["frames"] += 1
         if counters["frames"] > FRAMES:
             raise Done
@@ -56,12 +65,12 @@ for name in SCREENS:
 
         original = getattr(module, reader)
 
-        def counting(*args, _original=original, **kwargs):
+        def counting_read(*args, _original=original, **kwargs):
             if counters["frames"] >= 2:
                 counters["reads"] += 1
             return _original(*args, **kwargs)
 
-        setattr(module, reader, counting)
+        setattr(module, reader, counting_read)
 
 # Запросы в базу достижений считаем там же, где их задают экраны
 from data.python import menu as menu_module
@@ -162,6 +171,97 @@ if counters["reads"]:
     bad.append(f"расстановка: чтений сохранений после сборки {counters['reads']}")
 
 print(f"  {'расстановка':12}: кадров {counters['frames']}, пересборок {placement_builds[0]}, "
+      f"чтений после сборки {counters['reads']}{' — ' + '; '.join(bad) if bad else ''}")
+problems.extend(bad)
+
+
+# --- бой и экран завершения ------------------------------------------------
+
+# Обоим нужна целая партия, поэтому считаем не с первого кадра: до боя надо
+# пройти расстановку, а до завершения — доиграть
+from data.python.play import GameOver, PlayWithBot
+
+battle = {"builds": 0, "started": False}
+
+
+class BattleProbe(PlayWithBot):
+    """Бой, который сообщает о своих пересборках и о своём первом кадре"""
+
+    def build(self):
+        battle["builds"] += 1
+        super().build()
+
+    def map_draw(self):
+        if not battle["started"]:
+            # Расстановка позади: с этого кадра и считаем
+            battle["started"] = True
+            counting[0] = True
+            counters.update(frames=0, reads=0)
+
+        super().map_draw()
+
+
+def battle_events():
+    """Расстановку проходим кубиком и «В бой», дальше не трогаем ничего"""
+    if battle["started"]:
+        return []
+
+    battle["step"] = battle.get("step", 0) + 1
+    if battle["step"] == 1:
+        return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)]
+    if battle["step"] == 2:
+        return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN)]
+
+    return []
+
+
+set_events(battle_events, "play", "custom_map")
+counting[0] = False
+counters.update(frames=0, reads=0)
+
+try:
+    BattleProbe(canvas, 200, path, 300, 1, True, name="Игрок", trophy=36)
+except (Done, SystemExit):
+    pass
+
+bad = []
+if battle["builds"] > BUILDS:
+    bad.append(f"бой: пересборок {battle['builds']} за {counters['frames']} кадров")
+if counters["reads"]:
+    bad.append(f"бой: чтений сохранений после сборки {counters['reads']}")
+
+print(f"  {'бой':12}: кадров {counters['frames']}, пересборок {battle['builds']}, "
+      f"чтений после сборки {counters['reads']}{' — ' + '; '.join(bad) if bad else ''}")
+problems.extend(bad)
+
+# Экран завершения крутит свой цикл из конструктора, как расстановка
+patch_events(lambda: [])
+over_builds = [0]
+_over_build = GameOver.build
+
+
+def counted_over(self):
+    over_builds[0] += 1
+    return _over_build(self)
+
+
+GameOver.build = counted_over
+counting[0] = True
+counters.update(frames=0, reads=0)
+try:
+    GameOver(canvas, 200, path, True, 14, 300, 3)
+except (Done, SystemExit):
+    pass
+finally:
+    GameOver.build = _over_build
+
+bad = []
+if over_builds[0] > BUILDS:
+    bad.append(f"завершение: пересборок {over_builds[0]} за {counters['frames']} кадров")
+if counters["reads"]:
+    bad.append(f"завершение: чтений сохранений после сборки {counters['reads']}")
+
+print(f"  {'завершение':12}: кадров {counters['frames']}, пересборок {over_builds[0]}, "
       f"чтений после сборки {counters['reads']}{' — ' + '; '.join(bad) if bad else ''}")
 problems.extend(bad)
 
