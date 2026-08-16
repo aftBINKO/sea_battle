@@ -1,7 +1,7 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
-    DIFFICULTIES, TEXT_SIZE, Button, put_sprite, scroll_width, Scrollbar
+    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, Button, put_sprite, scroll_width, Scrollbar
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -69,9 +69,23 @@ class Settings(Screen):
     DANGER_HEIGHT = 150
     DANGER_BOTTOM = 100
 
-    #: Отступ зоны от левого края подложки — такой же, как у кнопок справа.
-    #: Если с ним зона выходит уже пары своих кнопок, отступ убавляется.
+    #: Отступ зоны от левого края подложки — такой же, как у кнопок справа
     DANGER_INSET = 50
+
+    #: Внутри зоны: отступ заголовка от её верха, отступы двух строк
+    #: предупреждения, высота кнопок, поля от рамки до кнопок с боков и
+    #: снизу, наименьший зазор между самими кнопками.
+    #:
+    #: Кнопки стояли в десяти пикселях от рамки снизу, в пятнадцати с боков,
+    #: а от предупреждения их отделяли два. Полтораста пикселей на всё это
+    #: впритык, поэтому подвинулось и остальное: заголовок выше, строки
+    #: предупреждения плотнее, кнопки ниже ростом.
+    DANGER_TITLE = 6
+    DANGER_WARNING = (40, 62)
+    DANGER_BUTTON = 40
+    DANGER_MARGIN = 15
+    DANGER_SIDE = 25
+    DANGER_GAP = 30
 
     #: Цвет строки, на которой стоят, и стрелки под мышью
     HIGHLIGHT = (255, 210, 0)
@@ -81,9 +95,9 @@ class Settings(Screen):
     CYAN = (0, 255, 255)
     RED = (255, 0, 0)
 
-    #: Предупреждение в зоне: строка и её отступ от верха рамки
-    WARNING = (("Если вы уверены, нажмите ПКМ на нужную кнопку.", 50),
-               ("Игра закроется — запустите её заново", 72))
+    #: Предупреждение в зоне: строки, отступы им даёт DANGER_WARNING
+    WARNING = ("Если вы уверены, нажмите ПКМ на нужную кнопку.",
+               "Игра закроется — запустите её заново")
 
     #: Все настройки — стрелки заводятся на каждую, показываются по разделу
     OPTIONS = tuple(name for _title, names in TABS for name in names)
@@ -299,12 +313,11 @@ class Settings(Screen):
         # Опасную зону рисуем, а не берём картинкой 800 пикселей шириной:
         # при узком окне та налезала на кнопки справа. Шире восьмисот не
         # растягиваем — иначе две кнопки разъезжаются по краям пустой рамки.
-        # Отступ от края подложки убавляем, если зона иначе выходит уже своей
-        # пары кнопок: в столбик они в ней не помещаются — высоты на две
-        # кнопки и предупреждение над ними нет
+        # Кнопки внутри зоны ужимаются под её ширину, поэтому отступ от края
+        # подложки держится всегда: прежде его приходилось убавлять, чтобы
+        # пара кнопок по 250 пикселей влезла рядом
         right = self.developers.rect.left - 20
-        room = self.recovery_settings.rect.width * 2 + 40
-        left = min(band.x + 50 + self.DANGER_INSET, max(band.x + 50, right - room))
+        left = band.x + 50 + self.DANGER_INSET
         self.danger = pygame.Rect(left, top, min(right - left, 800), self.DANGER_HEIGHT)
 
         # Версия — в подвале подложки, под зоной: сверху её место понадобилось
@@ -332,13 +345,19 @@ class Settings(Screen):
             for side, column in (("left", self.ARROW_LEFT), ("right", self.ARROW_RIGHT)):
                 put_sprite(self.arrows[f"{side}_{name}"], self.rows_x + column, self.row(index))
 
-        # Рядом, если помещаются, иначе одна под другой
-        if self.danger.width >= self.recovery_settings.rect.width * 2 + 40:
-            self.recovery_settings.rect.midleft = (self.danger.x + 15, self.danger.bottom - 35)
-            self.new_game.rect.midright = (self.danger.right - 15, self.danger.bottom - 35)
-        else:
-            self.recovery_settings.rect.center = (self.danger.centerx, self.danger.bottom - 60)
-            self.new_game.rect.center = (self.danger.centerx, self.danger.bottom - 20)
+        # Кнопки зоны стоят по её углам и ужимаются под её ширину: на узком
+        # холсте пара по 250 слипалась бы и с рамкой, и друг с другом, а в
+        # столбик они в зоне не помещаются — высоты на два ряда нет
+        room = (self.danger.width - 2 * self.DANGER_SIDE - self.DANGER_GAP) // 2
+        bottom = self.danger.bottom - self.DANGER_MARGIN
+
+        for button in (self.recovery_settings, self.new_game):
+            button.resize(min(BUTTON_WIDTH, room), self.DANGER_BUTTON)
+
+        self.recovery_settings.place(self.danger.x + self.DANGER_SIDE,
+                                     bottom - self.DANGER_BUTTON)
+        self.new_game.place(self.danger.right - self.DANGER_SIDE - self.new_game.rect.width,
+                            bottom - self.DANGER_BUTTON)
 
 
 
@@ -618,11 +637,12 @@ class Settings(Screen):
         red = (255, 0, 0)
         pygame.draw.rect(self.screen, red, self.danger, 4, border_radius=30)
         title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
-        self.screen.blit(title, title.get_rect(midtop=(self.danger.centerx, self.danger.y + 10)))
+        self.screen.blit(title, title.get_rect(
+            midtop=(self.danger.centerx, self.danger.y + self.DANGER_TITLE)))
 
         # Предупреждение в две строки, каждая по ширине рамки: одной
         # строкой оно вылезало за красную рамку на узком окне
-        for line, offset in self.WARNING:
+        for line, offset in zip(self.WARNING, self.DANGER_WARNING):
             font = get_font(custom_font(2),
                             fit_size(line, custom_font(2), 18, self.danger.width - 40, minimum=10))
             warning = font.render(line, True, red)

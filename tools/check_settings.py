@@ -28,6 +28,11 @@ MARGIN = 40
 #: Наименьший зазор между блоком настроек и опасной зоной
 GAP = 20
 
+#: Наименьшее поле от кнопки опасной зоны до её рамки, до предупреждения над
+#: ней и до соседней кнопки. Кнопки стояли в десяти пикселях от рамки и в
+#: двух от предупреждения — на вид впритык.
+ZONE_MARGIN = 12
+
 #: Насколько середина блока настроек может разойтись с серединой холста
 CENTRE_TOLERANCE = 1
 
@@ -60,7 +65,7 @@ def rows_bottom(page):
 def warning_bottom(page):
     """Нижняя граница предупреждения в опасной зоне"""
     bottom = 0
-    for line, offset in page.WARNING:
+    for line, offset in zip(page.WARNING, page.DANGER_WARNING):
         size = fit_size(line, custom_font(2), 18, page.danger.width - 40, minimum=10)
         bottom = max(bottom, page.danger.y + offset + ink(
             get_font(custom_font(2), size).render(line, True, (255, 0, 0))))
@@ -101,16 +106,22 @@ for width in WIDTHS:
                 if gap < MARGIN:
                     bad.append(f"до подложки {name} {gap} px")
 
-            # Кнопки зоны — в ряд и внутри рамки: в столбик они в ней не
-            # помещаются, второй ряд ложится на предупреждение
-            if zone_buttons[0].colliderect(zone_buttons[1]):
-                bad.append("кнопки зоны налезают друг на друга")
+            # Кнопки зоны — в ряд, внутри рамки и не впритык к ней: в
+            # столбик они не помещаются, второй ряд ложится на предупреждение
+            left_button, right_button = zone_buttons
+            gaps = ((left_button.x - danger.x, "слева"),
+                    (danger.right - right_button.right, "справа"),
+                    (danger.bottom - left_button.bottom, "снизу"),
+                    (left_button.top - warning_bottom(page), "от предупреждения"),
+                    (right_button.x - left_button.right, "между кнопками"))
+
+            for gap, where in gaps:
+                if gap < ZONE_MARGIN:
+                    bad.append(f"кнопка зоны {where}: {gap} px")
+
             for rect in zone_buttons:
                 if not danger.contains(rect):
                     bad.append(f"кнопка зоны {rect} вне рамки {danger}")
-                if rect.top < warning_bottom(page):
-                    bad.append(f"кнопка зоны с {rect.top}, предупреждение до "
-                               f"{warning_bottom(page)}")
 
             # Блок настроек по середине холста, пока холст его шире
             centre = page.rows_x + Settings.ROWS_WIDTH // 2

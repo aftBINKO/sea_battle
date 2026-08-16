@@ -100,6 +100,9 @@ class Button:
         self.caption = caption
         self.colour = colour
 
+        #: Каким шрифтом и каким кеглем набирать: их же берёт resize
+        self.face, self.size = face, size
+
         if width is None:
             self.font = get_font(custom_font(face), size)
             width = max(BUTTON_WIDTH, self.font.size(caption)[0] + BUTTON_PAD * 2)
@@ -118,6 +121,17 @@ class Button:
     def place(self, x, y):
         """Поставить кнопку левым верхним углом сюда"""
         self.rect.topleft = (x, y)
+
+    def resize(self, width, height=None):
+        """Перемерить кнопку под новую ширину: подпись идёт следом.
+
+        Нужна там, где место под кнопку зависит от размера окна: в опасной
+        зоне на узком холсте пара кнопок иначе не помещается рядом.
+        """
+        self.font = get_font(custom_font(self.face),
+                             fit_size(self.caption, custom_font(self.face), self.size,
+                                      width - BUTTON_PAD * 2, minimum=12))
+        self.rect.size = (width, height or self.rect.height)
 
     def hit(self, position):
         """Попадает ли клик в кнопку; погашенная не нажимается"""
