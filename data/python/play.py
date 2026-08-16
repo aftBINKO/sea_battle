@@ -507,8 +507,11 @@ class PlayWithBot(Screen):
         self.layout = BoardLayout(area)
         self.layout_bot = BoardLayout(area.move(half, 0))
 
-        self.size = self.layout.cell
-        self.font = get_font(self.font_2, int(self.size * 0.6))
+        # Имя не size: так каркас экрана зовёт размер холста. Пока клетка
+        # звалась им, каркас каждый кадр видел «размер поменялся» и
+        # пересобирал оба поля со всеми двумя сотнями клеток
+        self.cell = self.layout.cell
+        self.font = get_font(self.font_2, int(self.cell * 0.6))
         self.title_font = get_font(self.font_1, int(self.title_height * 0.55))
 
     def relayout(self):
@@ -692,7 +695,7 @@ class PlayWithBot(Screen):
             for i in range(10):
                 for g in range(10):
                     cell = layout.cell_rect(i, g)
-                    Cell(self.battle, (i, g), self.size, cell.x, cell.y,
+                    Cell(self.battle, (i, g), self.cell, cell.x, cell.y,
                          self.t[0], group)
 
 

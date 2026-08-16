@@ -59,10 +59,10 @@ def check_place(step):
                 head.y + custom_map.SHIP_SEGMENT_GAP // 2)
         if (ship.rect.x, ship.rect.y) != want:
             bad.append(f"корабль {ship.cells[0]} в {(ship.rect.x, ship.rect.y)}, ждали {want}")
-        if ship.size != game.size - custom_map.SHIP_SEGMENT_GAP:
-            bad.append(f"клетка корабля {ship.size} против клетки поля {game.size}")
+        if ship.size != game.cell - custom_map.SHIP_SEGMENT_GAP:
+            bad.append(f"клетка корабля {ship.size} против клетки поля {game.cell}")
 
-    print(f"  расстановка, {step}: ширина {window.design_size()[0]}, клетка {game.size} — "
+    print(f"  расстановка, {step}: ширина {window.design_size()[0]}, клетка {game.cell} — "
           f"{'; '.join(bad) if bad else 'всё сходится'}")
     problems.extend(bad)
 
@@ -101,6 +101,106 @@ if final != holder.get("fleet"):
     problems.append("расстановка изменилась при пересборке")
 print(f"  расстановка сохранилась: {'да' if final == holder.get('fleet') else 'НЕТ'} "
       f"({len(final)} кораблей после закрытия экрана)")
+
+
+# --- перенос корабля мышью -------------------------------------------------
+
+# Главная дорога расстановки: взять корабль в панели, довести до поля,
+# отпустить. Она ломалась целиком, и вида поломки со стороны не было —
+# корабль просто не поднимался: экран пересобирался на каждом кадре и
+# заводил флот заново, а вместе с ним и корабль, который держали.
+drag = {}
+
+
+def drag_events():
+    """Берём четырёхпалубный, ведём на клетку (3, 3), отпускаем"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    ship = next((s for s in game.placement.ship_group if s.length == 4), None) if game else None
+
+    # Экран отдаёт себя из отрисовки, а она идёт после событий: до первого
+    # кадра в holder лежит прошлый, уже отпустивший свои спрайты
+    if ship is None:
+        frame[0] = 0
+        return []
+
+    target = game.layout.cell_rect(3, 3).center
+
+    if frame[0] == 1:
+        drag["ship"] = ship
+        drag["grab"] = (ship.rect.x + 15, ship.rect.centery)
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=drag["grab"])]
+
+    if frame[0] == 2:
+        drag["в руке"] = (ship is drag["ship"], ship.hover)
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=target, rel=(0, 0),
+                                   buttons=(1, 0, 0))]
+
+    if frame[0] == 3:
+        drag["ведём"] = ship.rect.topleft != drag["ship"].old_x, ship.rect.topleft
+        return [pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=target)]
+
+    if frame[0] == 4:
+        drag["итог"] = (ship.installed_map, ship.cells, game.placement.placed_count)
+        raise Done
+
+    return []
+
+
+set_events(drag_events, "custom_map")
+frame[0] = 0
+resize(1366)
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+same, hover = drag.get("в руке", (False, False))
+placed, cells, count = drag.get("итог", (False, None, 0))
+
+print(f"  перенос мышью: корабль тот же {same}, в руке {hover}, поставлен {placed}, "
+      f"клетки {cells}, на поле {count}")
+if not same:
+    problems.append("корабль в руке подменили: экран пересобрал флот")
+if not hover:
+    problems.append("корабль не взялся в руку")
+if not placed or count != 1:
+    problems.append(f"корабль не встал на поле: {cells}, на поле {count}")
+
+
+# --- экран не пересобирается сам по себе -----------------------------------
+
+# Каркас пересобирает экран, когда меняется размер холста. Стоит экрану
+# занять поле каркаса своим значением, сверка перестаёт сходиться, и
+# пересборка идёт каждый кадр — со всеми спрайтами, какие на экране есть.
+builds = [0]
+
+
+class CountingProbe(Probe):
+    def build(self):
+        builds[0] += 1
+        super().build()
+
+
+def idle_events():
+    frame[0] += 1
+    if frame[0] > 8:
+        raise Done
+
+    return []
+
+
+set_events(idle_events, "custom_map")
+frame[0] = 0
+try:
+    CountingProbe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+print(f"  расстановка без событий: {frame[0]} кадров, пересборок {builds[0]}")
+if builds[0] > 1:
+    problems.append(f"расстановка пересобралась {builds[0]} раз за {frame[0]} кадров")
 
 
 # --- посторонние кнопки мыши -----------------------------------------------

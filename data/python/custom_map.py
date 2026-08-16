@@ -372,24 +372,30 @@ class Customization(Screen):
         self.footer_height = int(self.height * 0.14)
 
         self.layout = BoardLayout(self.board_area)
-        self.size = self.layout.cell
+
+        # Имя не size: так каркас экрана зовёт размер холста. Пока клетка
+        # звалась им, каркас на каждом кадре видел «размер поменялся» и
+        # пересобирал экран — вместе с флотом. Корабль в руке при этом
+        # пропадал, и мышью нельзя было поставить ни одного: держалась только
+        # случайная расстановка, её пересборка переносит.
+        self.cell = self.layout.cell
 
         # Секции корабля отстоят друг от друга на SHIP_SEGMENT_GAP, поэтому
         # клетка корабля обязана быть ровно на столько меньше клетки поля:
         # иначе корабль встаёт не по клеткам, подсветка бьёт мимо, а проверка
         # соседства идёт по одним клеткам, пока корабль виден на других.
-        self.ship_cell = self.size - SHIP_SEGMENT_GAP
-        self.ship_gap = max(6, self.size // 5)
-        self.panel_padding = self.size // 2
+        self.ship_cell = self.cell - SHIP_SEGMENT_GAP
+        self.ship_gap = max(6, self.cell // 5)
+        self.panel_padding = self.cell // 2
 
         widest = max(count * ship_width(self.ship_cell, 5 - count) + self.ship_gap * (count - 1)
                      for count in range(1, 5))
         self.panel_rect = pg.Rect(self.panel_area.x, self.panel_area.y,
                                   widest + self.panel_padding * 2,
-                                  int(self.size * 5.6))
-        self.font = get_font(self.font_2, int(self.size * 0.7))
+                                  int(self.cell * 5.6))
+        self.font = get_font(self.font_2, int(self.cell * 0.7))
         self.title_font = get_font(self.font_2, int(self.title_height * 0.5))
-        self.hint_font = get_font(self.font_2, max(14, int(self.size * 0.38)))
+        self.hint_font = get_font(self.font_2, max(14, int(self.cell * 0.38)))
 
     def build(self):
         """Пересобрать экран под новую ширину, сохранив расстановку.
@@ -520,7 +526,7 @@ class Customization(Screen):
 
         pg.draw.rect(self.screen, self.t[1], self.panel_rect, 4, border_radius=20)
         text = self.font.render("Корабли:", True, self.t[1])
-        self.screen.blit(text, (self.panel_rect.x + self.size // 2, self.panel_rect.y + self.size // 4))
+        self.screen.blit(text, (self.panel_rect.x + self.cell // 2, self.panel_rect.y + self.cell // 4))
 
         # Подсказки одна под другой от низа панели: раньше их позиции
         # считались от высоты экрана по отдельности и на 1080 менялись местами
@@ -537,7 +543,7 @@ class Customization(Screen):
     def add_ship(self):
         """Разложить корабли в панели: 1x4, 2x3, 3x2, 4x1 по рядам"""
         x = self.panel_rect.x + self.panel_padding
-        y = self.panel_rect.y + int(self.size * 1.1)
+        y = self.panel_rect.y + int(self.cell * 1.1)
 
         for row, count in enumerate(range(1, 5)):
             length = 5 - count
@@ -550,7 +556,7 @@ class Customization(Screen):
         for i in range(10):
             for g in range(10):
                 cell = self.layout.cell_rect(i, g)
-                Cell(self.placement, (i, g), self.size, cell.x, cell.y,
+                Cell(self.placement, (i, g), self.cell, cell.x, cell.y,
                      self.t[0], self.placement.cell_group)
 
     def shuffle(self):
