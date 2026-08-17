@@ -13,7 +13,7 @@ from harness import Done, make_menu, patch_events, report, resize, start
 import pygame
 
 from data.python import menu as menu_module
-from data.python.draw import draw_arrow, ARROW_SIZE
+from data.python.draw import arrow_glyph, draw_arrow, ARROW_SIZE, HIGHLIGHT
 
 path, canvas = start({"mission": "5"})
 frame = [0]
@@ -34,28 +34,70 @@ problems = []
 resize(1366)
 
 # Сама галочка: чернила у неё те же, что были у картинок, — 10 пикселей в
-# развороте на 36 в длину при клетке 50. Размах в draw_arrow задан по
-# осевой линии, и первым замером туда попали размеры чернил: галочка вышла
-# вдвое шире в развороте, то есть заметно тупее прежней. На глаз это видно
-# только рядом со старой, поэтому меряем.
+# развороте на 36 в длину при клетке 50. Размах в draw_arrow задан по осевой
+# линии, и первым замером туда попали размеры чернил: галочка вышла вдвое
+# шире в развороте, то есть заметно тупее прежней. На глаз это видно только
+# рядом со старой, а старой больше нет, поэтому меряем.
+#
+# Меряем светлое: тёмная обводка вокруг — она нужна, чтобы белая стрелка не
+# тонула в светлом фоне, но к размеру самой галочки отношения не имеет.
 INK = (10, 36)
+
+
+def light_box(sheet):
+    """Прямоугольник по светлым пикселям — то есть по самой галочке"""
+    spots = [(x, y) for x in range(sheet.get_width()) for y in range(sheet.get_height())
+             if sheet.get_at((x, y))[3] > 128 and sum(sheet.get_at((x, y))[:3]) / 3 > 128]
+
+    return pygame.Rect(min(x for x, _y in spots), min(y for _x, y in spots),
+                       max(x for x, _y in spots) - min(x for x, _y in spots) + 1,
+                       max(y for _x, y in spots) - min(y for _x, y in spots) + 1)
+
 
 for turn, wanted in ((False, INK), (True, INK[::-1])):
     cell = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
     sheet = pygame.Surface(cell.size, pygame.SRCALPHA)
     draw_arrow(sheet, cell, 1, (255, 255, 255), vertical=turn)
-    ink = pygame.mask.from_surface(sheet).get_bounding_rects()[0]
 
-    # Допуск в пиксель: перо кладётся с торцом, а не с закруглением
+    ink = light_box(sheet)
+    whole = sheet.get_bounding_rect()
+
+    # Допуск в два пикселя: перо кладётся с торцом, а не с закруглением, и
+    # торец теряется при сжатии
     off = (abs(ink.width - wanted[0]), abs(ink.height - wanted[1]))
     middle = (abs(ink.centerx - cell.centerx), abs(ink.centery - cell.centery))
 
-    print(f"  галочка {'вниз' if turn else 'вбок'}: чернила {ink.size}, "
-          f"ждали {wanted}; середина смещена на {middle}")
-    if max(off) > 1:
-        problems.append(f"галочка {'вниз' if turn else 'вбок'}: чернила {ink.size}")
+    if max(off) > 2:
+        problems.append(f"галочка {'вниз' if turn else 'вбок'}: светлое {ink.size}")
     if max(middle) > 1:
         problems.append(f"галочка {'вниз' if turn else 'вбок'} не по середине клетки")
+
+    # Вокруг светлого — тёмная обводка: без неё белая стрелка теряется на
+    # светлом фоне, над дневным морем в меню её было почти не видно. Рамку
+    # для этого мерить нельзя: она и от одного сглаживания шире на пиксель
+    dark = sum(1 for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)
+               if sheet.get_at((x, y))[3] > 60
+               and sum(sheet.get_at((x, y))[:3]) / 3 < 100)
+
+    print(f"  галочка {'вниз' if turn else 'вбок'}: светлое {ink.size}, "
+          f"ждали {wanted}; с обводкой {whole.size}, тёмных пикселей {dark}; "
+          f"середина смещена на {middle}")
+    if dark < 50:
+        problems.append(f"галочка {'вниз' if turn else 'вбок'} без обводки: "
+                        f"тёмных пикселей {dark}")
+
+# И края у неё мягкие. Считать полупрозрачные пиксели тут нельзя: обводка
+# кладётся полупрозрачной и сама набирает их сколько угодно. Смотрим, сколько
+# разных значений прозрачности вышло: у линии без сглаживания их всего три —
+# пусто, обводка, галочка.
+cell = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
+sheet = pygame.Surface(cell.size, pygame.SRCALPHA)
+draw_arrow(sheet, cell, 1, (255, 255, 255))
+shades = {sheet.get_at((x, y))[3] for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)}
+
+print(f"  ступеней прозрачности по краям: {len(shades)}")
+if len(shades) < 10:
+    problems.append(f"края галочки не сглажены: ступеней всего {len(shades)}")
 
 print()
 
@@ -108,6 +150,56 @@ back = page.n
 print(f"  клик по стрелке: вправо 1 -> {turned}, влево 1 -> {back}")
 if (turned, back) != (2, 0):
     problems.append(f"клик по стрелке: вправо {turned}, влево {back}")
+
+# Стрелка под мышью желтеет — как строка настроек и крестик.
+#
+# Куда смотреть, спрашиваем у самой галочки: под ней светлое море, и
+# «светлый пиксель в клетке» с одинаковым успехом находит и стрелку, и фон.
+def core(direction):
+    """Точка внутри линии галочки — в клетке, а не на экране"""
+    glyph = arrow_glyph(direction, (255, 255, 255))
+    spots = [(x, y) for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)
+             if glyph.get_at((x, y))[:3] == (255, 255, 255) and glyph.get_at((x, y))[3] > 250]
+
+    return spots[len(spots) // 2]
+
+
+def on_screen(page, cell, direction):
+    """Каким цветом галочка легла на экран"""
+    spot = core(direction)
+
+    return page.screen.get_at((cell.x + spot[0], cell.y + spot[1]))[:3]
+
+
+page = show(1)
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.right_arrow.center))
+page.paint()
+
+under = on_screen(page, page.right_arrow, 1)
+past = on_screen(page, page.left_arrow, -1)
+
+print(f"  под мышью {under}, соседняя {past}")
+if under != HIGHLIGHT:
+    problems.append(f"стрелка под мышью {under}, а не {HIGHLIGHT}")
+if past == HIGHLIGHT:
+    problems.append("подсветилась и соседняя стрелка")
+
+# Увели мышь — снова белая
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0)))
+page.paint()
+away = on_screen(page, page.right_arrow, 1)
+
+print(f"  увели мышь: {away}")
+if away == HIGHLIGHT:
+    problems.append("подсветка осталась после того, как мышь увели")
+
+# За краем списка стрелки нет — подсвечивать нечего
+page = show(last)
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.right_arrow.center))
+
+print(f"  наводим за край списка: подсвечена {page.pointed}")
+if page.pointed is not None:
+    problems.append(f"подсветилась стрелка за краем списка: {page.pointed}")
 
 # А за краем списка стрелки нет — и клик в её клетку не листает
 page = show(last)

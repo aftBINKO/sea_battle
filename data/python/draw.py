@@ -140,21 +140,56 @@ ARROW_SIZE = 50
 ARROW_REACH = (3, 17)
 ARROW_WIDTH = 4
 
+#: Во сколько раз крупнее галочка рисуется перед сжатием. pygame.draw кладёт
+#: линию по пикселям, без сглаживания, и наклонные края выходили ступеньками;
+#: сжатие с усреднением возвращает им мягкость, которая была у картинок.
+ARROW_SCALE = 4
+
+#: Насколько обводка шире самой галочки. Белая стрелка тонет в светлом фоне —
+#: над закатом в меню, над дневным морем — ровно так же, как тонул крестик,
+#: пока ему не подложили подложку. Обводка берётся из contrast, поэтому под
+#: жёлтой подсветкой она такая же тёмная, как под белым.
+ARROW_EDGE = 3
+
+#: Готовые галочки по стороне, цвету и повороту: их всего несколько, а
+#: пересобирать их каждый кадр — это сжатие вчетверо на каждую стрелку
+_arrow_glyphs = {}
+
+
+def arrow_glyph(direction, colour, vertical=False):
+    """Галочка с обводкой и мягкими краями — остриём в сторону direction"""
+    key = (direction, tuple(colour), vertical)
+    if key not in _arrow_glyphs:
+        reach, span = ARROW_REACH
+        side = ARROW_SIZE * ARROW_SCALE
+        middle = side // 2
+
+        tip = middle + reach * ARROW_SCALE * direction
+        back = middle - reach * ARROW_SCALE * direction
+        span *= ARROW_SCALE
+
+        points = [(back, middle - span), (tip, middle), (back, middle + span)]
+        if vertical:
+            points = [(y, x) for x, y in points]
+
+        sheet = pygame.Surface((side, side), pygame.SRCALPHA)
+        for pen, ink in ((ARROW_WIDTH + ARROW_EDGE, contrast(colour)),
+                         (ARROW_WIDTH, colour)):
+            pygame.draw.lines(sheet, ink, False, points, pen * ARROW_SCALE)
+
+        _arrow_glyphs[key] = pygame.transform.smoothscale(
+            sheet, (ARROW_SIZE, ARROW_SIZE))
+
+    return _arrow_glyphs[key]
+
 
 def draw_arrow(surface, rect, direction, colour, vertical=False):
-    """Стрелка-галочка в клетке.
+    """Стрелка-галочка по середине клетки.
 
     Остриём влево при -1 и вправо при 1; с ``vertical`` — вверх и вниз.
     """
-    reach, span = ARROW_REACH
-    across, along = (rect.centerx, rect.centery) if not vertical \
-        else (rect.centery, rect.centerx)
-    tip, back = across + reach * direction, across - reach * direction
-
-    points = [(back, along - span), (tip, along), (back, along + span)]
-    pygame.draw.lines(surface, colour, False,
-                      points if not vertical else [(y, x) for x, y in points],
-                      ARROW_WIDTH)
+    glyph = arrow_glyph(direction, colour, vertical)
+    surface.blit(glyph, glyph.get_rect(center=rect.center))
 
 
 def tinted(image, colour):

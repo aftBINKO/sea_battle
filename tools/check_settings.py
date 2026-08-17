@@ -19,7 +19,7 @@ import pygame
 
 from data.python.screen import Screen
 from data.python.settings import Settings
-from data.python.draw import HIGHLIGHT
+from data.python.draw import draw_arrow, ARROW_SIZE, HIGHLIGHT
 from data.python.assets import custom_font, get_font, fit_size
 from data.python.saves import set_values
 
@@ -220,6 +220,36 @@ plain = page.caption_colour(page.cursor + 1, page.shown()[page.cursor + 1], (255
 print(f"  подпись под курсором {lit}, соседняя {plain}")
 if lit != HIGHLIGHT or plain == HIGHLIGHT:
     problems.append(f"подсветка строки: своя {lit}, чужая {plain}")
+
+# Стрелка стоит вровень со значением, которое переключает. Шрифт значений
+# сидит в своей строке выше шрифта подписей, поэтому стрелка, поставленная по
+# клетке строки, оказывалась на семь пикселей ниже текста.
+#
+# Сверяем верх букв с верхом галочки: середина у строки с «р» или «у» уезжает
+# вниз на весь выносной элемент, а стрелка на хвосты не равняется.
+print()
+sheet = pygame.Surface((ARROW_SIZE, ARROW_SIZE), pygame.SRCALPHA)
+draw_arrow(sheet, sheet.get_rect(), 1, (255, 255, 255))
+head = min(y for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)
+           if sheet.get_at((x, y))[3] > 128 and sum(sheet.get_at((x, y))[:3]) / 3 > 128)
+
+skew = []
+for index, name in enumerate(page.shown()):
+    if not page.adjustable(name):
+        continue  # у неизменяемой строки стрелок и не рисуют
+
+    _caption, value, _colour, _value_colour = page.texts()[name]
+    line = get_font(custom_font(2), 50).render(value, True, (255, 255, 255))
+    top = page.row(index) + line.get_bounding_rect().top
+
+    for side in ("left", "right"):
+        off = page.arrows[f"{side}_{name}"].y + head - top
+        if abs(off) > 2:
+            skew.append(f"{side}_{name} ниже верха букв на {off}")
+
+print(f"  верх стрелок против верха значений: "
+      f"{'вровень' if not skew else '; '.join(skew)}")
+problems.extend(skew)
 
 # Стрелка под мышью жёлтая, отвели мышь — снова белая
 arrow = page.arrows["right_fps"]

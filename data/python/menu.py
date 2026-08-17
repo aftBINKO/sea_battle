@@ -6,8 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, ARROW_SIZE, CONTENT_WIDTH, TEXT_SIZE, scroll_width, Scrollbar, \
-    TextScroll
+    draw_arrow, ARROW_SIZE, CONTENT_WIDTH, HIGHLIGHT, TEXT_SIZE, scroll_width, \
+    Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
 from .saves import format_xp, get_values, extract_files, package
@@ -82,6 +82,10 @@ class Menu(Screen):
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json"), path
         self.n = 0
+
+        #: Сторона, на стрелку которой наведена мышь: -1, 1 или None.
+        #: Подсвечивается она тем же жёлтым, что строка настроек и крестик.
+        self.pointed = None
 
         super().__init__(screen, fps)
         # Ролик снят под 768 и 1080; для высоты, под которую его не снимали,
@@ -290,6 +294,13 @@ class Menu(Screen):
                 elif event.button == 5:
                     self.turn(1)
 
+            elif event.type == pygame.MOUSEMOTION:
+                # Стрелка под мышью желтеет; за краем списка её нет, и
+                # подсвечивать пустое место не за что
+                self.pointed = next(
+                    (step for step, cell in ((-1, self.left_arrow), (1, self.right_arrow))
+                     if self.able(step) and cell.collidepoint(event.pos)), None)
+
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_LEFT:
                     if self.able(-1):
@@ -318,7 +329,8 @@ class Menu(Screen):
         draw_arrow(self.screen, self.down_arrow, 1, (255, 255, 255), vertical=True)
         for step, cell in ((-1, self.left_arrow), (1, self.right_arrow)):
             if self.able(step):
-                draw_arrow(self.screen, cell, step, (255, 255, 255))
+                draw_arrow(self.screen, cell, step,
+                           HIGHLIGHT if step == self.pointed else (255, 255, 255))
 
         y = 0
         for line in self.experience:

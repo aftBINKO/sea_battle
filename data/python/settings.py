@@ -337,11 +337,20 @@ class Settings(Screen):
                                          self.TABS_HEIGHT))
             left += title.get_width() + self.TABS_GAP
 
-        # Стрелки стоят у строк открытого раздела; прочие рисовать незачем
+        # Стрелки стоят у строк открытого раздела; прочие рисовать незачем.
+        #
+        # Середину строки берём у значения, а не у клетки: шрифт значений
+        # сидит в своей строке выше шрифта подписей, и стрелка, поставленная
+        # по клетке, оказывалась на семь пикселей ниже текста, который она
+        # переключает. Меряем по образцу, а не числом: поменяется шрифт —
+        # поедет и середина.
+        sample = get_font(custom_font(2), 50).render("0", True, (255, 255, 255))
+        middle = sample.get_bounding_rect().centery
+
         for index, name in enumerate(self.shown()):
             for side, column in (("left", self.ARROW_LEFT), ("right", self.ARROW_RIGHT)):
-                self.arrows[f"{side}_{name}"].topleft = (self.rows_x + column,
-                                                         self.row(index))
+                self.arrows[f"{side}_{name}"].center = (
+                    self.rows_x + column + ARROW_SIZE // 2, self.row(index) + middle)
 
         # Кнопки зоны стоят по её углам и ужимаются под её ширину: на узком
         # холсте пара по 250 слипалась бы и с рамкой, и друг с другом, а в
