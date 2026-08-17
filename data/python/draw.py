@@ -66,6 +66,13 @@ SCROLL_THUMB = (150, 150, 150, 255)
 SCROLL_ARROW = (220, 220, 220)
 SCROLL_ARROW_DIM = (90, 90, 90)
 
+#: Галочка полосы прокрутки: размах, длина и перо в долях её клетки —
+#: значит, растёт вместе с полосой. Короче и толще большой: на восемнадцати
+#: пикселях пропорции большой читаются дужкой — глубины остаётся три пикселя
+#: при пере в полтора. Мелкая линия вообще требует пера потолще: это не
+#: поблажка, а то, как рисуют значки в малых кеглях.
+SCROLL_ARROW_SHAPE = (2.6 / 18, 6.2 / 18, 2 / 18)
+
 
 def scroll_width(height):
     """Ширина полосы прокрутки на холсте такой высоты"""
@@ -140,6 +147,10 @@ ARROW_SIZE = 50
 ARROW_REACH = (3, 17)
 ARROW_WIDTH = 4
 
+#: Те же пропорции в долях клетки — в них и рисуется галочка любого размера
+ARROW_SHAPE = (ARROW_REACH[0] / ARROW_SIZE, ARROW_REACH[1] / ARROW_SIZE,
+               ARROW_WIDTH / ARROW_SIZE)
+
 #: Во сколько раз крупнее галочка рисуется перед сжатием. pygame.draw кладёт
 #: линию по пикселям, без сглаживания, и наклонные края выходили ступеньками;
 #: сжатие с усреднением возвращает им мягкость, которая была у картинок.
@@ -156,39 +167,50 @@ ARROW_EDGE = 3
 _arrow_glyphs = {}
 
 
-def arrow_glyph(direction, colour, vertical=False):
-    """Галочка с обводкой и мягкими краями — остриём в сторону direction"""
-    key = (direction, tuple(colour), vertical)
+def arrow_glyph(direction, colour, vertical=False, size=ARROW_SIZE, edge=ARROW_EDGE,
+                shape=None):
+    """Галочка с обводкой и мягкими краями — остриём в сторону direction.
+
+    ``size`` — сторона клетки, в которую она вписана. ``edge`` зануляют там,
+    где фон и без обводки тёмный. ``shape`` — свои размах, длина и перо в
+    долях клетки; без него берутся пропорции большой галочки.
+    """
+    key = (direction, tuple(colour), vertical, size, edge, shape)
     if key not in _arrow_glyphs:
-        reach, span = ARROW_REACH
-        side = ARROW_SIZE * ARROW_SCALE
+        stretch = size * ARROW_SCALE
+        reach, span, width = (part * stretch for part in shape or ARROW_SHAPE)
+
+        side = round(stretch)
         middle = side // 2
 
-        tip = middle + reach * ARROW_SCALE * direction
-        back = middle - reach * ARROW_SCALE * direction
-        span *= ARROW_SCALE
+        tip = middle + round(reach) * direction
+        back = middle - round(reach) * direction
+        span = round(span)
 
         points = [(back, middle - span), (tip, middle), (back, middle + span)]
         if vertical:
             points = [(y, x) for x, y in points]
 
         sheet = pygame.Surface((side, side), pygame.SRCALPHA)
-        for pen, ink in ((ARROW_WIDTH + ARROW_EDGE, contrast(colour)),
-                         (ARROW_WIDTH, colour)):
-            pygame.draw.lines(sheet, ink, False, points, pen * ARROW_SCALE)
+        pens = [(width, colour)]
+        if edge:
+            pens.insert(0, (width + edge / ARROW_SIZE * stretch, contrast(colour)))
 
-        _arrow_glyphs[key] = pygame.transform.smoothscale(
-            sheet, (ARROW_SIZE, ARROW_SIZE))
+        for pen, ink in pens:
+            pygame.draw.lines(sheet, ink, False, points, max(1, round(pen)))
+
+        _arrow_glyphs[key] = pygame.transform.smoothscale(sheet, (size, size))
 
     return _arrow_glyphs[key]
 
 
-def draw_arrow(surface, rect, direction, colour, vertical=False):
-    """Стрелка-галочка по середине клетки.
+def draw_arrow(surface, rect, direction, colour, vertical=False, edge=ARROW_EDGE,
+               shape=None):
+    """Стрелка-галочка по середине клетки, в размер этой клетки.
 
     Остриём влево при -1 и вправо при 1; с ``vertical`` — вверх и вниз.
     """
-    glyph = arrow_glyph(direction, colour, vertical)
+    glyph = arrow_glyph(direction, colour, vertical, min(rect.size), edge, shape)
     surface.blit(glyph, glyph.get_rect(center=rect.center))
 
 
@@ -450,14 +472,19 @@ class Scrollbar:
 
     @staticmethod
     def paint_arrow(surface, rect, step, able):
-        """Стрелка в квадрате; тусклая, если в эту сторону уже некуда"""
-        pad = max(2, rect.width // 4)
-        near, far = ((rect.y + pad, rect.bottom - pad) if step > 0
-                     else (rect.bottom - pad, rect.y + pad))
+        """Галочка в квадрате; тусклая, если в эту сторону уже некуда.
 
-        pygame.draw.polygon(surface, SCROLL_ARROW if able else SCROLL_ARROW_DIM,
-                            [(rect.centerx, far), (rect.right - pad, near),
-                             (rect.x + pad, near)])
+        Та же, что переключает настройки и листает карусель, но со своими
+        пропорциями: жёлоб шириной 18, а сжатая до него большая галочка
+        выходит глубиной в три пикселя при пере в полтора — глаз читает её
+        дужкой, а не стрелкой.
+
+        Обводка ей здесь ни к чему: жёлоб под ней чёрный, тонуть не в чем, а
+        под тусклой она вышла бы светлой — то есть свечением вокруг того,
+        что нарочно погашено.
+        """
+        draw_arrow(surface, rect, step, SCROLL_ARROW if able else SCROLL_ARROW_DIM,
+                   vertical=True, edge=0, shape=SCROLL_ARROW_SHAPE)
 
 
 def draw_panel(surface, rect, color=PANEL_COLOR, radius=PANEL_RADIUS):

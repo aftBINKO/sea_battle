@@ -362,4 +362,69 @@ for width, height in ((1024, 768), (1280, 720), (1366, 768), (1920, 1080),
     if outside:
         problems.append(f"{width}x{height}: карточки титулов вылезают за подложку")
 
+print()
+print("=== галочки полосы прокрутки ===")
+
+from data.python.draw import Scrollbar, SCROLL_ARROW, SCROLL_ARROW_DIM, scroll_width
+
+#: Во сколько раз галочка должна быть длиннее своей глубины. Пропорция
+#: большой галочки — один к трём с половиной — на клетке в восемнадцать
+#: пикселей вырождается в дужку: глубины остаётся три пикселя при пере в
+#: полтора, и стрелку в ней уже не прочитать.
+STUBBY = 2.6
+
+grown = {}
+for height in (768, 1080, 1440):
+    resize(1366, height)
+    side = scroll_width(height)
+
+    bar = Scrollbar()
+    sheet = pygame.Surface((side, side * 3), pygame.SRCALPHA)
+    cells = (pygame.Rect(0, 0, side, side), pygame.Rect(0, side * 2, side, side))
+
+    bar.paint_arrow(sheet, cells[0], -1, True)
+    bar.paint_arrow(sheet, cells[1], 1, False)
+
+    bad = []
+    for cell, name in zip(cells, ("живая", "тусклая")):
+        ink = sheet.subsurface(cell).get_bounding_rect()
+        shades = {sheet.get_at((x, y))[3] for x in range(cell.left, cell.right)
+                  for y in range(cell.top, cell.bottom)}
+
+        if not ink.height or ink.width / ink.height > STUBBY:
+            bad.append(f"{name} {ink.width}x{ink.height} — площе {STUBBY:.1f} к одному")
+        if len(shades) < 8:
+            bad.append(f"{name}: ступеней прозрачности {len(shades)}")
+
+    # Тусклая — правда тусклее живой, иначе гасить её незачем
+    tones = []
+    for cell in cells:
+        spots = [sum(sheet.get_at((x, y))[:3]) / 3 for x in range(cell.left, cell.right)
+                 for y in range(cell.top, cell.bottom) if sheet.get_at((x, y))[3] > 200]
+        tones.append(max(spots) if spots else 0)
+
+    if tones[1] >= tones[0]:
+        bad.append(f"тусклая ярче живой: {tones[1]} против {tones[0]}")
+
+    boxes = [sheet.subsurface(cell).get_bounding_rect() for cell in cells]
+    grown[side] = boxes[0].size
+
+    print(f"  холст {height}, клетка {side}: живая {boxes[0].size} яркостью {tones[0]:.0f}, "
+          f"тусклая {boxes[1].size} яркостью {tones[1]:.0f}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
+# Полоса на высоком холсте шире, и галочка обязана расти вместе с ней: пока
+# её размах стоял в пикселях, а не в долях клетки, на 1440 она оставалась
+# такой же, как на 768, и терялась в широком жёлобе
+cells = sorted(grown)
+stuck = [f"клетка {big}: галочка {grown[big]} как при {small}"
+         for small, big in zip(cells, cells[1:]) if grown[big][0] <= grown[small][0]]
+
+print(f"  растёт с полосой: {', '.join(f'{side} -> {size}' for side, size in sorted(grown.items()))}"
+      f"{' — ' + '; '.join(stuck) if stuck else ''}")
+problems.extend(stuck)
+
+print(f"  цвета: живая {SCROLL_ARROW}, погашенная {SCROLL_ARROW_DIM}")
+
 sys.exit(report("экраны достижений", problems))
