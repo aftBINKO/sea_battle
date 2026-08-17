@@ -128,6 +128,31 @@ def close_mark(colour, size=CLOSE_SIZE):
     return mark
 
 
+#: Стрелка-указатель: сторона клетки, в которую она вписана, размах
+#: «галочки» и толщина линии — сняты с картинок left_arrow.png,
+#: right_arrow.png и down_arrow.png, которые она заменила: чернила там
+#: 10×36 при клетке 50, и вниз смотрит та же галочка, положенная набок.
+ARROW_SIZE = 50
+ARROW_REACH = (5, 18)
+ARROW_WIDTH = 4
+
+
+def draw_arrow(surface, rect, direction, colour, vertical=False):
+    """Стрелка-галочка в клетке.
+
+    Остриём влево при -1 и вправо при 1; с ``vertical`` — вверх и вниз.
+    """
+    reach, span = ARROW_REACH
+    across, along = (rect.centerx, rect.centery) if not vertical \
+        else (rect.centery, rect.centerx)
+    tip, back = across + reach * direction, across - reach * direction
+
+    points = [(back, along - span), (tip, along), (back, along + span)]
+    pygame.draw.lines(surface, colour, False,
+                      points if not vertical else [(y, x) for x, y in points],
+                      ARROW_WIDTH)
+
+
 def tinted(image, colour):
     """Та же картинка в другом цвете.
 

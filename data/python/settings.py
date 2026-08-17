@@ -1,8 +1,8 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
-    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, Button, put_sprite, scroll_width, \
-    Scrollbar, tinted, HIGHLIGHT
+    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, \
+    put_sprite, scroll_width, Scrollbar, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -337,11 +337,11 @@ class Settings(Screen):
                                          self.TABS_HEIGHT))
             left += title.get_width() + self.TABS_GAP
 
-        # Стрелки стоят только у строк открытого раздела; прочие уходят с
-        # экрана вместе со своим разделом
+        # Стрелки стоят у строк открытого раздела; прочие рисовать незачем
         for index, name in enumerate(self.shown()):
             for side, column in (("left", self.ARROW_LEFT), ("right", self.ARROW_RIGHT)):
-                put_sprite(self.arrows[f"{side}_{name}"], self.rows_x + column, self.row(index))
+                self.arrows[f"{side}_{name}"].topleft = (self.rows_x + column,
+                                                         self.row(index))
 
         # Кнопки зоны стоят по её углам и ужимаются под её ширину: на узком
         # холсте пара по 250 слипалась бы и с рамкой, и друг с другом, а в
@@ -369,18 +369,12 @@ class Settings(Screen):
         # Имя не apply: так называется метод, применяющий настройки
         self.apply_button = Button("Применить", self.GREEN)
 
-        #: «сторона_настройка» -> стрелка. Раньше на каждую из четырнадцати
-        #: стрелок была своя ветка в разборе клика — по восемь строк каждая.
-        #: Рядом со стрелкой её же подсвеченная копия: под мышью стрелка
-        #: жёлтая, чтобы было видно, что она нажимается.
-        self.arrows, self.arrow_images = {}, {}
-        for name in self.OPTIONS:
-            for side in ("left", "right"):
-                arrow = pygame.sprite.Sprite()
-                create_sprite(arrow, f"{side}_arrow.png", 0, 0, self.sprites)
-                self.arrows[f"{side}_{name}"] = arrow
-                self.arrow_images[f"{side}_{name}"] = (arrow.image,
-                                                        tinted(arrow.image, HIGHLIGHT))
+        #: «сторона_настройка» -> место стрелки. Раньше на каждую из
+        #: четырнадцати стрелок была своя ветка в разборе клика — по восемь
+        #: строк каждая. Сами стрелки рисуются: цвет под мышью меняется без
+        #: второй картинки.
+        self.arrows = {f"{side}_{name}": pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
+                       for name in self.OPTIONS for side in ("left", "right")}
 
         self.developers = Button("Разработчики", self.CYAN)
         self.recovery_settings = Button("Восстановить настройки", self.RED)
@@ -407,6 +401,10 @@ class Settings(Screen):
         """Место строки: по нему её и подсвечивают, и наводятся колесом"""
         return pygame.Rect(self.rows_x - 15, self.row(index) - 5,
                            self.ROWS_WIDTH + 30, self.step)
+
+    def arrow_colour(self, key):
+        """Цвет стрелки: та, на которой стоит мышь, — жёлтая"""
+        return HIGHLIGHT if key == self.hover else (255, 255, 255)
 
     def caption_colour(self, index, name, base):
         """Цвет подписи строки: та, на которой стоят, — жёлтая.
@@ -436,7 +434,7 @@ class Settings(Screen):
             if name not in self.shown() or not self.adjustable(name):
                 continue
 
-            if arrow.rect.collidepoint(position):
+            if arrow.collidepoint(position):
                 return name, -1 if side == "left" else 1
 
         return None, 0
@@ -647,13 +645,14 @@ class Settings(Screen):
         # На экране только стрелки открытого раздела; у разрешения их нет и
         # в оконном режиме — там размер задают мышью. Та, на которой стоит
         # мышь, — жёлтая
-        for name in self.OPTIONS:
-            visible = name in self.shown() and self.adjustable(name)
+        for name in self.shown():
+            if not self.adjustable(name):
+                continue
+
             for side in ("left", "right"):
                 key = f"{side}_{name}"
-                arrow = self.arrows[key]
-                arrow.image = self.arrow_images[key][key == self.hover]
-                self.sprites.add(arrow) if visible else arrow.remove(self.sprites)
+                draw_arrow(self.screen, self.arrows[key], -1 if side == "left" else 1,
+                           self.arrow_colour(key))
 
         self.sprites.draw(self.screen)
 

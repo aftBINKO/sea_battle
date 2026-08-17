@@ -6,7 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    CONTENT_WIDTH, TEXT_SIZE, scroll_width, Scrollbar, TextScroll
+    draw_arrow, ARROW_SIZE, CONTENT_WIDTH, TEXT_SIZE, scroll_width, Scrollbar, \
+    TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
 from .saves import format_xp, get_values, extract_files, package
@@ -193,8 +194,8 @@ class Menu(Screen):
         self.frame = pygame.sprite.Sprite()
         create_sprite(self.frame, "frame_6.png", 0, 0, self.sprites)
 
-        self.down_arrow = pygame.sprite.Sprite()
-        create_sprite(self.down_arrow, "down_arrow.png", 0, 0, self.sprites)
+        #: Подсказка «карусель ниже»: клетка, в которой её рисуют
+        self.down_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
 
         # Картинку спрашиваем у базы и проверяем, что она нашлась: титула с
         # таким номером может там уже не быть — сохранение переживает
@@ -213,9 +214,9 @@ class Menu(Screen):
         self.x = 300 * self.n
         self.left = self.right = False
 
-        self.arrow_sprites = pygame.sprite.Group()
-        self.left_arrow = pygame.sprite.Sprite()
-        self.right_arrow = pygame.sprite.Sprite()
+        #: Стрелки прокрутки по бокам выреза
+        self.left_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
+        self.right_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
 
     def update(self):
         """Довезти карусель до выбранной кнопки и разложить стрелки"""
@@ -235,23 +236,23 @@ class Menu(Screen):
 
         band_y = self.size[1] - tuned(self.size[1], 200, 300)
         put_sprite(self.buttons, self.size[0] / 2 - 125 - self.x, band_y)
-        put_sprite(self.down_arrow, self.size[0] / 2 - 25,
-                   self.size[1] - (self.base - arrow_offset()))
+        self.down_arrow.topleft = (self.size[0] / 2 - 25,
+                                   self.size[1] - (self.base - arrow_offset()))
 
-        # Стрелки прокрутки: их нет по краям списка, поэтому собираем заново
-        self.arrow_sprites.empty()
-        if self.n - 1 >= 0:
-            create_sprite(self.left_arrow, "left_arrow.png", self.size[0] / 2 - 175,
-                          band_y, self.arrow_sprites)
-        if self.n + 1 <= len(self.actions):
-            create_sprite(self.right_arrow, "right_arrow.png", self.size[0] / 2 + 125,
-                          band_y, self.arrow_sprites)
+        # Стрелки прокрутки стоят по бокам выреза; по краям списка их не
+        # рисуют вовсе — за это отвечает able
+        self.left_arrow.topleft = (self.size[0] / 2 - 175, band_y)
+        self.right_arrow.topleft = (self.size[0] / 2 + 125, band_y)
+
+    def able(self, step):
+        """Есть ли куда листать карусель в эту сторону"""
+        return self.n - 1 >= 0 if step < 0 else self.n + 1 <= len(self.actions)
 
     def turn(self, step):
         """Пролистнуть карусель на кнопку влево или вправо"""
-        if step < 0 and self.n - 1 >= 0:
+        if step < 0 and self.able(-1):
             self.x, self.left, self.n = 300 * self.n + 1, True, self.n - 1
-        elif step > 0 and self.n + 1 <= len(self.actions):
+        elif step > 0 and self.able(1):
             self.x, self.right, self.n = 300 * self.n - 1, True, self.n + 1
 
     def choose(self):
@@ -267,12 +268,12 @@ class Menu(Screen):
         try:
             if event.type == pygame.MOUSEBUTTONDOWN:
                 if event.button == 1:
-                    if self.left_arrow.alive() and self.left_arrow.rect.collidepoint(event.pos):
+                    if self.able(-1) and self.left_arrow.collidepoint(event.pos):
                         self.sound.play()
                         self.turn(-1)
 
-                    elif self.right_arrow.alive() and \
-                            self.right_arrow.rect.collidepoint(event.pos):
+                    elif self.able(1) and \
+                            self.right_arrow.collidepoint(event.pos):
                         self.sound.play()
                         self.turn(1)
 
@@ -291,12 +292,12 @@ class Menu(Screen):
 
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_LEFT:
-                    if self.n - 1 >= 0:
+                    if self.able(-1):
                         self.sound.play()
                     self.turn(-1)
 
                 elif event.key == pygame.K_RIGHT:
-                    if self.n + 1 <= len(self.actions):
+                    if self.able(1):
                         self.sound.play()
                     self.turn(1)
 
@@ -313,7 +314,11 @@ class Menu(Screen):
         """Меню"""
         self.screen.blit(self.fon, (0, 0))
         self.sprites.draw(self.screen)
-        self.arrow_sprites.draw(self.screen)
+
+        draw_arrow(self.screen, self.down_arrow, 1, (255, 255, 255), vertical=True)
+        for step, cell in ((-1, self.left_arrow), (1, self.right_arrow)):
+            if self.able(step):
+                draw_arrow(self.screen, cell, step, (255, 255, 255))
 
         y = 0
         for line in self.experience:

@@ -58,7 +58,7 @@ def rows_bottom(page):
                 get_font(custom_font(font), 50).render(line, True, (255, 255, 255))))
 
         for side in ("left", "right"):
-            bottom = max(bottom, page.arrows[f"{side}_{name}"].rect.bottom)
+            bottom = max(bottom, page.arrows[f"{side}_{name}"].bottom)
 
     return bottom
 
@@ -223,26 +223,35 @@ if lit != HIGHLIGHT or plain == HIGHLIGHT:
 
 # Стрелка под мышью жёлтая, отвели мышь — снова белая
 arrow = page.arrows["right_fps"]
-page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=arrow.rect.center))
-page.paint()
-under = arrow.image is page.arrow_images["right_fps"][1]
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=arrow.center))
+under = page.arrow_colour("right_fps") == HIGHLIGHT
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(page.rows_x, page.row(0))))
-page.paint()
 
+away = page.arrow_colour("right_fps")
 print(f"  стрелка под мышью {'подсвечена' if under else 'НЕ подсвечена'}, "
-      f"мимо {'подсвечена' if arrow.image is page.arrow_images['right_fps'][1] else 'обычная'}")
-if not under or arrow.image is not page.arrow_images["right_fps"][0]:
+      f"мимо {away}")
+if not under or away == HIGHLIGHT:
     problems.append("подсветка стрелки под мышью")
 
-# Подсвеченная копия и правда другого цвета — на пикселях самой стрелки
-usual, highlighted = page.arrow_images["right_fps"]
-spots = pygame.mask.from_surface(usual).get_bounding_rects()
-sample = spots[0].center if spots else (0, 0)
-colours = (usual.get_at(sample)[:3], highlighted.get_at(sample)[:3])
+# И подсветка доезжает до самой отрисовки: смотрим на пиксель стрелки
+canvas.fill((0, 0, 0))
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=arrow.center))
+page.paint()
+lit_pixels = {tuple(canvas.get_at((x, y))[:3])
+              for x in range(arrow.left, arrow.right)
+              for y in range(arrow.top, arrow.bottom)}
 
-print(f"  цвет стрелки: обычной {colours[0]}, подсвеченной {colours[1]}")
-if colours[0] == colours[1] or colours[1][2] >= colours[1][0]:
-    problems.append(f"подсвеченная стрелка того же цвета: {colours}")
+canvas.fill((0, 0, 0))
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(page.rows_x, page.row(0))))
+page.paint()
+plain_pixels = {tuple(canvas.get_at((x, y))[:3])
+                for x in range(arrow.left, arrow.right)
+                for y in range(arrow.top, arrow.bottom)}
+
+print(f"  на экране: под мышью {'жёлтая' if HIGHLIGHT in lit_pixels else 'НЕ ЖЁЛТАЯ'}, "
+      f"мимо {'жёлтая' if HIGHLIGHT in plain_pixels else 'белая'}")
+if HIGHLIGHT not in lit_pixels or HIGHLIGHT in plain_pixels:
+    problems.append("подсветка стрелки не доезжает до отрисовки")
 
 # Мышь ведёт за собой подсветку, стрелки её двигают
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.row_rect(2).center))
