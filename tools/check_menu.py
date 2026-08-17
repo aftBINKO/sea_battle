@@ -13,7 +13,7 @@ from harness import Done, make_menu, patch_events, report, resize, start
 import pygame
 
 from data.python import menu as menu_module
-from data.python.draw import ARROW_SIZE
+from data.python.draw import draw_arrow, ARROW_SIZE
 
 path, canvas = start({"mission": "5"})
 frame = [0]
@@ -32,6 +32,32 @@ menu_module.arrow_offset = lambda: 0  # заставка съезжает, вё�
 
 problems = []
 resize(1366)
+
+# Сама галочка: чернила у неё те же, что были у картинок, — 10 пикселей в
+# развороте на 36 в длину при клетке 50. Размах в draw_arrow задан по
+# осевой линии, и первым замером туда попали размеры чернил: галочка вышла
+# вдвое шире в развороте, то есть заметно тупее прежней. На глаз это видно
+# только рядом со старой, поэтому меряем.
+INK = (10, 36)
+
+for turn, wanted in ((False, INK), (True, INK[::-1])):
+    cell = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
+    sheet = pygame.Surface(cell.size, pygame.SRCALPHA)
+    draw_arrow(sheet, cell, 1, (255, 255, 255), vertical=turn)
+    ink = pygame.mask.from_surface(sheet).get_bounding_rects()[0]
+
+    # Допуск в пиксель: перо кладётся с торцом, а не с закруглением
+    off = (abs(ink.width - wanted[0]), abs(ink.height - wanted[1]))
+    middle = (abs(ink.centerx - cell.centerx), abs(ink.centery - cell.centery))
+
+    print(f"  галочка {'вниз' if turn else 'вбок'}: чернила {ink.size}, "
+          f"ждали {wanted}; середина смещена на {middle}")
+    if max(off) > 1:
+        problems.append(f"галочка {'вниз' if turn else 'вбок'}: чернила {ink.size}")
+    if max(middle) > 1:
+        problems.append(f"галочка {'вниз' if turn else 'вбок'} не по середине клетки")
+
+print()
 
 
 def painted(page, cell):
