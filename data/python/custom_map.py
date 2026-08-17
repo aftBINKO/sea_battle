@@ -347,8 +347,8 @@ class Customization(Screen):
 
         self.placement = Placement()
 
-        # Крестик тёмной темы — своя картинка; и стоит он выше, чем у прочих
-        self.close_image = "x_black.png" if theme else "x.png"
+        # Крестик берёт цвет темы: белый на тёмной, чёрный на светлой
+        self.close_colour = self.t[1]
 
         #: Ушли ли с расстановки, не доведя флот до боя
         self.left = False

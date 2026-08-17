@@ -92,6 +92,25 @@ BUTTON_HOVER = 40
 HIGHLIGHT = (255, 210, 0)
 
 
+#: Крестик в углу экрана: сторона квадрата, кегль буквы и толщина рамки —
+#: сняты с картинок x.png и x_black.png, которые он заменил. Их было две
+#: только ради тёмной темы, а нарисованному хватает цвета.
+CLOSE_SIZE = 50
+CLOSE_TEXT = 40
+CLOSE_BORDER = 1
+
+
+def close_mark(colour, size=CLOSE_SIZE):
+    """Крестик: рамка и буква X её же цветом"""
+    mark = pygame.Surface((size, size), pygame.SRCALPHA)
+    pygame.draw.rect(mark, colour, mark.get_rect(), CLOSE_BORDER)
+
+    letter = get_font(custom_font(1), CLOSE_TEXT).render("X", True, colour)
+    mark.blit(letter, letter.get_rect(center=mark.get_rect().center))
+
+    return mark
+
+
 def tinted(image, colour):
     """Та же картинка в другом цвете.
 

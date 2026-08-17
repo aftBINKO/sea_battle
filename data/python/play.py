@@ -266,7 +266,7 @@ class GameOver(Screen):
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
 
     #: Крестика нет: с этого экрана уходят кнопкой «В главное меню» или Enter
-    close_image = None
+    close_colour = None
     close_keys = (pg.K_RETURN,)
 
     def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None,
@@ -442,7 +442,8 @@ class PlayWithBot(Screen):
         self.mission = mission
         self.name = name
         # Крестик тёмной темы — своя картинка; и стоит он выше, чем у прочих
-        self.close_image = "x_black.png" if self.t[0] == (255, 255, 255) else "x.png"
+        # Крестик берёт цвет темы: белый на тёмной, чёрный на светлой
+        self.close_colour = self.t[1]
         super().__init__(screen, fps)
 
         # Свой список клеток кораблей: sunk_around по ходу партии вычёркивает

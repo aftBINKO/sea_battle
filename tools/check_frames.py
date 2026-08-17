@@ -28,6 +28,10 @@ from data.python.saves import set_values
 FRAMES = 6
 BUILDS = 1
 
+#: Где стоит крестик: отступ от правого верхнего угла холста. Число своё, а
+#: не из каркаса: сверять экран с его же настройкой — значит не сверять
+CLOSE_CORNER = (100, 50)
+
 path, canvas = start({"XP": 3000, "games": 8, "victories": 3, "defeats": 4, "mission": "4"})
 set_values(os.path.join(path, "config.json"), {"theme": "day"})
 resize(1366, 768)
@@ -94,6 +98,18 @@ from data.python.play import Play
 from data.python.custom_map import Customization
 
 
+def cross_in_corner(name, page):
+    """Крестик стоит в одном и том же углу на всех экранах, где он есть"""
+    if page is None or page.close_button is None:
+        return []
+
+    corner = (page.size[0] - CLOSE_CORNER[0], CLOSE_CORNER[1])
+    if page.close_button.rect.topleft == corner:
+        return []
+
+    return [f"{name}: крестик в {page.close_button.rect.topleft}, ждали {corner}"]
+
+
 def spin(name, make, opens_itself=False):
     """Покрутить экран вхолостую и посчитать, во что обошлись кадры"""
     counters.update(frames=0, builds=0, reads=0)
@@ -126,6 +142,8 @@ def spin(name, make, opens_itself=False):
     if counters["reads"]:
         bad.append(f"{name}: чтений сохранений после сборки {counters['reads']}")
 
+    bad.extend(cross_in_corner(name, page))
+
     print(f"  {name:12}: кадров {counters['frames']}, пересборок {counters['builds']}, "
           f"чтений после сборки {counters['reads']}"
           f"{' — ' + '; '.join(bad) if bad else ''}")
@@ -148,10 +166,12 @@ spin("задания", lambda: Play(canvas, 200, path))
 # считаем на самом классе, а не на объекте
 placement_builds = [0]
 _original_build = Customization.build
+opened = {}
 
 
 def counted_placement(self):
     placement_builds[0] += 1
+    opened["расстановка"] = self
     return _original_build(self)
 
 
@@ -169,6 +189,8 @@ if placement_builds[0] > BUILDS:
     bad.append(f"расстановка: пересборок {placement_builds[0]} за {counters['frames']} кадров")
 if counters["reads"]:
     bad.append(f"расстановка: чтений сохранений после сборки {counters['reads']}")
+
+bad.extend(cross_in_corner("расстановка", opened.get("расстановка")))
 
 print(f"  {'расстановка':12}: кадров {counters['frames']}, пересборок {placement_builds[0]}, "
       f"чтений после сборки {counters['reads']}{' — ' + '; '.join(bad) if bad else ''}")
@@ -192,6 +214,7 @@ class BattleProbe(PlayWithBot):
         super().build()
 
     def map_draw(self):
+        battle["page"] = self
         if not battle["started"]:
             # Расстановка позади: с этого кадра и считаем
             battle["started"] = True
@@ -224,7 +247,7 @@ try:
 except (Done, SystemExit):
     pass
 
-bad = []
+bad = cross_in_corner("бой", battle.get("page"))
 if battle["builds"] > BUILDS:
     bad.append(f"бой: пересборок {battle['builds']} за {counters['frames']} кадров")
 if counters["reads"]:

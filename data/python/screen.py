@@ -11,7 +11,7 @@ import pygame
 
 from .window import terminate, present, get_events, design_size
 from .assets import get_sound
-from .draw import create_sprite, put_sprite
+from .draw import close_mark, put_sprite, HIGHLIGHT
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
@@ -32,9 +32,9 @@ class Screen:
     из `menu` то, что положит в `self.outcome`.
     """
 
-    #: Картинка крестика; тёмная тема подменяет её на x_black.png.
-    #: None — крестика у экрана нет, как на экране завершения партии.
-    close_image = "x.png"
+    #: Цвет крестика; None — крестика у экрана нет, как на экране завершения
+    #: партии. Прежде это была картинка, и под тёмную тему лежала вторая.
+    close_colour = (255, 255, 255)
 
     #: Какие клавиши закрывают экран
     close_keys = CLOSE_KEYS
@@ -56,15 +56,30 @@ class Screen:
 
         self.sprites = pygame.sprite.Group()
         self.close_button = None
-        if self.close_image is not None:
+        self.close_hover = False
+
+        if self.close_colour is not None:
             self.close_button = pygame.sprite.Sprite()
-            create_sprite(self.close_button, self.close_image, 0, 0, self.sprites)
+            self.close_button.image = close_mark(self.close_colour)
+            self.close_button.rect = self.close_button.image.get_rect()
+            self.sprites.add(self.close_button)
             self.place_close()
 
         #: Что вернуть из menu и пора ли выходить. Имя не result: у
         #: расстановки так называется метод, отдающий поле бою.
         self.outcome = None
         self.done = False
+
+    def light_close(self, position):
+        """Крестик под мышью — жёлтый, как всё, на чём стоит указатель"""
+        if self.close_button is None:
+            return
+
+        hover = bool(self.close_button.rect.collidepoint(position))
+        if hover != self.close_hover:
+            self.close_hover = hover
+            self.close_button.image = close_mark(
+                HIGHLIGHT if hover else self.close_colour)
 
     def place_close(self):
         """Крестик прижат к правому верхнему углу"""
@@ -143,6 +158,9 @@ class Screen:
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
+
+                if event.type == pygame.MOUSEMOTION:
+                    self.light_close(event.pos)
 
                 if self.closes(event):
                     self.on_close(event)

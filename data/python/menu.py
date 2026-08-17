@@ -132,7 +132,7 @@ class Menu(Screen):
         s.stop()
 
     #: Крестика нет: из меню выходят в игру или из игры
-    close_image = None
+    close_colour = None
     close_keys = ()
 
     def build(self):
