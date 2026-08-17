@@ -16,6 +16,7 @@ import pygame
 
 from data.python import window
 from data.python import custom_map, play
+from data.python.draw import HIGHLIGHT
 
 path, canvas = start()
 problems = []
@@ -185,16 +186,18 @@ def die_events():
         frame[0] = 0
         return []
 
+    # Цвет снимаем с холста, а не со спрайта: кубик рисуется, копий на
+    # каждый случай у него больше нет. Смотрим в середину — там его точка
     die = game.shuffle_button
     if frame[0] == 1:
-        return [pygame.event.Event(pygame.MOUSEMOTION, pos=die.rect.center)]
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=die.center)]
 
     if frame[0] == 2:
-        tint["под мышью"] = tuple(die.image.get_at((die.rect.width // 2, die.rect.height // 2)))
+        tint["под мышью"] = tuple(canvas.get_at(die.center)[:3])
         return [pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0))]
 
     if frame[0] == 3:
-        tint["мимо"] = tuple(die.image.get_at((die.rect.width // 2, die.rect.height // 2)))
+        tint["мимо"] = tuple(canvas.get_at(die.center)[:3])
         raise Done
 
     return []
@@ -207,9 +210,17 @@ try:
 except (Done, SystemExit):
     pass
 
-print(f"  кубик: под мышью {tint.get('под мышью')}, мимо {tint.get('мимо')}")
-if tint.get("под мышью") == tint.get("мимо"):
+# Под мышью он того же жёлтого, что строка настроек и стрелка карусели.
+# Точного попадания не ждём: перед сжатием значок слегка размывается
+lit = tint.get("под мышью")
+gap = None if lit is None else max(abs(a - b) for a, b in zip(lit, HIGHLIGHT))
+
+print(f"  кубик: под мышью {lit} (жёлтый {HIGHLIGHT}, расхождение {gap}), "
+      f"мимо {tint.get('мимо')}")
+if lit == tint.get("мимо"):
     problems.append(f"кубик под мышью не подсвечивается: {tint}")
+if gap is None or gap > 20:
+    problems.append(f"кубик под мышью {lit}, а не {HIGHLIGHT}")
 
 
 # --- экран не пересобирается сам по себе -----------------------------------

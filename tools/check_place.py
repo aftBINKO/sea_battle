@@ -134,3 +134,43 @@ print(f"  создано {created}, живо после закрытия {alive}
 if alive:
     import sys as _sys
     _sys.exit(1)
+
+# Кубик расстановки. Экрана расстановки нет в снимках холста, поэтому за его
+# видом следим здесь: рамка да пять точек — шесть отдельных пятен. Прежде это
+# была картинка shuffle.png, и терять точки было нечему.
+print()
+print("=== кубик расстановки ===")
+
+from data.python.draw import die_glyph, DIE_SIZE, DIE_BORDER, DIE_INSET
+
+glyph = die_glyph((255, 255, 255))
+spots = pygame.mask.from_surface(glyph).get_bounding_rects()
+pips = [spot for spot in spots if spot.width < DIE_SIZE // 2]
+frame = max(spots, key=lambda spot: spot.width)
+
+# Точки одного размера и разложены по углам да середине: если рамка съест
+# одну из них, пятен станет пять
+sizes = {spot.size for spot in pips}
+inset = frame.x
+
+print(f"  пятен {len(spots)}: рамка {frame.size} с отступом {inset}, "
+      f"точек {len(pips)} размером {sizes}")
+
+die_bad = []
+if len(pips) != 5:
+    die_bad.append(f"точек на кубике {len(pips)}, а не пять")
+if len(sizes) != 1:
+    die_bad.append(f"точки разного размера: {sizes}")
+if frame.size != (DIE_SIZE - 2 * DIE_INSET, DIE_SIZE - 2 * DIE_INSET):
+    die_bad.append(f"рамка кубика {frame.size} при клетке {DIE_SIZE}")
+
+# Рамка не сплошная: перо в четыре пикселя, внутри пусто
+middle = [glyph.get_at((x, DIE_SIZE // 2))[3] > 128 for x in range(DIE_SIZE)]
+if middle.count(True) > 4 * DIE_BORDER:
+    die_bad.append(f"рамка кубика залита: по середине {middle.count(True)} точек")
+
+for line in die_bad:
+    print(f"  {line}")
+if die_bad:
+    import sys as _sys
+    _sys.exit(1)

@@ -3,7 +3,7 @@ import random
 import os
 
 from .window import terminate, present, get_events, design_size
-from .draw import create_sprite, content_rect, BoardLayout, Button, tinted, HIGHLIGHT
+from .draw import create_sprite, content_rect, BoardLayout, Button, die_glyph,     DIE_SIZE, HIGHLIGHT
 from .assets import get_font, play_sound
 from .screen import Screen
 
@@ -428,13 +428,9 @@ class Customization(Screen):
         self.go = Button("В бой", GO_COLOR)
 
         # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё
-        # поле. Он значок, а не подпись, поэтому и цвет темы, и подсветку под
-        # мышью получает крашением: рядом с ним свои копии на оба случая
-        self.shuffle_button = pg.sprite.Sprite()
-        create_sprite(self.shuffle_button, "shuffle.png", 0, 0, self.sprites)
-
-        self.shuffle_images = (tinted(self.shuffle_button.image, self.t[1]),
-                               tinted(self.shuffle_button.image, HIGHLIGHT))
+        # поле. Он значок, а не подпись, поэтому цвет темы и подсветку под
+        # мышью получает прямо при отрисовке — рисованному хватает цвета
+        self.shuffle_button = pg.Rect(0, 0, DIE_SIZE, DIE_SIZE)
         self.shuffle_lit = False
 
     def place_buttons(self):
@@ -443,7 +439,7 @@ class Customization(Screen):
 
         self.reset.rect.midright = (self.width // 2 - 20, footer)
         self.go.rect.midleft = (self.width // 2 + 20, footer)
-        self.shuffle_button.rect.midright = (self.reset.rect.left - 20, footer)
+        self.shuffle_button.midright = (self.reset.rect.left - 20, footer)
 
     def on_close(self, event):
         """Крестик уводит с расстановки, а флот остаётся нерасставленным.
@@ -495,7 +491,7 @@ class Customization(Screen):
                 self.rebuild_fleet()
                 return
 
-            if self.shuffle_button.rect.collidepoint(event.pos):
+            if self.shuffle_button.collidepoint(event.pos):
                 play_sound(self.click)
                 self.shuffle()
                 return
@@ -508,7 +504,7 @@ class Customization(Screen):
             for button in (self.reset, self.go):
                 button.track(event.pos)
 
-            self.shuffle_lit = bool(self.shuffle_button.rect.collidepoint(event.pos))
+            self.shuffle_lit = bool(self.shuffle_button.collidepoint(event.pos))
 
         self.placement.cell_group.update(event)
         self.placement.ship_group.update(self.screen, event)
@@ -517,11 +513,13 @@ class Customization(Screen):
         """Поле, панель кораблей и подсказки"""
         self.screen.fill(self.t[0])
         self.map_draw()
-        self.shuffle_button.image = self.shuffle_images[self.shuffle_lit]
 
         self.placement.cell_group.draw(self.screen)
         self.placement.ship_group.draw(self.screen)
         self.sprites.draw(self.screen)
+
+        self.screen.blit(die_glyph(HIGHLIGHT if self.shuffle_lit else self.t[1]),
+                         self.shuffle_button)
 
         for button in (self.reset, self.go):
             button.paint(self.screen)

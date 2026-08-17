@@ -210,10 +210,58 @@ def heart_curve(step):
 HEART_BOUNDS = [(min(values), max(values)) for values in
                 zip(*(heart_curve(step) for step in range(HEART_STEPS)))]
 
+#: Кубик на расстановке: сторона клетки, поле от её края до рамки, скругление
+#: рамки, её толщина, радиус точки и на сколько точки разнесены от середины.
+#: Сняты с картинки shuffle.png, которую кубик заменил: там рамка 44×44 со
+#: скруглением 7 и пером 4, а точек пять — по углам и в середине.
+DIE_SIZE = 50
+DIE_INSET = 3
+DIE_RADIUS = 10
+DIE_BORDER = 4
+DIE_PIP = 4
+DIE_SPREAD = 9
+
+#: Укрупнение перед сжатием — то же, что у сердца: у кубика круглые точки и
+#: скруглённые углы. А размытия нужно вдвое меньше: кромки у него куда
+#: больше — рамка о двух сторонах да пять кружков, — и от четырёх пикселей
+#: полупрозрачных точек выходило втрое против картинки.
+DIE_SCALE = HEART_SCALE
+DIE_SOFT = 2
+
 #: Готовые значки по цвету, стороне и размеру: их всего несколько, а
 #: пересобирать их каждый кадр — это сжатие вчетверо на каждый
 _arrow_glyphs = {}
 _heart_glyphs = {}
+_die_glyphs = {}
+
+
+def die_glyph(colour, size=DIE_SIZE):
+    """Игральный кубик: скруглённая рамка и пять точек"""
+    key = (tuple(colour), size)
+    if key not in _die_glyphs:
+        stretch = size * DIE_SCALE / DIE_SIZE
+        side = round(size * DIE_SCALE)
+        sheet = pygame.Surface((side, side), pygame.SRCALPHA)
+
+        inset = DIE_INSET * stretch
+        pygame.draw.rect(sheet, colour,
+                         (inset, inset, side - 2 * inset, side - 2 * inset),
+                         round(DIE_BORDER * stretch),
+                         border_radius=round(DIE_RADIUS * stretch))
+
+        # Пятёрка: четыре точки по углам и одна в середине
+        middle, spread = side / 2, DIE_SPREAD * stretch
+        for x, y in ((-1, -1), (1, -1), (0, 0), (-1, 1), (1, 1)):
+            pygame.draw.circle(sheet, colour,
+                               (middle + x * spread, middle + y * spread),
+                               DIE_PIP * stretch)
+
+        if DIE_SOFT:
+            sheet = pygame.transform.gaussian_blur(sheet, DIE_SOFT)
+
+        _die_glyphs[key] = pygame.transform.smoothscale(sheet, (size, size))
+
+    return _die_glyphs[key]
 
 
 def heart_glyph(colour, size=HEART_SIZE):
