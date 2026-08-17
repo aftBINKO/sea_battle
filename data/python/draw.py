@@ -97,6 +97,9 @@ BUTTON_TEXT = 40
 BUTTON_PAD = 20
 BUTTON_BORDER = 3
 
+#: Зазор между значком и подписью, когда кнопка носит значок
+BUTTON_GAP = 9
+
 #: Сколько остаётся между подписью и рамкой по высоте. Столько же оставляли
 #: подписи на ленте карусели: самая высокая занимала 42 пикселя из 50.
 BUTTON_INSET = 2
@@ -173,9 +176,45 @@ ARROW_SCALE = 4
 #: жёлтой подсветкой она такая же тёмная, как под белым.
 ARROW_EDGE = 3
 
-#: Готовые галочки по стороне, цвету и повороту: их всего несколько, а
-#: пересобирать их каждый кадр — это сжатие вчетверо на каждую стрелку
+#: Сердце на кнопке «Сказать спасибо»: рамка, в которую оно вписано, и три
+#: доли этой рамки — радиус верхней доли, где стоит её центр и на какой
+#: высоте начинается остриё. Сняты с картинки thank.png, которую сердце
+#: заменило: там оно 28×26, и построенное совпадает с ним на 97 процентов.
+HEART_SIZE = (28, 26)
+HEART_LOBE = 0.26
+HEART_CENTRE = 1.05
+HEART_SHOULDER = 0.48
+
+#: Готовые значки по цвету, стороне и размеру: их всего несколько, а
+#: пересобирать их каждый кадр — это сжатие вчетверо на каждый
 _arrow_glyphs = {}
+_heart_glyphs = {}
+
+
+def heart_glyph(colour, size=HEART_SIZE):
+    """Сердце: две доли и остриё, с мягкими краями"""
+    key = (tuple(colour), size)
+    if key not in _heart_glyphs:
+        width, height = (side * ARROW_SCALE for side in size)
+        lobe = width * HEART_LOBE
+        sheet = pygame.Surface((width, height), pygame.SRCALPHA)
+
+        middle = lobe * HEART_CENTRE
+        for spot in (lobe, width - lobe):
+            pygame.draw.circle(sheet, colour, (spot, middle), lobe)
+
+        shoulder = height * HEART_SHOULDER
+        pygame.draw.polygon(sheet, colour, [(0, shoulder), (width / 2, height - 1),
+                                            (width - 1, shoulder)])
+
+        # Между долями и остриём остаётся ямка: доли смыкаются выше, чем
+        # начинается плечо, и посередине сверху сквозила дырка
+        pygame.draw.polygon(sheet, colour, [(lobe, middle), (width - lobe, middle),
+                                            (width / 2, shoulder)])
+
+        _heart_glyphs[key] = pygame.transform.smoothscale(sheet, size)
+
+    return _heart_glyphs[key]
 
 
 def arrow_glyph(direction, colour, vertical=False, size=ARROW_SIZE, edge=ARROW_EDGE,
@@ -246,19 +285,29 @@ class Button:
     """
 
     def __init__(self, caption, colour=(255, 255, 255), width=BUTTON_WIDTH,
-                 height=BUTTON_HEIGHT, size=BUTTON_TEXT, face=1):
+                 height=BUTTON_HEIGHT, size=BUTTON_TEXT, face=1, icon=None,
+                 text=None):
         self.caption = caption
         self.colour = colour
+
+        #: Цвет подписи, если он не тот же, что у рамки. Такая кнопка в игре
+        #: одна — «Сказать спасибо»: рамка и сердце красные, подпись белая.
+        self.text = colour if text is None else text
+
+        #: Значок слева от подписи; вместе они стоят по середине кнопки
+        self.icon = icon
+        taken = 0 if icon is None else icon.get_width() + BUTTON_GAP
 
         #: Каким шрифтом и каким кеглем набирать: их же берёт resize
         self.face, self.size = face, size
 
         if width is None:
             self.font = get_font(custom_font(face), size)
-            width = max(BUTTON_WIDTH, self.font.size(caption)[0] + BUTTON_PAD * 2)
+            width = max(BUTTON_WIDTH,
+                        self.font.size(caption)[0] + taken + BUTTON_PAD * 2)
         else:
             # Подпись длиннее кнопки иначе вылезла бы за рамку
-            self.font = self.fitted(caption, face, size, width, height)
+            self.font = self.fitted(caption, face, size, width - taken, height)
 
         self.rect = pygame.Rect(0, 0, width, height)
 
@@ -296,7 +345,9 @@ class Button:
         зоне на узком холсте пара кнопок иначе не помещается рядом.
         """
         self.rect.size = (width, height or self.rect.height)
-        self.font = self.fitted(self.caption, self.face, self.size, *self.rect.size)
+        taken = 0 if self.icon is None else self.icon.get_width() + BUTTON_GAP
+        self.font = self.fitted(self.caption, self.face, self.size,
+                                self.rect.width - taken, self.rect.height)
 
     def hit(self, position):
         """Попадает ли клик в кнопку; погашенная не нажимается"""
@@ -315,8 +366,16 @@ class Button:
 
         pygame.draw.rect(face, self.colour, face.get_rect(), BUTTON_BORDER)
 
-        caption = self.font.render(self.caption, True, self.colour)
-        face.blit(caption, caption.get_rect(center=face.get_rect().center))
+        caption = self.font.render(self.caption, True, self.text)
+        spot = caption.get_rect(center=face.get_rect().center)
+
+        # Значок и подпись стоят рядом, а по середине кнопки — вместе
+        if self.icon is not None:
+            spot.x += (self.icon.get_width() + BUTTON_GAP) // 2
+            face.blit(self.icon, self.icon.get_rect(
+                midright=(spot.x - BUTTON_GAP, face.get_rect().centery)))
+
+        face.blit(caption, spot)
 
         if not self.active:
             face.set_alpha(BUTTON_DIM)

@@ -146,7 +146,7 @@ print("=== подложка одна на всех экранах ===")
 
 from data.python.achievements import Titles
 from data.python.settings import About, Settings
-from data.python.draw import panel_rect
+from data.python.draw import panel_rect, BUTTON_BORDER
 from data.python.window import design_size
 
 heights = set()
@@ -236,5 +236,59 @@ for width, height in ((1024, 768), (1366, 768), (2560, 1080), (3840, 1440)):
 if len(heights) > 1:
     problems.append(f"кегль титров гуляет: строки {sorted(heights)} px")
 print(f"  самая высокая строка титров: {sorted(heights)} px")
+
+# Кнопка «Сказать спасибо» — единственная в игре, у которой рамка и значок
+# одного цвета, а подпись другого. Раньше она была картинкой thank.png; за
+# тем, что рисованная не растеряла ни сердце, ни белую подпись, смотрим на
+# самом экране.
+print()
+print("=== кнопка «Сказать спасибо» ===")
+
+resize(1366, 768)
+about = About(canvas, 200, os.path.join(path, "config.json"))
+about.build()
+canvas.fill((0, 0, 0))
+about.paint()
+
+box = about.thank.rect
+inner = box.inflate(-2 * BUTTON_BORDER, -2 * BUTTON_BORDER)
+
+
+def painted(area, pick):
+    """Прямоугольник по пикселям, которые прошли отбор"""
+    spots = [(x, y) for x in range(area.left, area.right)
+             for y in range(area.top, area.bottom) if pick(canvas.get_at((x, y)))]
+    if not spots:
+        return None
+
+    return pygame.Rect(min(x for x, _y in spots), min(y for _x, y in spots),
+                       max(x for x, _y in spots) - min(x for x, _y in spots) + 1,
+                       max(y for _x, y in spots) - min(y for _x, y in spots) + 1)
+
+
+def scarlet(colour):
+    return colour[0] > 150 and colour[1] < 100 and colour[2] < 100
+
+
+# Рамку меряем по всей кнопке, сердце — внутри неё: иначе рамка попадёт в
+# сердце, они одного цвета
+red = painted(box, scarlet)
+heart = painted(inner, scarlet)
+white = painted(box, lambda colour: min(colour[:3]) > 150)
+
+print(f"  рамка {None if red is None else red.size}, "
+      f"сердце {None if heart is None else heart.size}, "
+      f"подпись {None if white is None else white.size}")
+
+if red is None or red.size != box.size:
+    problems.append(f"рамка кнопки «Спасибо»: {None if red is None else red.size}")
+if heart is None or not (20 <= heart.width <= 36 and 18 <= heart.height <= 34):
+    problems.append(f"сердце на кнопке «Спасибо»: {None if heart is None else heart.size}")
+if white is None or white.width < 100:
+    problems.append(f"подпись кнопки «Спасибо»: {None if white is None else white.size}")
+
+# И сердце стоит слева от подписи, а не поверх неё
+if heart is not None and white is not None and heart.right > white.left:
+    problems.append(f"сердце {tuple(heart)} налезает на подпись {tuple(white)}")
 
 sys.exit(report("текстовые экраны", problems))

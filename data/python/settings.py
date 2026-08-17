@@ -1,7 +1,7 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
-    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, \
+    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
     put_sprite, scroll_width, Scrollbar, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
@@ -738,6 +738,9 @@ class About(Screen):
     INSET = 50
     GAP = 25
 
+    #: Цвет кнопки «Сказать спасибо» — снят с картинки thank.png
+    THANK_COLOR = (255, 0, 0)
+
     #: Кегль строки титров — тот же, каким набраны статистика и обучение, —
     #: и во сколько раз крупнее неё заголовок раздела. Постоянные, а не
     #: подобранные по высоте холста: прежде строка росла вместе с окном и на
@@ -813,7 +816,7 @@ class About(Screen):
 
         # Нижняя: слева «сказать спасибо», справа те, на чём игра сделана
         bottom = self.panel.bottom - self.INSET
-        put_sprite(self.thank, left, bottom - self.thank.rect.height)
+        self.thank.place(left, bottom - self.thank.rect.height)
         put_sprite(self.pygame_sprite, right - self.pygame_sprite.rect.width,
                    bottom - self.pygame_sprite.rect.height)
         put_sprite(self.yandex,
@@ -860,8 +863,10 @@ class About(Screen):
         self.vk = pygame.sprite.Sprite()
         create_sprite(self.vk, "vk.png", 0, 0, self.sprites)
 
-        self.thank = pygame.sprite.Sprite()
-        create_sprite(self.thank, "thank.png", 0, 0, self.sprites)
+        # Кнопка, а не картинка: рамка, подпись и сердце рисуются, а размеры
+        # сняты с thank.png — та же кнопка 250×50 с рамкой в три пикселя
+        self.thank = Button("Сказать спасибо", self.THANK_COLOR,
+                            icon=heart_glyph(self.THANK_COLOR), text=(255, 255, 255))
 
         # Логотип студии статичный: анимация из пяти кадров была нарисована
         # под старое лого aft games, а нового набора кадров нет.
@@ -952,6 +957,8 @@ class About(Screen):
             return
 
         if event.type == pygame.MOUSEMOTION:
+            self.thank.track(event.pos)  # подсвечивается, как всякая кнопка
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)
@@ -1001,6 +1008,7 @@ class About(Screen):
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)
         self.sprites.draw(self.screen)
+        self.thank.paint(self.screen)
 
         # Столбец рисуем в его окне: прокрученные строки не должны выезжать
         # на полосы со значками, а заголовок вдвое выше строки и выехал бы
