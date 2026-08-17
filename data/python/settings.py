@@ -1,7 +1,8 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
-    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, Button, put_sprite, scroll_width, Scrollbar
+    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, Button, put_sprite, scroll_width, \
+    Scrollbar, tinted
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -361,18 +362,6 @@ class Settings(Screen):
 
 
 
-    @staticmethod
-    def lit(image):
-        """Та же картинка в цвете подсветки.
-
-        Стрелки нарисованы белым, поэтому умножение на цвет и красит их в
-        него, не трогая прозрачные края.
-        """
-        image = image.copy()
-        image.fill(Settings.HIGHLIGHT, special_flags=pygame.BLEND_RGBA_MULT)
-
-        return image
-
     def add_sprites(self):
         """Кнопки и стрелки выбора; ставятся один раз, дальше только двигаются
 
@@ -393,7 +382,8 @@ class Settings(Screen):
                 arrow = pygame.sprite.Sprite()
                 create_sprite(arrow, f"{side}_arrow.png", 0, 0, self.sprites)
                 self.arrows[f"{side}_{name}"] = arrow
-                self.arrow_images[f"{side}_{name}"] = (arrow.image, self.lit(arrow.image))
+                self.arrow_images[f"{side}_{name}"] = (arrow.image,
+                                                        tinted(arrow.image, self.HIGHLIGHT))
 
         self.developers = Button("Разработчики", self.CYAN)
         self.recovery_settings = Button("Восстановить настройки", self.RED)

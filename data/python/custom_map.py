@@ -3,7 +3,7 @@ import random
 import os
 
 from .window import terminate, present, get_events, design_size
-from .draw import create_sprite, put_sprite, content_rect, BoardLayout
+from .draw import create_sprite, content_rect, BoardLayout, Button, tinted
 from .assets import get_font, play_sound
 from .screen import Screen
 
@@ -200,6 +200,9 @@ class Cell(pg.sprite.Sprite):
 
 #: Зазор между секциями внутри корабля, заложен в размер его картинки
 SHIP_SEGMENT_GAP = 10
+
+#: Цвет кнопки «В бой» — снят с картинки, которую она заменила
+GO_COLOR = (0, 255, 0)
 
 
 def ship_width(size, length):
@@ -418,19 +421,21 @@ class Customization(Screen):
         self.place_buttons()
 
     def add_buttons(self):
-        """Кнопки под полем; крестик каркас поставил сам"""
-        dark = "_black" if self.t[0] == (255, 255, 255) else ""
+        """Кнопки под полем; крестик каркас поставил сам.
 
+        Кнопки рисуются, а не берутся картинками: тёмной теме хватает цвета,
+        а прежде под неё лежал второй набор файлов.
+        """
         # Кнопки прижаты к нижнему краю, «В бой» — правее как основное действие
-        self.reset = pg.sprite.Sprite()
-        create_sprite(self.reset, f"reset{dark}.png", 0, 0, self.sprites)
+        self.reset = Button("Сброс", self.t[1])
+        self.go = Button("В бой", GO_COLOR)
 
-        self.go = pg.sprite.Sprite()
-        create_sprite(self.go, "go.png", 0, 0, self.sprites)
-
-        # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё поле
+        # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё поле.
+        # Он значок, а не подпись, поэтому под тёмную тему его красим
         self.shuffle_button = pg.sprite.Sprite()
-        create_sprite(self.shuffle_button, f"shuffle{dark}.png", 0, 0, self.sprites)
+        create_sprite(self.shuffle_button, "shuffle.png", 0, 0, self.sprites)
+        if self.t[1] != (255, 255, 255):
+            self.shuffle_button.image = tinted(self.shuffle_button.image, self.t[1])
 
     def place_buttons(self):
         """Кнопки — по нижнему краю экрана"""
@@ -485,7 +490,7 @@ class Customization(Screen):
             # Клик по кнопке дальше не идёт: он перекладывал флот и тем же
             # нажатием попадал в корабль под курсором. Сегодня кнопки с
             # кораблями не пересекаются, но держится это на одной вёрстке.
-            if self.reset.rect.collidepoint(event.pos):
+            if self.reset.hit(event.pos):
                 play_sound(self.click)
                 self.rebuild_fleet()
                 return
@@ -495,9 +500,13 @@ class Customization(Screen):
                 self.shuffle()
                 return
 
-            if self.go.rect.collidepoint(event.pos):
+            if self.go.hit(event.pos):
                 self.start_battle()
                 return
+
+        if event.type == pg.MOUSEMOTION:
+            for button in (self.reset, self.go):
+                button.track(event.pos)
 
         self.placement.cell_group.update(event)
         self.placement.ship_group.update(self.screen, event)
@@ -509,6 +518,9 @@ class Customization(Screen):
         self.placement.cell_group.draw(self.screen)
         self.placement.ship_group.draw(self.screen)
         self.sprites.draw(self.screen)
+
+        for button in (self.reset, self.go):
+            button.paint(self.screen)
 
     def map_draw(self):
         """Поле, панель кораблей и подсказки"""
