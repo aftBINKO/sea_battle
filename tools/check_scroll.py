@@ -10,6 +10,7 @@
 обрывал кадр между отрисовкой текста и отрисовкой панели: в полном кадре
 фон под текстом уже не чёрный.
 """
+import os
 import sys
 
 from harness import Done, report, resize, set_events, start
@@ -361,6 +362,36 @@ for width, height in ((1024, 768), (1280, 720), (1366, 768), (1920, 1080),
           f"{f' — {len(outside)} вылезает за подложку' if outside else ''}")
     if outside:
         problems.append(f"{width}x{height}: карточки титулов вылезают за подложку")
+
+# Кнопки карточек подсвечиваются под мышью, как все прочие кнопки игры: экран
+# отбрасывал всё, кроме нажатия, и движение мыши до них не доходило.
+#
+# Кнопка есть только у открытого титула, а в свежем сохранении их нет —
+# открываем первый прямо в базе
+import sqlite3
+
+with sqlite3.connect(os.path.join(path, "achievements.sqlite")) as con:
+    first = con.execute("SELECT id FROM titles ORDER BY id").fetchone()[0]
+    con.execute("UPDATE titles SET completed = 1 WHERE id = ?", (first,))
+
+resize(1366, 768)
+board = Titles(canvas, 200, path)
+board.build()
+buttons = [*board.apply_buttons, *board.remove_buttons]
+
+if not buttons:
+    problems.append("на титульной не нашлось ни одной кнопки — проверять нечего")
+else:
+    board.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=buttons[0].rect.center))
+    under = [button.hover for button in buttons]
+
+    board.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0)))
+    away = [button.hover for button in buttons]
+
+    print(f"  кнопки титулов: {len(buttons)} шт., под мышью {sum(under)}, "
+          f"мимо {sum(away)}")
+    if not under[0] or sum(under) != 1 or any(away):
+        problems.append(f"подсветка кнопок титульной: под мышью {under}, мимо {away}")
 
 print()
 print("=== галочки полосы прокрутки ===")

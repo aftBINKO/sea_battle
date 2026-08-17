@@ -711,6 +711,14 @@ class Titles(Screen):
 
     def handle(self, event):
         """Надеть или снять титул: экран после этого перезапускают"""
+        if event.type == pygame.MOUSEMOTION:
+            # Кнопки карточек подсвечиваются под мышью, как все остальные:
+            # экран отбрасывал всё, кроме нажатия, и до них движение не
+            # доходило
+            for button in (*self.apply_buttons, *self.remove_buttons):
+                button.track(event.pos)
+            return
+
         if not (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
             return
 
