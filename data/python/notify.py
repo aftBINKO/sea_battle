@@ -23,9 +23,10 @@ ICON = 60  # высота значка достижения
 SOUND = os.path.join("data", os.path.join("sound", "achievement.ogg"))
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
-#: Что пишем, когда наград пришло сразу несколько. Номер у плашки остаётся от
-#: первой из них — по клику список открывается на ней, а остальные в нём
-#: рядом: выполненные стоят наверху и по дате.
+#: Что пишем, когда за время показа одной плашки накопилось несколько наград.
+#: Номер у неё остаётся от первой из накопленных — по клику список
+#: открывается на ней, а остальные в нём рядом: выполненные стоят наверху и
+#: по дате.
 BATCH_NAME = "Получено достижений"
 BATCH_SUBTITLE = "Нажмите, чтобы открыть список"
 
@@ -39,32 +40,57 @@ _tick = None
 _open_achievements = None
 _inside_achievements = False
 
+#: Награды, пришедшие, пока плашка на экране. Показывать их поверх неё нельзя:
+#: игрок читает первую, а надпись меняется под руками — так и было, стоило
+#: зайти в статистику и сразу в обучение.
+_waiting = []
+
 
 def notify(name, image=None, number=None, subtitle="Достижение получено"):
-    """Показать плашку с наградой поверх текущего экрана"""
+    """Показать плашку с наградой поверх текущего экрана.
+
+    Пока одна плашка на экране, следующие ждут в очереди: подменять надпись
+    под читающим нельзя. Дождавшись своей очереди, они выедут — одна своим
+    именем, несколько сразу — счётчиком.
+    """
     global _push, _tick
 
-    if _push is not None and _push["stage"] == "in":
-        # Плашка ещё выезжает — прошлую награду игрок прочитать не успел, и
-        # заменять её именем следующей значило бы не показать ни одной.
-        # Сворачиваем пачку в счётчик: за одну партию их набегает до
-        # одиннадцати — сотая партия, полусотая победа, полусотое поражение
-        # и уровень разом.
-        _push["count"] += 1
-        _push.update(name=f"{BATCH_NAME}: {_push['count']}", subtitle=BATCH_SUBTITLE,
-                     image=None)  # значок одной из них говорил бы не про всю пачку
+    award = {"name": name, "image": image, "number": number, "subtitle": subtitle}
+
+    if _push is not None:
+        _waiting.append(award)
         return
 
     _tick = None  # время меряем с этого кадра, а не с прошлого экрана
-    if _push is not None and _push["stage"] == "hold":
-        # Плашка уже висит, её успели прочитать — меняем надпись, а не
-        # начинаем выезд заново
-        _push.update(name=name, image=image, number=number, subtitle=subtitle,
-                     count=1, until=pygame.time.get_ticks() + HOLD)
+    _push = dict(award, count=1, offset=float(-SIZE[1]), stage="in", until=0)
+
+
+def _show_waiting():
+    """Выпустить на экран то, что накопилось за время показа прошлой плашки.
+
+    Одна награда идёт своим именем и значком, несколько — счётчиком: за
+    партию их набегает до одиннадцати, и одиннадцать плашек подряд игрок
+    просто пролистает глазами.
+    """
+    global _push, _tick
+
+    _tick = None
+    if not _waiting:
+        _push = None
         return
 
-    _push = {"name": name, "image": image, "number": number, "subtitle": subtitle,
-             "count": 1, "offset": float(-SIZE[1]), "stage": "in", "until": 0}
+    first, count = _waiting[0], len(_waiting)
+    _waiting.clear()
+
+    if count == 1:
+        _push = dict(first, count=1, offset=float(-SIZE[1]), stage="in", until=0)
+        return
+
+    # Значок одной из них говорил бы не про всю пачку, а номер нужен: по
+    # клику список открывается на первой накопленной
+    _push = {"name": f"{BATCH_NAME}: {count}", "subtitle": BATCH_SUBTITLE,
+             "image": None, "number": first["number"], "count": count,
+             "offset": float(-SIZE[1]), "stage": "in", "until": 0}
 
 
 def push_rect():
@@ -108,6 +134,9 @@ def click(position):
         finally:
             _inside_achievements = False
 
+    # Из списка вернулись — очередь, если она есть, показываем как обычно
+    _show_waiting()
+
     return True
 
 
@@ -135,7 +164,7 @@ def draw(surface, size):
     else:
         _push["offset"] -= SPEED * step
         if _push["offset"] <= -SIZE[1]:
-            _push = None
+            _show_waiting()  # уехала — выпускаем следующую, если она есть
             return
 
     plate = pygame.Rect(0, 0, *SIZE)
