@@ -118,8 +118,8 @@ def press():
 set_events(press, "play")
 
 CASES = (
-    ("победа, «Продолжить»", True, "2", lambda s: s.again_rect.center, "mission"),
-    ("поражение, «Повторить попытку»", False, "2", lambda s: s.again_rect.center, "mission"),
+    ("победа, «Продолжить»", True, "2", lambda s: s.again.rect.center, "mission"),
+    ("поражение, «Повторить попытку»", False, "2", lambda s: s.again.rect.center, "mission"),
     ("победа, «На главное меню»", True, "2", lambda s: s.in_main_menu.rect.center, None),
     ("ферма: задания нет", None, None, None, None),
 )
@@ -142,7 +142,7 @@ for name, win, number, spot, expected in CASES:
     if (over.again is None) != (number is None):
         bad.append(f"{name}: кнопка {over.again!r} при задании {number!r}")
     # И кнопки не налезают друг на друга
-    if over.again_rect is not None and over.again_rect.colliderect(over.in_main_menu.rect):
+    if over.again is not None and over.again.rect.colliderect(over.in_main_menu.rect):
         bad.append(f"{name}: кнопки наезжают друг на друга")
 
     print(f"  {name}: кнопка {over.again!r}, исход {over.outcome!r}"

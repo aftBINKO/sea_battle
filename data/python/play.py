@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect, panel_rect,
-                   scroll_width, BoardLayout, Scrollbar, BOARD_BORDER, DIFFICULTIES)
+                   scroll_width, BoardLayout, Button, Scrollbar, BOARD_BORDER, DIFFICULTIES)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
 from .saves import get_values, set_statistic
@@ -248,16 +248,10 @@ class Cell(pg.sprite.Sprite):
                 state.open_cell_player.append(self.pos)
 
 
-#: Кнопка возврата к заданию на экране завершения: кегль, поля по бокам,
-#: толщина рамки, наименьшая ширина и зазор до соседней кнопки.
-#:
-#: Рисуется, а не берётся картинкой: надписи у победы и поражения разные, а
-#: готовые кнопки все одной ширины в 250 пикселей, и «Повторить попытку» в
-#: неё не влезает. Вид тот же — белая рамка в три пикселя и надпись внутри.
-AGAIN_TEXT = 40
-AGAIN_PAD = 35
-AGAIN_BORDER = 3
-AGAIN_MIN = 250
+#: Зазор между кнопками на экране завершения. Сами кнопки — общий виджет:
+#: прежде «Продолжить» и «Повторить попытку» рисовались здесь своим кодом,
+#: потому что готовые картинки все одной ширины в 250 пикселей и вторая
+#: надпись в неё не влезала.
 AGAIN_GAP = 30
 
 #: Что предлагаем после сюжетной партии: победа ведёт к следующему заданию,
@@ -307,14 +301,14 @@ class GameOver(Screen):
 
         super().__init__(screen, fps)
 
-        self.in_main_menu = pg.sprite.Sprite()
-        create_sprite(self.in_main_menu, "in_main_menu.png", 0, 0, self.sprites)
+        self.in_main_menu = Button("На главное меню")
 
         # Вернуться к заданию предлагаем только в сюжете: у боя с ботом и
-        # фермы задания нет, возвращаться некуда
+        # фермы задания нет, возвращаться некуда. Ширину такой кнопке не
+        # задаём: «Повторить попытку» длиннее прочих надписей
         self.again = None
         if mission is not None:
-            self.again = AGAIN_WIN if win else AGAIN_LOSS
+            self.again = Button(AGAIN_WIN if win else AGAIN_LOSS, width=None)
 
         #: Счёт набегает на глазах, а не появляется готовым
         self.shown = 0
@@ -341,23 +335,16 @@ class GameOver(Screen):
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = panel_rect(self.size, top=50)
 
-        self.again_font = get_font(custom_font(1), AGAIN_TEXT)
-        self.again_rect = None
-
-        row, top = self.in_main_menu.rect.width, self.size[1] - 150
-        if self.again is not None:
-            self.again_rect = pg.Rect(
-                0, top,
-                max(AGAIN_MIN, self.again_font.size(self.again)[0] + AGAIN_PAD * 2),
-                self.in_main_menu.rect.height)
-            row += self.again_rect.width + AGAIN_GAP
+        # Кнопки стоят строкой по середине холста
+        top = self.size[1] - 150
+        buttons = [button for button in (self.again, self.in_main_menu) if button is not None]
+        row = sum(button.rect.width for button in buttons) + AGAIN_GAP * (len(buttons) - 1)
 
         left = self.size[0] // 2 - row // 2
-        if self.again_rect is not None:
-            self.again_rect.x = left
-            left += self.again_rect.width + AGAIN_GAP
+        for button in buttons:
+            button.place(left, top)
+            left += button.rect.width + AGAIN_GAP
 
-        put_sprite(self.in_main_menu, left, top)
         self.texts = self.result_texts()
 
     def on_close(self, event):
@@ -366,14 +353,20 @@ class GameOver(Screen):
 
     def handle(self, event):
         """Кнопки закрывают экран наравне с Enter, но ведут в разные места"""
+        if event.type == pg.MOUSEMOTION:
+            for button in (self.again, self.in_main_menu):
+                if button is not None:
+                    button.track(event.pos)
+            return
+
         if not (event.type == pg.MOUSEBUTTONDOWN and event.button == 1):
             return
 
-        if self.again_rect is not None and self.again_rect.collidepoint(event.pos):
+        if self.again is not None and self.again.hit(event.pos):
             self.on_close(event)
             self.close("mission")
 
-        elif self.in_main_menu.rect.collidepoint(event.pos):
+        elif self.in_main_menu.hit(event.pos):
             self.on_close(event)
             self.close()
 
@@ -384,10 +377,9 @@ class GameOver(Screen):
 
         self.sprites.draw(self.screen)
 
-        if self.again_rect is not None:
-            pg.draw.rect(self.screen, (255, 255, 255), self.again_rect, AGAIN_BORDER)
-            caption = self.again_font.render(self.again, True, (255, 255, 255))
-            self.screen.blit(caption, caption.get_rect(center=self.again_rect.center))
+        for button in (self.again, self.in_main_menu):
+            if button is not None:
+                button.paint(self.screen)
 
         for text in self.texts:
             self.screen.blit(text[0], text[1])
