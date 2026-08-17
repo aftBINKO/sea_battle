@@ -236,14 +236,13 @@ lit = [y for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)
        if sheet.get_at((x, y))[3] > 128 and sum(sheet.get_at((x, y))[:3]) / 3 > 128]
 head = (min(lit) + max(lit)) / 2
 
-#: Насколько середина галочки может разойтись с серединой букв значения
-SKEW = 3
+#: Насколько середина галочки может разойтись с серединой заглавной буквы
+SKEW = 1
 
-#: Линия шрифта, общая для подписи и значения: их набирают разными шрифтами с
-#: разным подъёмом, и от одного верха буквы вставали на разной высоте. Считаем
-#: её здесь заново, а не берём у экрана.
-BASE = max(get_font(custom_font(face), 50).get_ascent() for face in (1, 2))
-VALUE_TOP = BASE - get_font(custom_font(2), 50).get_ascent()
+#: Середина заглавной буквы шрифта подписей — то, чем строка держится.
+#: Считаем её здесь заново, а не берём у экрана.
+CAP = get_font(custom_font(1), 50).render("Н", True, (255, 255, 255)).get_bounding_rect()
+CAP_MIDDLE = (CAP.top + CAP.bottom - 1) / 2
 
 skew = []
 worst = (0, "")
@@ -256,28 +255,48 @@ for tab in range(len(Settings.TABS)):
         if not page.adjustable(name):
             continue  # у неизменяемой строки стрелок и не рисуют
 
-        for _step in range(len(getattr(page, f"values_{name}"))):
-            page.cycle(name, 1)
-            value = page.texts()[name][1]
-            box = get_font(custom_font(2), 50).render(
-                value, True, (255, 255, 255)).get_bounding_rect()
-            middle = page.row(index) + VALUE_TOP + (box.top + box.bottom - 1) / 2
+        for side in ("left", "right"):
+            off = page.arrows[f"{side}_{name}"].y + head - (page.row(index) + CAP_MIDDLE)
+            if abs(off) > abs(worst[0]):
+                worst = (off, f"{side}_{name}")
+            if abs(off) > SKEW:
+                skew.append(f"{side}_{name} мимо середины заглавной на {off:+.1f}")
 
-            for side in ("left", "right"):
-                off = page.arrows[f"{side}_{name}"].y + head - middle
-                if abs(off) > abs(worst[0]):
-                    worst = (off, f"{name} = {value!r}")
-                if abs(off) > SKEW:
-                    skew.append(f"{side}_{name} при {value!r} мимо середины на {off:+.1f}")
-
-print(f"  стрелки против значений: дальше всего {worst[1]} — на {worst[0]:+.1f} px "
-      f"(допуск {SKEW})")
+print(f"  стрелки против середины заглавной: дальше всего {worst[1]} — "
+      f"на {worst[0]:+.1f} px (допуск {SKEW})")
 problems.extend(sorted(set(skew)))
 
-# А сама общая линия — на экране, а не в расчётах. Гасим фон и смотрим, где
-# кончаются буквы: у «FPS:» и «60» выносных нет, поэтому обе строки обязаны
-# упереться в одну высоту. Прежде значение висело на семь пикселей выше своей
-# подписи — два шрифта клались от одного верха при разном подъёме.
+# И с места не двигаются, чем строку ни перелистывай: по чернилам показанного
+# слова стрелку равнять нельзя — «Нормальный» несёт знак над «й» и хвост под
+# «р», «Окно» не несёт ничего, и строка дёргалась бы при перелистывании
+moved = []
+for tab in range(len(Settings.TABS)):
+    page.tab = tab
+    page.build()
+
+    for name in page.shown():
+        spots = {f"{side}_{name}": page.arrows[f"{side}_{name}"].center
+                 for side in ("left", "right")}
+
+        # По одному шагу за раз: полный круг вернул бы строку к прежнему
+        # значению, и замер прошёл бы, даже если стрелка ходит за словом
+        for _step in range(len(getattr(page, f"values_{name}")) - 1):
+            page.cycle(name, 1)
+            page.build()
+            moved.extend(f"{key} при {page.texts()[name][1]!r}"
+                         for key, spot in spots.items() if page.arrows[key].center != spot)
+
+        page.cycle(name, 1)  # вернули строку как было
+
+moved = sorted(set(moved))
+print(f"  перелистали каждую строку по значениям: "
+      f"{'стрелки на месте' if not moved else 'СЪЕХАЛИ ' + '; '.join(moved)}")
+problems.extend(f"стрелка {key} съехала при смене значения" for key in moved)
+
+# А сама середина — на экране, а не в расчётах. Гасим фон и меряем строку
+# FPS: у «FPS:» и «60» нет ни выносных, ни знаков над буквами, поэтому их
+# чернила — это и есть полоса заглавной. Подпись, значение и стрелка обязаны
+# стоять серединами на одной высоте.
 page.tab = 1
 page.build()
 page.fon = pygame.Surface(page.size)
@@ -288,26 +307,38 @@ fps_row = page.shown().index("fps")
 fps_caption, fps_value = page.texts()["fps"][:2]
 
 
-def letters_bottom(left, line, face):
-    """Где кончаются буквы этой строки — по её собственной ширине.
+def letters_band(left, width):
+    """Где начинаются и кончаются светлые пиксели в этой колонке строки.
 
     Полосу берём в ширину самих букв и в высоту одной строки: рядом стоят и
-    стрелка, и следующая строка, а они выше и ниже.
+    соседняя строка, и вторая стрелка, а они выше, ниже и правее.
     """
-    width = get_font(custom_font(face), 50).size(line)[0]
     top, bottom = page.row(fps_row) - 5, page.row(fps_row) + page.step - 5
     spots = [y for x in range(left, left + width) for y in range(top, bottom)
              if sum(canvas.get_at((x, y))[:3]) / 3 > 110]
 
-    return max(spots) if spots else None
+    return (min(spots), max(spots)) if spots else None
 
 
-caption = letters_bottom(page.rows_x, fps_caption, 1)
-value = letters_bottom(page.rows_x + page.VALUE_COLUMN, fps_value, 2)
+bands = {
+    "подпись": letters_band(page.rows_x, get_font(custom_font(1), 50).size(fps_caption)[0]),
+    "значение": letters_band(page.rows_x + page.VALUE_COLUMN,
+                             get_font(custom_font(2), 50).size(fps_value)[0]),
+    "стрелка": letters_band(page.arrows["left_fps"].x, ARROW_SIZE),
+}
 
-print(f"  «FPS:» кончается на {caption}, «60» на {value}")
-if caption is None or value is None or abs(caption - value) > 1:
-    problems.append(f"подпись и значение на разных линиях: {caption} против {value}")
+print("  строка FPS на экране: " + ", ".join(
+    f"{name} {band[0]}..{band[1]} (середина {(band[0] + band[1]) / 2})"
+    for name, band in bands.items() if band))
+
+if any(band is None for band in bands.values()):
+    problems.append(f"не нашлись буквы строки FPS: {bands}")
+else:
+    centres = {name: (band[0] + band[1]) / 2 for name, band in bands.items()}
+    for name in ("значение", "стрелка"):
+        off = centres[name] - centres["подпись"]
+        if abs(off) > 1:
+            problems.append(f"{name} строки FPS мимо середины подписи на {off:+.1f}")
 
 # Стрелка под мышью жёлтая, отвели мышь — снова белая
 arrow = page.arrows["right_fps"]
