@@ -170,6 +170,20 @@ def click(position, button=1):
     page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button, pos=position))
 
 
+# Колесо крутит молча: щелчок на каждый зубец складывался в треск, стоило
+# покрутить быстро. Стрелки и клавиатура щёлкают по-прежнему
+played = []
+settings_module = sys.modules[Settings.__module__]
+_play_sound = settings_module.play_sound
+
+
+def counting_sound(name, _original=_play_sound):
+    played.append(name)
+    return _original(name)
+
+
+settings_module.play_sound = counting_sound
+
 # Колесо крутит ту строку, на которой стоит курсор, и молчит мимо строк.
 # Ставим громкость в середину списка: с краю значения идут по кругу
 volume = page.shown().index("volume")
@@ -183,6 +197,20 @@ wheel(False, (page.rows_x, page.danger.centery))
 print(f"  колесом по громкости: {was} -> {turned}, мимо строк -> {page.value_volume}")
 if turned != was + 1 or page.value_volume != turned:
     problems.append(f"колесо: {was} -> {turned} -> {page.value_volume}")
+
+# Три зубца колеса позади — ни одного щелчка; стрелка клавиатуры щёлкает
+by_wheel = len(played)
+page.cursor = volume
+press(pygame.K_RIGHT)
+by_key = len(played) - by_wheel
+
+print(f"  щелчков: от колеса {by_wheel}, от стрелки клавиатуры {by_key}")
+if by_wheel:
+    problems.append(f"колесо щёлкнуло {by_wheel} раз — быстрая прокрутка даст треск")
+if not by_key:
+    problems.append("стрелка клавиатуры не щёлкнула")
+
+settings_module.play_sound = _play_sound
 
 # Подсветка: подпись строки под курсором жёлтая, чужие — своего цвета
 page.cursor = page.shown().index("fps")

@@ -458,13 +458,20 @@ class Settings(Screen):
 
         return self.cursor  # не крутится ни одна — остаёмся где были
 
-    def turn(self, index, direction):
-        """Покрутить строку по её номеру — колесом или с клавиатуры"""
+    def turn(self, index, direction, sound=True):
+        """Покрутить строку по её номеру — колесом или с клавиатуры.
+
+        Колесо крутит молча: щелчок на каждый зубец накладывался сам на себя
+        и превращался в треск. Так же молчат прокрутка задания, списка
+        достижений и титров.
+        """
         name = self.shown()[index]
         if not self.adjustable(name):
             return
 
-        play_sound(self.click)
+        if sound:
+            play_sound(self.click)
+
         self.cycle(name, direction)
 
     def open_tab(self, index):
@@ -535,7 +542,7 @@ class Settings(Screen):
         if event.button in (4, 5):
             row = self.row_at(event.pos)
             if row is not None:
-                self.turn(row, -1 if event.button == 4 else 1)
+                self.turn(row, -1 if event.button == 4 else 1, sound=False)
 
         elif event.button == 1:
             for index, tab in enumerate(self.tabs):
