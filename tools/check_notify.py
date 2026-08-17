@@ -111,8 +111,9 @@ print(f"  за первую секунду: {'приехала' if arrived else 
 if not arrived or not left:
     problems.append("время показа")
 
-# Пока плашка на экране, следующие ждут очереди: подменять надпись под
-# читающим нельзя — так и было, стоило зайти в статистику и сразу в обучение.
+# Награды одного мига сходятся в одну плашку: за первую сюжетную победу
+# разом дают «Пролог», «В путь» и «Время обеда», за сотую партию — до
+# одиннадцати. Порознь их не прочитать, да и событие у них одно.
 banner._push, banner._tick = None, None
 del banner._waiting[:]
 
@@ -122,49 +123,66 @@ alone = dict(banner._push)
 for i in range(2, 12):
     notify(f"Награда {i}", "achievement_1.png", number=i)
 
-shown = dict(banner._push)
+batch = dict(banner._push)
+expected = f"{banner.BATCH_NAME}: 11"
+
 print(f"  одна награда: {alone['name']!r}, значок {alone['image']!r}")
-print(f"  десять поверх неё: на экране по-прежнему {shown['name']!r}, "
-      f"в очереди {len(banner._waiting)}")
+print(f"  одиннадцать разом: {batch['name']!r}, значок {batch['image']!r}, "
+      f"открывает {batch['number']}, в очереди {len(banner._waiting)}")
 
 if alone["name"] != "Награда 1" or alone["image"] is None:
     problems.append("одна награда показывается не своим именем")
-if shown["name"] != "Награда 1" or shown["count"] != 1:
-    problems.append(f"плашку подменили: {shown['name']!r}")
-if len(banner._waiting) != 10:
-    problems.append(f"в очереди {len(banner._waiting)} наград вместо десяти")
-
-# Первая уехала — очередь выходит счётчиком, и по клику список открывается
-# на первой из накопленных
-banner._push["stage"], banner._push["offset"] = "out", float(-banner.SIZE[1])
-banner.draw(canvas, window.design_size())
-
-batch = dict(banner._push) if banner._push else {}
-expected = f"{banner.BATCH_NAME}: 10"
-
-print(f"  после неё: {batch.get('name')!r}, значок {batch.get('image')!r}, "
-      f"открывает {batch.get('number')}")
-
-if batch.get("name") != expected:
-    problems.append(f"пачка: {batch.get('name')!r} вместо {expected!r}")
-if batch.get("image") is not None:
+if batch["name"] != expected:
+    problems.append(f"пачка: {batch['name']!r} вместо {expected!r}")
+if batch["image"] is not None:
     problems.append("у пачки остался значок одного из достижений")
-if batch.get("number") != 2:
-    problems.append(f"пачка открывает {batch.get('number')}, а не первую из очереди")
+if batch["number"] != 7:
+    problems.append(f"пачка открывает {batch['number']}, а не первую из наград")
+if banner._waiting:
+    problems.append("одномоментные награды попали в очередь вместо счётчика")
 
-# Одна накопившаяся выходит своим именем, а не счётчиком
+# А та, что пришла к уже читаемой плашке, ждёт очереди: подменять надпись
+# под читающим нельзя — так и было, стоило зайти в статистику и сразу в
+# обучение
 banner._push, banner._tick = None, None
 del banner._waiting[:]
 
 notify("Первая", "achievement_1.png", number=7)
-notify("Вторая", "achievement_2.png", number=3)
+banner._push["stage"], banner._push["offset"] = "hold", 0.0
+notify("Поздняя", "achievement_2.png", number=3)
+
+print(f"  поверх читаемой: на экране {banner._push['name']!r}, "
+      f"в очереди {len(banner._waiting)}")
+if banner._push["name"] != "Первая" or len(banner._waiting) != 1:
+    problems.append(f"плашку подменили: {banner._push['name']!r}")
+
+# Уехала — накопившаяся выходит своим именем
 banner._push["stage"], banner._push["offset"] = "out", float(-banner.SIZE[1])
 banner.draw(canvas, window.design_size())
 
 single = dict(banner._push) if banner._push else {}
-print(f"  одна в очереди: {single.get('name')!r}, значок {single.get('image')!r}")
-if single.get("name") != "Вторая" or single.get("count") != 1:
+print(f"  после неё: {single.get('name')!r}, значок {single.get('image')!r}")
+if single.get("name") != "Поздняя" or single.get("count") != 1:
     problems.append(f"одна накопившаяся вышла как {single.get('name')!r}")
+
+# А несколько накопившихся — счётчиком, и список открывается на первой
+banner._push, banner._tick = None, None
+del banner._waiting[:]
+
+notify("Первая", "achievement_1.png", number=7)
+banner._push["stage"], banner._push["offset"] = "hold", 0.0
+for i, number in enumerate((3, 5, 9), start=2):
+    notify(f"Поздняя {i}", "achievement_2.png", number=number)
+
+banner._push["stage"], banner._push["offset"] = "out", float(-banner.SIZE[1])
+banner.draw(canvas, window.design_size())
+
+queued = dict(banner._push) if banner._push else {}
+print(f"  три накопившихся: {queued.get('name')!r}, открывает {queued.get('number')}")
+if queued.get("name") != f"{banner.BATCH_NAME}: 3":
+    problems.append(f"очередь: {queued.get('name')!r} вместо счётчика на три")
+if queued.get("number") != 3:
+    problems.append(f"очередь открывает {queued.get('number')}, а не первую из накопленных")
 
 # Поднимает её само достижение, и только когда оно выполнено
 banner._push = None
