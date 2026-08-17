@@ -3,7 +3,7 @@ import random
 import os
 
 from .window import terminate, present, get_events, design_size
-from .draw import create_sprite, content_rect, BoardLayout, Button, tinted
+from .draw import create_sprite, content_rect, BoardLayout, Button, tinted, HIGHLIGHT
 from .assets import get_font, play_sound
 from .screen import Screen
 
@@ -430,12 +430,15 @@ class Customization(Screen):
         self.reset = Button("Сброс", self.t[1])
         self.go = Button("В бой", GO_COLOR)
 
-        # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё поле.
-        # Он значок, а не подпись, поэтому под тёмную тему его красим
+        # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё
+        # поле. Он значок, а не подпись, поэтому и цвет темы, и подсветку под
+        # мышью получает крашением: рядом с ним свои копии на оба случая
         self.shuffle_button = pg.sprite.Sprite()
         create_sprite(self.shuffle_button, "shuffle.png", 0, 0, self.sprites)
-        if self.t[1] != (255, 255, 255):
-            self.shuffle_button.image = tinted(self.shuffle_button.image, self.t[1])
+
+        self.shuffle_images = (tinted(self.shuffle_button.image, self.t[1]),
+                               tinted(self.shuffle_button.image, HIGHLIGHT))
+        self.shuffle_lit = False
 
     def place_buttons(self):
         """Кнопки — по нижнему краю экрана"""
@@ -508,6 +511,8 @@ class Customization(Screen):
             for button in (self.reset, self.go):
                 button.track(event.pos)
 
+            self.shuffle_lit = bool(self.shuffle_button.rect.collidepoint(event.pos))
+
         self.placement.cell_group.update(event)
         self.placement.ship_group.update(self.screen, event)
 
@@ -515,6 +520,8 @@ class Customization(Screen):
         """Поле, панель кораблей и подсказки"""
         self.screen.fill(self.t[0])
         self.map_draw()
+        self.shuffle_button.image = self.shuffle_images[self.shuffle_lit]
+
         self.placement.cell_group.draw(self.screen)
         self.placement.ship_group.draw(self.screen)
         self.sprites.draw(self.screen)

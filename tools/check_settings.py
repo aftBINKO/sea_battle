@@ -19,6 +19,7 @@ import pygame
 
 from data.python.screen import Screen
 from data.python.settings import Settings
+from data.python.draw import HIGHLIGHT
 from data.python.assets import custom_font, get_font, fit_size
 from data.python.saves import set_values
 
@@ -189,7 +190,7 @@ lit = page.caption_colour(page.cursor, "fps", (255, 255, 255))
 plain = page.caption_colour(page.cursor + 1, page.shown()[page.cursor + 1], (255, 255, 255))
 
 print(f"  подпись под курсором {lit}, соседняя {plain}")
-if lit != Settings.HIGHLIGHT or plain == Settings.HIGHLIGHT:
+if lit != HIGHLIGHT or plain == HIGHLIGHT:
     problems.append(f"подсветка строки: своя {lit}, чужая {plain}")
 
 # Стрелка под мышью жёлтая, отвели мышь — снова белая

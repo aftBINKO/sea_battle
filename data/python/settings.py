@@ -2,7 +2,7 @@ from .window import (terminate, present, get_events, design_size, available_size
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, Button, put_sprite, scroll_width, \
-    Scrollbar, tinted
+    Scrollbar, tinted, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -87,9 +87,6 @@ class Settings(Screen):
     DANGER_MARGIN = 15
     DANGER_SIDE = 25
     DANGER_GAP = 30
-
-    #: Цвет строки, на которой стоят, и стрелки под мышью
-    HIGHLIGHT = (255, 210, 0)
 
     #: Цвета кнопок — сняты с картинок, которые они заменили
     GREEN = (0, 255, 0)
@@ -383,7 +380,7 @@ class Settings(Screen):
                 create_sprite(arrow, f"{side}_arrow.png", 0, 0, self.sprites)
                 self.arrows[f"{side}_{name}"] = arrow
                 self.arrow_images[f"{side}_{name}"] = (arrow.image,
-                                                        tinted(arrow.image, self.HIGHLIGHT))
+                                                        tinted(arrow.image, HIGHLIGHT))
 
         self.developers = Button("Разработчики", self.CYAN)
         self.recovery_settings = Button("Восстановить настройки", self.RED)
@@ -419,7 +416,7 @@ class Settings(Screen):
         которая не крутится, и не подсвечиваем: подсветка обещала бы, что
         стрелки на ней сработают.
         """
-        return self.HIGHLIGHT if index == self.cursor and self.adjustable(name) else base
+        return HIGHLIGHT if index == self.cursor and self.adjustable(name) else base
 
     def row_at(self, position):
         """Номер строки под курсором; None — мимо строк"""

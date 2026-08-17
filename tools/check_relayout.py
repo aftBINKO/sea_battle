@@ -169,6 +169,49 @@ if not placed or count != 1:
     problems.append(f"корабль не встал на поле: {cells}, на поле {count}")
 
 
+# --- подсветка кубика ------------------------------------------------------
+
+# Кубик — значок, а не подпись, поэтому и тема, и подсветка под мышью
+# достаются ему крашением: под мышью он жёлтый, мимо — цвета темы
+tint = {}
+
+
+def die_events():
+    """Наводим мышь на кубик и уводим прочь"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    die = game.shuffle_button
+    if frame[0] == 1:
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=die.rect.center)]
+
+    if frame[0] == 2:
+        tint["под мышью"] = tuple(die.image.get_at((die.rect.width // 2, die.rect.height // 2)))
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0))]
+
+    if frame[0] == 3:
+        tint["мимо"] = tuple(die.image.get_at((die.rect.width // 2, die.rect.height // 2)))
+        raise Done
+
+    return []
+
+
+set_events(die_events, "custom_map")
+frame[0] = 0
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+print(f"  кубик: под мышью {tint.get('под мышью')}, мимо {tint.get('мимо')}")
+if tint.get("под мышью") == tint.get("мимо"):
+    problems.append(f"кубик под мышью не подсвечивается: {tint}")
+
+
 # --- экран не пересобирается сам по себе -----------------------------------
 
 # Каркас пересобирает экран, когда меняется размер холста. Стоит экрану
