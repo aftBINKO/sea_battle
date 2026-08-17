@@ -8,7 +8,8 @@ from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, scroll_width,
-                   Scrollbar, ROW_COLORS, ROW_RADIUS, ROW_HEIGHT)
+                   Button, BUTTON_HEIGHT, BUTTON_WIDTH, Scrollbar, ROW_COLORS, ROW_RADIUS,
+                   ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
 from .saves import set_statistic, get_values
@@ -200,8 +201,7 @@ class Achievements(Screen):
                                self.achievements)))
         self.completed = int(done / len(self.achievements) * 100) if self.achievements else 0
 
-        self.footer_sprites = pygame.sprite.Group()
-        self.title_page = pygame.sprite.Sprite()
+        self.title_page = Button("Титульная")
 
         self.scrollbar = Scrollbar()
 
@@ -277,10 +277,9 @@ class Achievements(Screen):
 
         # Кнопка и полоса выполнения стоят в подвале подложки, отступив от её
         # низа то же поле
-        create_sprite(self.title_page, "title_page.png", 0, 0, self.footer_sprites)
         self.footer_top = self.panel.bottom - ROW_MARGIN - self.title_page.rect.height
-        put_sprite(self.title_page,
-                   self.panel.right - ROW_MARGIN - self.title_page.rect.width, self.footer_top)
+        self.title_page.place(self.panel.right - ROW_MARGIN - self.title_page.rect.width,
+                              self.footer_top)
 
         # Полоса выполнения идёт под начинкой строк, оставляя справа место
         # под подпись с процентом, но не дальше кнопки «Титульная»
@@ -361,7 +360,7 @@ class Achievements(Screen):
     def handle(self, event):
         """Титульная по кнопке, список — колесом, стрелками и полосой"""
         if event.type == pygame.MOUSEBUTTONDOWN:
-            if event.button == 1 and self.title_page.rect.collidepoint(event.pos):
+            if event.button == 1 and self.title_page.hit(event.pos):
                 self.sound.play()
                 self.close("titles")
             elif event.button == 1:
@@ -381,6 +380,8 @@ class Achievements(Screen):
             self.scrollbar.release()
 
         elif event.type == pygame.MOUSEMOTION:
+            self.title_page.track(event.pos)
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)
@@ -472,7 +473,7 @@ class Achievements(Screen):
                                           reward_x, y + inside(100), inside(25), 1])
             y += self.row_step
 
-        self.footer_sprites.draw(self.screen)
+        self.title_page.paint(self.screen)
 
         # Жёлоб и заливка теми же цветами, что у невыполненной и выполненной
         # строки: полоса и есть их доля
@@ -679,10 +680,10 @@ class Titles(Screen):
             put(pygame.sprite.Sprite(), title[picture], a + inside(25), b + inside(25))
 
             if title[completed] == 1:
-                button = pygame.sprite.Sprite()
                 worn_now = worn == str(title[number])
-                put(button, "remove.png" if worn_now else "apply_white.png",
-                    a + inside(125), b + inside(150))
+                button = Button("Снять" if worn_now else "Надеть",
+                                width=inside(BUTTON_WIDTH), height=inside(BUTTON_HEIGHT))
+                button.place(a + inside(125), b + inside(150))
 
                 # кнопка и id титула, к которому она принадлежит
                 target = self.remove_buttons if worn_now else self.apply_buttons
@@ -714,14 +715,14 @@ class Titles(Screen):
             return
 
         for button, number in self.apply_buttons.items():
-            if button.rect.collidepoint(event.pos):
+            if button.hit(event.pos):
                 self.sound.play()
                 set_statistic(self.path_statistic, number, key="title", add=False)
                 self.close("replay")
                 return
 
         for button in self.remove_buttons:
-            if button.rect.collidepoint(event.pos):
+            if button.hit(event.pos):
                 self.sound.play()
                 set_statistic(self.path_statistic, "not", key="title", add=False)
                 self.close("replay")
@@ -734,6 +735,9 @@ class Titles(Screen):
 
         self.sprites.draw(self.screen)
         self.title_sprites.draw(self.screen)
+
+        for button in (*self.apply_buttons, *self.remove_buttons):
+            button.paint(self.screen)
 
         for j in self.text:
             self.screen.blit(
