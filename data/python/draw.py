@@ -185,6 +185,12 @@ HEART_LOBE = 0.26
 HEART_CENTRE = 1.05
 HEART_SHOULDER = 0.48
 
+#: Во сколько раз крупнее сердце рисуется перед сжатием. Больше, чем у
+#: галочки: у той края почти отвесные, а у сердца они круглые, и вчетверо
+#: давало всего шестнадцать ступеней прозрачности — края выходили рваными.
+#: Двенадцать дают шестьдесят, дальше прибавка на глаз уже не видна.
+HEART_SCALE = 12
+
 #: Готовые значки по цвету, стороне и размеру: их всего несколько, а
 #: пересобирать их каждый кадр — это сжатие вчетверо на каждый
 _arrow_glyphs = {}
@@ -195,7 +201,7 @@ def heart_glyph(colour, size=HEART_SIZE):
     """Сердце: две доли и остриё, с мягкими краями"""
     key = (tuple(colour), size)
     if key not in _heart_glyphs:
-        width, height = (side * ARROW_SCALE for side in size)
+        width, height = (side * HEART_SCALE for side in size)
         lobe = width * HEART_LOBE
         sheet = pygame.Surface((width, height), pygame.SRCALPHA)
 
@@ -208,9 +214,11 @@ def heart_glyph(colour, size=HEART_SIZE):
                                             (width - 1, shoulder)])
 
         # Между долями и остриём остаётся ямка: доли смыкаются выше, чем
-        # начинается плечо, и посередине сверху сквозила дырка
-        pygame.draw.polygon(sheet, colour, [(lobe, middle), (width - lobe, middle),
-                                            (width / 2, shoulder)])
+        # начинается плечо, и посередине сверху сквозила дырка. Закрываем её
+        # прямоугольником, а не треугольником: у того острие сходилось с
+        # плечом в одну точку, и на этом месте оставалась вмятина.
+        pygame.draw.rect(sheet, colour, (lobe, middle, width - 2 * lobe,
+                                         shoulder - middle + 1))
 
         _heart_glyphs[key] = pygame.transform.smoothscale(sheet, size)
 

@@ -146,7 +146,7 @@ print("=== подложка одна на всех экранах ===")
 
 from data.python.achievements import Titles
 from data.python.settings import About, Settings
-from data.python.draw import panel_rect, BUTTON_BORDER
+from data.python.draw import panel_rect, heart_glyph, BUTTON_BORDER
 from data.python.window import design_size
 
 heights = set()
@@ -290,5 +290,23 @@ if white is None or white.width < 100:
 # И сердце стоит слева от подписи, а не поверх неё
 if heart is not None and white is not None and heart.right > white.left:
     problems.append(f"сердце {tuple(heart)} налезает на подпись {tuple(white)}")
+
+# Края у сердца мягкие: оно собирается из кругов и острия, а pygame.draw
+# кладёт их по пикселям. Считаем ступени прозрачности в самом значке: при
+# укрупнении вчетверо их выходило шестнадцать, и сердце выглядело рваным.
+glyph = heart_glyph((255, 0, 0))
+shades = {glyph.get_at((x, y))[3]
+          for x in range(glyph.get_width()) for y in range(glyph.get_height())}
+
+# Внутри сердце сплошное: первая сборка оставляла посередине вмятину — там,
+# где остриё сходилось с долями в одну точку
+body = min(glyph.get_at((x, y))[3] for x in range(8, 20) for y in range(8, 16))
+
+print(f"  сердце: ступеней прозрачности {len(shades)}, самая тусклая точка "
+      f"внутри {body}")
+if len(shades) < 40:
+    problems.append(f"края сердца рваные: ступеней всего {len(shades)}")
+if body < 250:
+    problems.append(f"внутри сердца просвет: самая тусклая точка {body}")
 
 sys.exit(report("текстовые экраны", problems))
