@@ -8,6 +8,7 @@
 Меряем: текст не вылезает за подложку, колонка стоит по середине, прокрутка
 доходит до последней строки, а место чтения переживает изменение размера.
 """
+import itertools
 import os
 import sys
 
@@ -302,11 +303,42 @@ shades = {glyph.get_at((x, y))[3]
 # где остриё сходилось с долями в одну точку
 body = min(glyph.get_at((x, y))[3] for x in range(8, 20) for y in range(8, 16))
 
+# И контур у него выпуклый: ниже самого широкого места сердце обязано только
+# сужаться. Пока оно складывалось из кругов и острия, доля успевала сузиться
+# прежде, чем её подхватывало плечо, — с обоих боков оставалась ступенька, и
+# значок читался рваным.
+rows = []
+for y in range(glyph.get_height()):
+    spots = [x for x in range(glyph.get_width()) if glyph.get_at((x, y))[3] > 128]
+    rows.append(max(spots) - min(spots) + 1 if spots else 0)
+
+# Считаем от последней строки в самом широком месте: у макушки одна ширина
+# держится несколько строк по самой природе сердца
+widest = len(rows) - 1 - rows[::-1].index(max(rows))
+steps = [y for y in range(widest + 1, len(rows)) if rows[y] > rows[y - 1]]
+
+# Ниже самого широкого места бок не должен вставать отвесно: у склейки из
+# кругов и острия там на четыре строки подряд держалась одна ширина
+flat = max((sum(1 for _ in run) for _width, run in
+            itertools.groupby(rows[widest + 1:])), default=0)
+
+# И край такой же мягкий, как был у картинки: у неё по краю 103
+# полупрозрачные точки, у резко обрезанного значка — семь десятков
+soft = sum(1 for x in range(glyph.get_width()) for y in range(glyph.get_height())
+           if 20 < glyph.get_at((x, y))[3] < 235)
+
 print(f"  сердце: ступеней прозрачности {len(shades)}, самая тусклая точка "
-      f"внутри {body}")
+      f"внутри {body}, ширина по строкам {max(rows)} -> {rows[-1]}, "
+      f"отвесный бок {flat} строк, мягких точек по краю {soft}")
 if len(shades) < 40:
     problems.append(f"края сердца рваные: ступеней всего {len(shades)}")
+if flat > 3:
+    problems.append(f"бок сердца отвесен на {flat} строк подряд")
+if soft < 90:
+    problems.append(f"край сердца жёстче, чем был у картинки: мягких точек {soft}")
 if body < 250:
     problems.append(f"внутри сердца просвет: самая тусклая точка {body}")
+if steps:
+    problems.append(f"на контуре сердца ступенька: строки {steps} шире соседних сверху")
 
 sys.exit(report("текстовые экраны", problems))

@@ -2,6 +2,8 @@
 
 Всё рисуется на холсте в его координатах и про окно ничего не знает.
 """
+import math
+
 import pygame
 
 from .assets import load_image, custom_font, fit_size, get_font
@@ -176,20 +178,37 @@ ARROW_SCALE = 4
 #: жёлтой подсветкой она такая же тёмная, как под белым.
 ARROW_EDGE = 3
 
-#: Сердце на кнопке «Сказать спасибо»: рамка, в которую оно вписано, и три
-#: доли этой рамки — радиус верхней доли, где стоит её центр и на какой
-#: высоте начинается остриё. Сняты с картинки thank.png, которую сердце
-#: заменило: там оно 28×26, и построенное совпадает с ним на 97 процентов.
+#: Сердце на кнопке «Сказать спасибо»: рамка, в которую оно вписано. Снята с
+#: картинки thank.png, которую сердце заменило.
 HEART_SIZE = (28, 26)
-HEART_LOBE = 0.26
-HEART_CENTRE = 1.05
-HEART_SHOULDER = 0.48
 
-#: Во сколько раз крупнее сердце рисуется перед сжатием. Больше, чем у
-#: галочки: у той края почти отвесные, а у сердца они круглые, и вчетверо
-#: давало всего шестнадцать ступеней прозрачности — края выходили рваными.
-#: Двенадцать дают шестьдесят, дальше прибавка на глаз уже не видна.
+#: Во сколько раз крупнее сердце рисуется перед сжатием и насколько лист
+#: размывается перед ним. Размытие в четыре пикселя на укрупнённом листе —
+#: это треть пикселя на готовом значке: ровно столько же полупрозрачных точек
+#: по краю, сколько было у картинки. Без него край выходит резче, чем у неё:
+#: её уменьшали из крупного оригинала, и она мягкая.
 HEART_SCALE = 12
+HEART_SOFT = 4
+
+#: На сколько отрезков делить контур. Сердце ведётся одной кривой, а не
+#: складывается из кругов и острия: у склейки контур не был выпуклым — доля
+#: успевала сузиться прежде, чем его подхватывало плечо, и с обоих боков
+#: оставалась ступенька, из-за которой значок читался рваным.
+HEART_STEPS = 360
+
+
+def heart_curve(step):
+    """Точка контура сердца: та самая кривая из учебника"""
+    turn = 2 * math.pi * step / HEART_STEPS
+
+    return (16 * math.sin(turn) ** 3,
+            -(13 * math.cos(turn) - 5 * math.cos(2 * turn)
+              - 2 * math.cos(3 * turn) - math.cos(4 * turn)))
+
+
+#: Границы кривой: по ним она и вписывается в рамку любого размера
+HEART_BOUNDS = [(min(values), max(values)) for values in
+                zip(*(heart_curve(step) for step in range(HEART_STEPS)))]
 
 #: Готовые значки по цвету, стороне и размеру: их всего несколько, а
 #: пересобирать их каждый кадр — это сжатие вчетверо на каждый
@@ -202,23 +221,17 @@ def heart_glyph(colour, size=HEART_SIZE):
     key = (tuple(colour), size)
     if key not in _heart_glyphs:
         width, height = (side * HEART_SCALE for side in size)
-        lobe = width * HEART_LOBE
         sheet = pygame.Surface((width, height), pygame.SRCALPHA)
 
-        middle = lobe * HEART_CENTRE
-        for spot in (lobe, width - lobe):
-            pygame.draw.circle(sheet, colour, (spot, middle), lobe)
+        (left, right), (top, bottom) = HEART_BOUNDS
+        stretch = ((width - 1) / (right - left), (height - 1) / (bottom - top))
 
-        shoulder = height * HEART_SHOULDER
-        pygame.draw.polygon(sheet, colour, [(0, shoulder), (width / 2, height - 1),
-                                            (width - 1, shoulder)])
+        pygame.draw.polygon(sheet, colour, [
+            ((x - left) * stretch[0], (y - top) * stretch[1])
+            for x, y in (heart_curve(step) for step in range(HEART_STEPS))])
 
-        # Между долями и остриём остаётся ямка: доли смыкаются выше, чем
-        # начинается плечо, и посередине сверху сквозила дырка. Закрываем её
-        # прямоугольником, а не треугольником: у того острие сходилось с
-        # плечом в одну точку, и на этом месте оставалась вмятина.
-        pygame.draw.rect(sheet, colour, (lobe, middle, width - 2 * lobe,
-                                         shoulder - middle + 1))
+        if HEART_SOFT:  # с нулевым радиусом gaussian_blur отдаёт пустой лист
+            sheet = pygame.transform.gaussian_blur(sheet, HEART_SOFT)
 
         _heart_glyphs[key] = pygame.transform.smoothscale(sheet, size)
 
