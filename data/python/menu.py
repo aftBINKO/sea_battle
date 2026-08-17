@@ -49,14 +49,13 @@ BAND_COLOR = (0, 0, 0, 128)
 BAND_HEIGHT = 50
 BAND_HOLE = 250
 
-#: Карусель: кнопка, шаг между кнопками и кегль подписи. Размеры сняты с
-#: ленты buttons.png, которую она заменила: там восемь кнопок 250×50 с рамкой
-#: в три пикселя, разложенных через полсотни пикселей. Подпись у каждой была
-#: набрана своим кеглем — виджет подбирает его сам, лишь бы влезла.
+#: Карусель: размер кнопки и шаг между кнопками. Сняты с ленты buttons.png,
+#: которую она заменила: там восемь кнопок 250×50 с рамкой в три пикселя,
+#: разложенных через полсотни пикселей. Подпись у каждой была набрана своим
+#: кеглем; теперь кегль общий с остальными кнопками игры — draw.BUTTON_TEXT.
 CAROUSEL_WIDTH = 250
 CAROUSEL_HEIGHT = 50
 CAROUSEL_STEP = 300
-CAROUSEL_TEXT = 56
 
 #: Рамка вокруг выбранной кнопки — вместо картинки frame_6.png: жёлтый
 #: прямоугольник в пиксель толщиной, ровно по вырезу полосы
@@ -222,8 +221,7 @@ class Menu(Screen):
 
     def add_sprites(self):
         """Что стоит в меню: карусель кнопок, полоса с вырезом и рамка выреза"""
-        self.buttons = [Button(caption, width=CAROUSEL_WIDTH, height=CAROUSEL_HEIGHT,
-                               size=CAROUSEL_TEXT)
+        self.buttons = [Button(caption, width=CAROUSEL_WIDTH, height=CAROUSEL_HEIGHT)
                         for _action, caption in self.CAROUSEL]
 
         self.band = pygame.sprite.Sprite()
