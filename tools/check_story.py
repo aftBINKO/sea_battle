@@ -70,9 +70,10 @@ for number, mode, buttons in (("5", "normal", 1), ("8", "choice", 2), ("8b", "te
     # упирается в начало, и подмену там было бы не видно
     if mission.anchor != 0:
         bad.append(f"прокрутка осталась на слове {mission.anchor}")
-    # Спрайтов ровно столько же: крестик и кнопки нового режима
-    if len(mission.sprites) != buttons + 1:
-        bad.append(f"спрайтов {len(mission.sprites)} вместо {buttons + 1}")
+    # Спрайт на экране один — крестик: кнопки рисуются, а не лежат в группе,
+    # и от прошлого режима в ней ничего не остаётся
+    if len(mission.sprites) != 1:
+        bad.append(f"спрайтов {len(mission.sprites)} вместо одного крестика")
 
     print(f"  задание {number}: режим {mission.mode}, кнопок {found}, "
           f"строка {mission.row}, слово {mission.anchor}"

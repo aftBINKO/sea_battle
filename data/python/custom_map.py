@@ -337,9 +337,6 @@ class Customization(Screen):
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
 
-    #: Крестик у расстановки стоит выше обычного
-    close_offset = (100, 30)
-
     def __init__(self, screen, fps, path, theme):
         self.path = path
 

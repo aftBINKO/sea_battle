@@ -394,9 +394,6 @@ class GameOver(Screen):
 
 
 class PlayWithBot(Screen):
-    #: Крестик в бою стоит выше и правее обычного
-    close_offset = (75, 30)
-
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
@@ -764,9 +761,15 @@ BUTTON_GAP = 20
 #: обрезается по той же черте — держим в одном месте, чтобы они не разошлись.
 MISSION_TITLE = 50
 
+#: Цвета кнопок задания и ширина каждой, когда их две: сняты с картинок,
+#: которые они заменили
+PLAY_COLOR = (255, 255, 255)
+SURRENDER_COLOR = (255, 0, 0)
+CHOICE_WIDTH = 150
+
 #: Плашка со сложностью и наградой. Размер и кегль постоянные: кнопки рядом
-#: нарисованы картинками и с холстом не растут, а растущая плашка оказывалась
-#: заметно крупнее кнопки «Играть».
+#: с холстом не растут, а растущая плашка оказывалась заметно крупнее
+#: кнопки «Играть».
 INFO_SIZE = (310, 60)
 INFO_TEXT = 25
 
@@ -871,7 +874,7 @@ class Play(Screen):
 
         x = self.info_rect.right + BUTTON_GAP
         for button in buttons:
-            put_sprite(button, x, row.centery - button.rect.height // 2)
+            button.place(x, row.centery - button.rect.height // 2)
             x += button.rect.width + BUTTON_GAP
 
         self.info = self.info_texts(self.mission_file)
@@ -897,25 +900,21 @@ class Play(Screen):
         self.scroll_to(getattr(self, "anchor", 0))
 
     def add_buttons(self):
-        """Кнопки задания: их набор зависит от режима миссии"""
-        # Прежние убираем: экран переживает смену миссии, и кнопки от
-        # прошлого режима остались бы висеть поверх новых
-        for button in (getattr(self, "play", None), getattr(self, "surrender", None)):
-            if button is not None:
-                button.kill()
+        """Кнопки задания: их набор зависит от режима миссии.
 
+        Заводятся заново на каждую сборку: экран переживает смену миссии, а
+        вместе с ней меняется и набор кнопок.
+        """
         self.play = self.surrender = None
 
         if self.mode == "normal":
-            self.play = pg.sprite.Sprite()
-            create_sprite(self.play, "play.png", 0, 0, self.sprites)
+            self.play = Button("Играть", PLAY_COLOR)
 
         elif self.mode == "choice":
-            self.surrender = pg.sprite.Sprite()
-            create_sprite(self.surrender, "surrender.png", 0, 0, self.sprites)
-
-            self.play = pg.sprite.Sprite()
-            create_sprite(self.play, "play_mini.png", 0, 0, self.sprites)
+            # Вдвоём во всю ширину они не встали бы: миссия с выбором даёт
+            # обеим по узкой кнопке
+            self.surrender = Button("Сдаться", SURRENDER_COLOR, width=CHOICE_WIDTH)
+            self.play = Button("Играть", PLAY_COLOR, width=CHOICE_WIDTH)
 
     def wrap(self):
         """Разбить текст задания на строки по ширине окна.
@@ -1014,11 +1013,11 @@ class Play(Screen):
         """Кнопки миссии и прокрутка текста"""
         if event.type == pg.MOUSEBUTTONDOWN:
             if event.button == 1:
-                if self.play is not None and self.play.rect.collidepoint(event.pos):
+                if self.play is not None and self.play.hit(event.pos):
                     play_sound(self.enter)
                     self.close(self.reward())
 
-                elif self.surrender is not None and self.surrender.rect.collidepoint(event.pos):
+                elif self.surrender is not None and self.surrender.hit(event.pos):
                     self.close(self.surrender_mission())
 
                 else:
@@ -1039,6 +1038,10 @@ class Play(Screen):
             self.scrollbar.release()
 
         elif event.type == pg.MOUSEMOTION:
+            for button in (self.play, self.surrender):
+                if button is not None:
+                    button.track(event.pos)
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)
@@ -1086,6 +1089,10 @@ class Play(Screen):
                 draw_panel(self.screen, sprite.rect.inflate(24, 24), radius=12)
 
         self.sprites.draw(self.screen)
+
+        for button in (self.play, self.surrender):
+            if button is not None:
+                button.paint(self.screen)
 
         if self.mode != "text":
             draw_panel(self.screen, self.info_rect, INFO_COLOR, radius=12)
