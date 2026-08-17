@@ -339,13 +339,22 @@ class Settings(Screen):
 
         # Стрелки стоят у строк открытого раздела; прочие рисовать незачем.
         #
-        # Середину строки берём у значения, а не у клетки: шрифт значений
-        # сидит в своей строке выше шрифта подписей, и стрелка, поставленная
-        # по клетке, оказывалась на семь пикселей ниже текста, который она
-        # переключает. Меряем по образцу, а не числом: поменяется шрифт —
-        # поедет и середина.
-        sample = get_font(custom_font(2), 50).render("0", True, (255, 255, 255))
-        middle = sample.get_bounding_rect().centery
+        # Подпись и значение набраны разными шрифтами, а клались от одного
+        # верха — при подъёме 43 и 36 буквы вставали на линиях в семи
+        # пикселях друг от друга, и значение висело над своей подписью.
+        # Считаем от общей линии шрифта: чей подъём меньше, того и опускаем.
+        fonts = {face: get_font(custom_font(face), 50) for face in (1, 2)}
+        self.baseline = max(font.get_ascent() for font in fonts.values())
+        self.text_top = {face: self.baseline - font.get_ascent()
+                         for face, font in fonts.items()}
+
+        # Стрелку ставим по середине строчного ящика значения, а не по клетке:
+        # по клетке она оказывалась ещё ниже. Ящик, а не буквы показанного
+        # значения: по буквам выходит точнее, но стрелка тогда дёргалась бы
+        # при перелистывании — у «Нормального» хвост «р» тянет середину вниз,
+        # у «Лёгкого» хвоста нет. Ящик считает и подъём, и спуск, поэтому
+        # ложится между теми и другими.
+        middle = self.text_top[2] + (fonts[2].get_ascent() - fonts[2].get_descent()) // 2
 
         for index, name in enumerate(self.shown()):
             for side, column in (("left", self.ARROW_LEFT), ("right", self.ARROW_RIGHT)):
@@ -696,9 +705,9 @@ class Settings(Screen):
             caption, value, caption_color, value_color = rows[name]
 
             text.append([caption, self.caption_colour(index, name, caption_color),
-                         self.rows_x, self.row(index), 50, 1])
+                         self.rows_x, self.row(index) + self.text_top[1], 50, 1])
             text.append([value, value_color, self.rows_x + self.VALUE_COLUMN,
-                         self.row(index), 50, 2])
+                         self.row(index) + self.text_top[2], 50, 2])
 
         # Полоса разделов: открытый белый и подчёркнут, закрытый серый
         for index, (rect, (title, _names)) in enumerate(zip(self.tabs, self.TABS)):

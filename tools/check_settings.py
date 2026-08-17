@@ -225,31 +225,89 @@ if lit != HIGHLIGHT or plain == HIGHLIGHT:
 # сидит в своей строке выше шрифта подписей, поэтому стрелка, поставленная по
 # клетке строки, оказывалась на семь пикселей ниже текста.
 #
-# Сверяем верх букв с верхом галочки: середина у строки с «р» или «у» уезжает
-# вниз на весь выносной элемент, а стрелка на хвосты не равняется.
+# Стрелку ставят раз при сборке, а значение перелистывают без неё, поэтому
+# меряем не только то, что показано сейчас: прогоняем каждую строку по всем
+# её значениям. Хвост «р» тянет середину слова вниз, «Окно» без хвостов
+# сидит выше — стрелка обязана лечь между ними, а не за одним из них.
 print()
 sheet = pygame.Surface((ARROW_SIZE, ARROW_SIZE), pygame.SRCALPHA)
 draw_arrow(sheet, sheet.get_rect(), 1, (255, 255, 255))
-head = min(y for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)
-           if sheet.get_at((x, y))[3] > 128 and sum(sheet.get_at((x, y))[:3]) / 3 > 128)
+lit = [y for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)
+       if sheet.get_at((x, y))[3] > 128 and sum(sheet.get_at((x, y))[:3]) / 3 > 128]
+head = (min(lit) + max(lit)) / 2
+
+#: Насколько середина галочки может разойтись с серединой букв значения
+SKEW = 3
+
+#: Линия шрифта, общая для подписи и значения: их набирают разными шрифтами с
+#: разным подъёмом, и от одного верха буквы вставали на разной высоте. Считаем
+#: её здесь заново, а не берём у экрана.
+BASE = max(get_font(custom_font(face), 50).get_ascent() for face in (1, 2))
+VALUE_TOP = BASE - get_font(custom_font(2), 50).get_ascent()
 
 skew = []
-for index, name in enumerate(page.shown()):
-    if not page.adjustable(name):
-        continue  # у неизменяемой строки стрелок и не рисуют
+worst = (0, "")
 
-    _caption, value, _colour, _value_colour = page.texts()[name]
-    line = get_font(custom_font(2), 50).render(value, True, (255, 255, 255))
-    top = page.row(index) + line.get_bounding_rect().top
+for tab in range(len(Settings.TABS)):
+    page.tab = tab
+    page.build()
 
-    for side in ("left", "right"):
-        off = page.arrows[f"{side}_{name}"].y + head - top
-        if abs(off) > 2:
-            skew.append(f"{side}_{name} ниже верха букв на {off}")
+    for index, name in enumerate(page.shown()):
+        if not page.adjustable(name):
+            continue  # у неизменяемой строки стрелок и не рисуют
 
-print(f"  верх стрелок против верха значений: "
-      f"{'вровень' if not skew else '; '.join(skew)}")
-problems.extend(skew)
+        for _step in range(len(getattr(page, f"values_{name}"))):
+            page.cycle(name, 1)
+            value = page.texts()[name][1]
+            box = get_font(custom_font(2), 50).render(
+                value, True, (255, 255, 255)).get_bounding_rect()
+            middle = page.row(index) + VALUE_TOP + (box.top + box.bottom - 1) / 2
+
+            for side in ("left", "right"):
+                off = page.arrows[f"{side}_{name}"].y + head - middle
+                if abs(off) > abs(worst[0]):
+                    worst = (off, f"{name} = {value!r}")
+                if abs(off) > SKEW:
+                    skew.append(f"{side}_{name} при {value!r} мимо середины на {off:+.1f}")
+
+print(f"  стрелки против значений: дальше всего {worst[1]} — на {worst[0]:+.1f} px "
+      f"(допуск {SKEW})")
+problems.extend(sorted(set(skew)))
+
+# А сама общая линия — на экране, а не в расчётах. Гасим фон и смотрим, где
+# кончаются буквы: у «FPS:» и «60» выносных нет, поэтому обе строки обязаны
+# упереться в одну высоту. Прежде значение висело на семь пикселей выше своей
+# подписи — два шрифта клались от одного верха при разном подъёме.
+page.tab = 1
+page.build()
+page.fon = pygame.Surface(page.size)
+canvas.fill((0, 0, 0))
+page.paint()
+
+fps_row = page.shown().index("fps")
+fps_caption, fps_value = page.texts()["fps"][:2]
+
+
+def letters_bottom(left, line, face):
+    """Где кончаются буквы этой строки — по её собственной ширине.
+
+    Полосу берём в ширину самих букв и в высоту одной строки: рядом стоят и
+    стрелка, и следующая строка, а они выше и ниже.
+    """
+    width = get_font(custom_font(face), 50).size(line)[0]
+    top, bottom = page.row(fps_row) - 5, page.row(fps_row) + page.step - 5
+    spots = [y for x in range(left, left + width) for y in range(top, bottom)
+             if sum(canvas.get_at((x, y))[:3]) / 3 > 110]
+
+    return max(spots) if spots else None
+
+
+caption = letters_bottom(page.rows_x, fps_caption, 1)
+value = letters_bottom(page.rows_x + page.VALUE_COLUMN, fps_value, 2)
+
+print(f"  «FPS:» кончается на {caption}, «60» на {value}")
+if caption is None or value is None or abs(caption - value) > 1:
+    problems.append(f"подпись и значение на разных линиях: {caption} против {value}")
 
 # Стрелка под мышью жёлтая, отвели мышь — снова белая
 arrow = page.arrows["right_fps"]
