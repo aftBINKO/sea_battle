@@ -6,8 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, ARROW_SIZE, CONTENT_WIDTH, HIGHLIGHT, TEXT_SIZE, scroll_width, \
-    Scrollbar, TextScroll
+    draw_arrow, ARROW_SIZE, Button, CONTENT_WIDTH, HIGHLIGHT, TEXT_SIZE, \
+    scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
 from .saves import format_xp, get_values, extract_files, package
@@ -49,6 +49,26 @@ BAND_COLOR = (0, 0, 0, 128)
 BAND_HEIGHT = 50
 BAND_HOLE = 250
 
+#: Карусель: кнопка, шаг между кнопками и кегль подписи. Размеры сняты с
+#: ленты buttons.png, которую она заменила: там восемь кнопок 250×50 с рамкой
+#: в три пикселя, разложенных через полсотни пикселей. Подпись у каждой была
+#: набрана своим кеглем — виджет подбирает его сам, лишь бы влезла.
+CAROUSEL_WIDTH = 250
+CAROUSEL_HEIGHT = 50
+CAROUSEL_STEP = 300
+CAROUSEL_TEXT = 56
+
+#: Рамка вокруг выбранной кнопки — вместо картинки frame_6.png: жёлтый
+#: прямоугольник в пиксель толщиной, ровно по вырезу полосы
+CAROUSEL_FRAME = (255, 255, 0)
+CAROUSEL_BORDER = 1
+
+#: Скорость карусели в пикселях за секунду. Раньше она ехала на 150 пикселей
+#: за кадр: при 120 кадрах вчетверо быстрее, чем при 30. Столько же и выходит
+#: при шестидесяти — привычная скорость сохранена, но теперь она одна на все
+#: частоты.
+CAROUSEL_SPEED = 9000
+
 
 def band_surface(width):
     """Полоса с вырезом посередине"""
@@ -70,6 +90,21 @@ def arrow_offset():
 
 class Menu(Screen):
     """Главное меню"""
+
+    #: Кнопки карусели по порядку: чем экран отвечает и как кнопка подписана.
+    #: Последняя закрывает игру, поэтому ответа у неё нет. Подписи набраны
+    #: прописными: строчные этот шрифт рисует капителью, помельче.
+    #:
+    #: Раньше подписи лежали лентой buttons.png — 2350×50 ровно на восемь
+    #: кнопок, и девятой в неё было не вписаться, не перерисовав картинку.
+    CAROUSEL = (("Play", "ИГРАТЬ"),
+                ("Play_With_Bot", "ИГРА ПРОТИВ БОТА"),
+                ("Farm", "ДОБЫЧА"),
+                ("Settings", "НАСТРОЙКИ"),
+                ("Achievements", "ДОСТИЖЕНИЯ"),
+                ("Statistic", "СТАТИСТИКА"),
+                ("Instruction", "ОБУЧЕНИЕ"),
+                (None, "ВЫХОД"))
 
     sound_screensaver = os.path.join("data", os.path.join("sound", "screensaver.wav"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -161,7 +196,7 @@ class Menu(Screen):
         self.band.image = band_surface(self.size[0])
         self.band.rect = self.band.image.get_rect(topleft=(0, band_y))
 
-        put_sprite(self.frame, self.size[0] / 2 - 125, band_y)
+        self.frame.topleft = (self.size[0] / 2 - CAROUSEL_WIDTH / 2, band_y)
         if self.title_sprite is not None:
             put_sprite(self.title_sprite, self.size[0] - 100, self.size[1] - 100)
 
@@ -186,17 +221,17 @@ class Menu(Screen):
         self.update()
 
     def add_sprites(self):
-        """Спрайты меню в порядке отрисовки: карусель, полоса, рамка, стрелка"""
-        self.buttons = pygame.sprite.Sprite()
-        create_sprite(self.buttons, "buttons.png", 0, 0, self.sprites)
+        """Что стоит в меню: карусель кнопок, полоса с вырезом и рамка выреза"""
+        self.buttons = [Button(caption, width=CAROUSEL_WIDTH, height=CAROUSEL_HEIGHT,
+                               size=CAROUSEL_TEXT)
+                        for _action, caption in self.CAROUSEL]
 
         self.band = pygame.sprite.Sprite()
         self.band.image = band_surface(self.size[0])
         self.band.rect = self.band.image.get_rect()
         self.sprites.add(self.band)
 
-        self.frame = pygame.sprite.Sprite()
-        create_sprite(self.frame, "frame_6.png", 0, 0, self.sprites)
+        self.frame = pygame.Rect(0, 0, CAROUSEL_WIDTH, CAROUSEL_HEIGHT)
 
         #: Подсказка «карусель ниже»: клетка, в которой её рисуют
         self.down_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
@@ -215,31 +250,26 @@ class Menu(Screen):
             create_sprite(self.title_sprite, picture, 0, 0, self.sprites)
 
         #: Карусель едет к позиции выбранной кнопки; x — где она сейчас
-        self.x = 300 * self.n
-        self.left = self.right = False
+        self.x = CAROUSEL_STEP * self.n
 
         #: Стрелки прокрутки по бокам выреза
         self.left_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
         self.right_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
 
     def update(self):
-        """Довезти карусель до выбранной кнопки и разложить стрелки"""
-        if self.right:
-            if self.x < (300 * self.n) - 1:
-                self.x += 150
-            else:
-                self.x += 1  # корректировка
-                self.right = False
-
-        if self.left:
-            if self.x > (300 * self.n) + 1:
-                self.x -= 150
-            else:
-                self.x -= 1
-                self.left = False
+        """Довезти карусель до выбранной кнопки и разложить всё, что едет"""
+        # Путь считаем от времени, а не от числа кадров: по 150 пикселей за
+        # кадр карусель на 120 кадрах приезжала вчетверо быстрее, чем на 30
+        target = CAROUSEL_STEP * self.n
+        if self.x != target:
+            step = CAROUSEL_SPEED * self.clock.get_time() / 1000
+            self.x += min(step, abs(target - self.x)) * (1 if target > self.x else -1)
 
         band_y = self.size[1] - tuned(self.size[1], 200, 300)
-        put_sprite(self.buttons, self.size[0] / 2 - 125 - self.x, band_y)
+        left = self.size[0] / 2 - CAROUSEL_WIDTH / 2 - self.x
+        for index, button in enumerate(self.buttons):
+            button.place(left + CAROUSEL_STEP * index, band_y)
+
         self.down_arrow.topleft = (self.size[0] / 2 - 25,
                                    self.size[1] - (self.base - arrow_offset()))
 
@@ -253,11 +283,13 @@ class Menu(Screen):
         return self.n - 1 >= 0 if step < 0 else self.n + 1 <= len(self.actions)
 
     def turn(self, step):
-        """Пролистнуть карусель на кнопку влево или вправо"""
-        if step < 0 and self.able(-1):
-            self.x, self.left, self.n = 300 * self.n + 1, True, self.n - 1
-        elif step > 0 and self.able(1):
-            self.x, self.right, self.n = 300 * self.n - 1, True, self.n + 1
+        """Пролистнуть карусель на кнопку влево или вправо.
+
+        Двигать саму карусель не надо: update довезёт её до выбранной
+        кнопки, откуда бы она ни начала — хоть с середины прошлого хода.
+        """
+        if self.able(step):
+            self.n += 1 if step > 0 else -1
 
     def choose(self):
         """Нажали на кнопку в вырезе: уходим в выбранный режим"""
@@ -286,7 +318,7 @@ class Menu(Screen):
                         self.sound.play()
                         self.close("Titles")
 
-                    elif self.frame.rect.collidepoint(event.pos):
+                    elif self.frame.collidepoint(event.pos):
                         self.choose()
 
                 elif event.button == 4:
@@ -295,6 +327,11 @@ class Menu(Screen):
                     self.turn(1)
 
             elif event.type == pygame.MOUSEMOTION:
+                # Нажимается только та кнопка, что стоит в вырезе, — её одну
+                # и подсвечиваем
+                for index, button in enumerate(self.buttons):
+                    button.hover = index == self.n and self.frame.collidepoint(event.pos)
+
                 # Стрелка под мышью желтеет; за краем списка её нет, и
                 # подсвечивать пустое место не за что
                 self.pointed = next(
@@ -324,7 +361,14 @@ class Menu(Screen):
     def paint(self):
         """Меню"""
         self.screen.blit(self.fon, (0, 0))
+
+        # Карусель едет под полосой и видна только в её вырезе, поэтому
+        # рисуется до неё; рамка выреза — поверх всего
+        for button in self.buttons:
+            button.paint(self.screen)
+
         self.sprites.draw(self.screen)
+        pygame.draw.rect(self.screen, CAROUSEL_FRAME, self.frame, CAROUSEL_BORDER)
 
         draw_arrow(self.screen, self.down_arrow, 1, (255, 255, 255), vertical=True)
         for step, cell in ((-1, self.left_arrow), (1, self.right_arrow)):

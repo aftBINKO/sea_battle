@@ -13,7 +13,8 @@ from harness import Done, make_menu, patch_events, report, resize, start
 import pygame
 
 from data.python import menu as menu_module
-from data.python.draw import arrow_glyph, draw_arrow, ARROW_SIZE, HIGHLIGHT
+from data.python.menu import CAROUSEL_STEP
+from data.python.draw import arrow_glyph, draw_arrow, ARROW_SIZE, BUTTON_BORDER, HIGHLIGHT
 
 path, canvas = start({"mission": "5"})
 frame = [0]
@@ -235,7 +236,7 @@ print()
 for width in (1366, 2048, 2560):
     resize(width)
     page = show(1)
-    cutout = page.frame.rect
+    cutout = page.frame
     left, right, hint = page.left_arrow, page.right_arrow, page.down_arrow
 
     places = []
@@ -249,5 +250,60 @@ for width in (1366, 2048, 2560):
     print(f"  {width}: вырез {tuple(cutout)}, стрелки {left.right}|{right.left}, "
           f"подсказка {hint.centerx} — {'вплотную' if not places else '; '.join(places)}")
     problems.extend(places)
+
+# Кнопки карусели: подпись у каждой своя и целиком внутри рамки. Раньше все
+# восемь лежали лентой buttons.png 2350×50 — подписи в исходнике было не
+# найти, девятой кнопке в ленту не влезть, а подогнать кегль под рамку некому.
+print()
+resize(1366)
+page = show(0)
+
+fat = []
+for button, (_action, caption) in zip(page.buttons, type(page).CAROUSEL):
+    ink = button.font.render(caption, True, (255, 255, 255)).get_bounding_rect()
+    room = (button.rect.width - 2 * BUTTON_BORDER, button.rect.height - 2 * BUTTON_BORDER)
+
+    if button.caption != caption:
+        fat.append(f"{caption!r} подписана как {button.caption!r}")
+    if ink.width > room[0] or ink.height > room[1]:
+        fat.append(f"{caption!r}: подпись {ink.size} в рамке {room}")
+
+print(f"  подписи кнопок: {len(page.buttons)} штук, самая высокая "
+      f"{max(button.font.render(c, True, (255, 255, 255)).get_bounding_rect().height for button, (_a, c) in zip(page.buttons, type(page).CAROUSEL))} px"
+      f"{' — ' + '; '.join(fat) if fat else ''}")
+problems.extend(fat)
+
+# Кнопка в вырезе — та, что выбрана: по ней и кликают
+page = show(2)
+page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=page.frame.center))
+
+print(f"  клик по вырезу на кнопке 2: {page.outcome!r}")
+if page.outcome != type(page).CAROUSEL[2][0]:
+    problems.append(f"клик по вырезу вернул {page.outcome!r}")
+
+# Карусель едет по времени, а не по кадрам: на 150 пикселей за кадр она при
+# 120 кадрах приезжала вчетверо быстрее, чем при 30.
+#
+# Гоним её через весь список, а не на соседнюю кнопку: соседнюю она проходит
+# за кадр-другой, и весь замер оказывается про округление последнего кадра, а
+# не про скорость.
+speed = {}
+for fps in (30, 120):
+    page = show(0)
+    page.n = len(page.actions)
+    page.clock = type("Часы", (), {"get_time": lambda self, ms=1000 // fps: ms})()
+
+    far = CAROUSEL_STEP * page.n
+    frames = 0
+    while page.x < far and frames < 20 * fps:
+        page.update()
+        frames += 1
+
+    speed[fps] = far / (frames / fps)
+
+print(f"  скорость карусели: при 30 кадрах {speed[30]:.0f} px/с, "
+      f"при 120 — {speed[120]:.0f} px/с")
+if min(speed.values()) / max(speed.values()) < 0.9:
+    problems.append(f"скорость карусели зависит от кадров: {speed}")
 
 sys.exit(report("карусель меню", problems))

@@ -92,6 +92,10 @@ BUTTON_TEXT = 30
 BUTTON_PAD = 20
 BUTTON_BORDER = 3
 
+#: Сколько остаётся между подписью и рамкой по высоте. Столько же оставляли
+#: подписи на ленте карусели: самая высокая занимала 42 пикселя из 50.
+BUTTON_INSET = 2
+
 #: Насколько прозрачна погашенная кнопка и насколько густа заливка под мышью
 BUTTON_DIM = 70
 BUTTON_HOVER = 40
@@ -249,15 +253,32 @@ class Button:
             width = max(BUTTON_WIDTH, self.font.size(caption)[0] + BUTTON_PAD * 2)
         else:
             # Подпись длиннее кнопки иначе вылезла бы за рамку
-            self.font = get_font(custom_font(face),
-                                 fit_size(caption, custom_font(face), size,
-                                          width - BUTTON_PAD * 2, minimum=12))
+            self.font = self.fitted(caption, face, size, width, height)
 
         self.rect = pygame.Rect(0, 0, width, height)
 
         #: Нажимается ли кнопка сейчас и стоит ли на ней мышь
         self.active = True
         self.hover = False
+
+    @staticmethod
+    def fitted(caption, face, size, width, height):
+        """Шрифт, которым подпись влезает в кнопку — и в ширину, и в высоту.
+
+        По ширине подбирает fit_size, а высоту приходится мерить самим: в
+        кнопку 250×50 подпись кеглем 56 входит по ширине, но «НАСТРОЙКИ»
+        поднимают краткую над «Й» и вылезают за рамку сверху и снизу. Раньше
+        этого не случалось: кнопки набирали кеглем 30 при высоте 50.
+        """
+        path = custom_font(face)
+        size = fit_size(caption, path, size, width - BUTTON_PAD * 2, minimum=12)
+        room = height - 2 * BUTTON_BORDER - BUTTON_INSET
+
+        while size > 12 and get_font(path, size).render(
+                caption, True, (255, 255, 255)).get_bounding_rect().height > room:
+            size -= 1
+
+        return get_font(path, size)
 
     def place(self, x, y):
         """Поставить кнопку левым верхним углом сюда"""
@@ -269,10 +290,8 @@ class Button:
         Нужна там, где место под кнопку зависит от размера окна: в опасной
         зоне на узком холсте пара кнопок иначе не помещается рядом.
         """
-        self.font = get_font(custom_font(self.face),
-                             fit_size(self.caption, custom_font(self.face), self.size,
-                                      width - BUTTON_PAD * 2, minimum=12))
         self.rect.size = (width, height or self.rect.height)
+        self.font = self.fitted(self.caption, self.face, self.size, *self.rect.size)
 
     def hit(self, position):
         """Попадает ли клик в кнопку; погашенная не нажимается"""
