@@ -1083,9 +1083,9 @@ class Play(Screen):
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)
 
-        # Приборная панель пёстрая, и крестик с кнопками на ней терялись:
-        # под каждую кладём тёмную подложку
-        for sprite in (self.close_button, self.surrender, self.play):
+        # Приборная панель пёстрая, и кнопки на ней терялись: под каждую
+        # кладём тёмную подложку. Крестик носит свою с собой
+        for sprite in (self.surrender, self.play):
             if sprite is not None:
                 draw_panel(self.screen, sprite.rect.inflate(24, 24), radius=12)
 

@@ -99,11 +99,28 @@ CLOSE_SIZE = 50
 CLOSE_TEXT = 40
 CLOSE_BORDER = 1
 
+#: Подложка под крестиком: он стоит поверх чего угодно — заката, золотого
+#: кубка, приборной панели, — и на светлом сливался с фоном, особенно жёлтый
+#: под мышью. Кладём под него противоположную по светлоте подложку.
+CLOSE_PLATE = 150
+CLOSE_RADIUS = 8
+
+
+def contrast(colour):
+    """Чёрное под светлым, белое под тёмным"""
+    light = sum(colour[:3]) / 3 > 128
+
+    return (0, 0, 0, CLOSE_PLATE) if light else (255, 255, 255, CLOSE_PLATE)
+
 
 def close_mark(colour, size=CLOSE_SIZE):
-    """Крестик: рамка и буква X её же цветом"""
+    """Крестик: подложка, рамка и буква X её же цветом"""
     mark = pygame.Surface((size, size), pygame.SRCALPHA)
-    pygame.draw.rect(mark, colour, mark.get_rect(), CLOSE_BORDER)
+
+    pygame.draw.rect(mark, contrast(colour), mark.get_rect(),
+                     border_radius=CLOSE_RADIUS)
+    pygame.draw.rect(mark, colour, mark.get_rect(), CLOSE_BORDER,
+                     border_radius=CLOSE_RADIUS)
 
     letter = get_font(custom_font(1), CLOSE_TEXT).render("X", True, colour)
     mark.blit(letter, letter.get_rect(center=mark.get_rect().center))

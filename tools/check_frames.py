@@ -99,15 +99,22 @@ from data.python.custom_map import Customization
 
 
 def cross_in_corner(name, page):
-    """Крестик стоит в одном и том же углу на всех экранах, где он есть"""
+    """Крестик в одном и том же углу и не сливается с фоном"""
     if page is None or page.close_button is None:
         return []
 
+    bad = []
     corner = (page.size[0] - CLOSE_CORNER[0], CLOSE_CORNER[1])
-    if page.close_button.rect.topleft == corner:
-        return []
+    if page.close_button.rect.topleft != corner:
+        bad.append(f"{name}: крестик в {page.close_button.rect.topleft}, ждали {corner}")
 
-    return [f"{name}: крестик в {page.close_button.rect.topleft}, ждали {corner}"]
+    # Под крестиком своя подложка: он стоит поверх чего угодно, и на светлом
+    # фоне сливался с ним — особенно жёлтый под мышью
+    plate = page.close_button.image.get_at((CLOSE_CORNER[1] // 2, CLOSE_CORNER[1] // 2))
+    if plate[3] == 0:
+        bad.append(f"{name}: под крестиком пусто, подложки нет")
+
+    return bad
 
 
 def spin(name, make, opens_itself=False):
