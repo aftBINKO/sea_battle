@@ -19,8 +19,6 @@ from threading import Thread
 class Settings(Screen):
     """Настройки"""
 
-    keys_hint = ("Стрелки — строка и значение, Tab — раздел, "
-                 "Enter — применить")
     # Список допустимых значений один на всю игру: его же проверяет
     # восстановление сохранений при запуске
     values_screensize = SETTING_VALUES["screensize"][0]
@@ -734,7 +732,6 @@ class Settings(Screen):
 class About(Screen):
     """Титры"""
 
-    keys_hint = "Стрелки, PgUp, PgDn, Home, End — листать"
 
     #: Enter закрывает наравне с Esc: экран только читается
     close_keys = (pygame.K_ESCAPE, pygame.K_RETURN)

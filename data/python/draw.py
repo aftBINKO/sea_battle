@@ -78,36 +78,6 @@ SCROLL_ARROW_DIM = (90, 90, 90)
 SCROLL_ARROW_SHAPE = (3.0 / 18, 6.6 / 18, 3.5 / 18)
 
 
-#: Подсказка о клавишах: кегль, цвет и на какой высоте от низа холста она
-#: стоит. Полосу под подложкой panel_rect оставляет свободной на всех
-#: экранах — там ей и место.
-#:
-#: Набрана словами, а не стрелками: в шрифтах игры нет ни стрелок, ни точки
-#: посередине — вместо них рисуется пустой прямоугольник.
-HINT_SIZE = 25
-HINT_COLOR = (200, 200, 200)
-HINT_BOTTOM = 25
-
-#: Под строкой — своя плашка: подсказка стоит поверх фона, а он бывает и
-#: дневным морем, и золотыми блёстками титульной. Ровно так же тонул крестик,
-#: пока ему не подложили подложку.
-HINT_PAD = (16, 4)
-HINT_RADIUS = 10
-
-
-def draw_hint(surface, size, text):
-    """Строка о клавишах — по середине холста, под подложкой экрана"""
-    if not text:
-        return
-
-    line = get_font(custom_font(2), HINT_SIZE).render(text, True, HINT_COLOR)
-    spot = line.get_rect(center=(size[0] // 2, size[1] - HINT_BOTTOM))
-
-    draw_panel(surface, spot.inflate(*(part * 2 for part in HINT_PAD)),
-               radius=HINT_RADIUS)
-    surface.blit(line, spot)
-
-
 def scroll_width(height):
     """Ширина полосы прокрутки на холсте такой высоты"""
     return tuned(height, *SCROLL_WIDTH)
