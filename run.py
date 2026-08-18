@@ -5,6 +5,7 @@ import pygame
 import os
 
 from datetime import datetime
+from functools import partial
 from sys import exit
 
 from data.python import storage
@@ -27,154 +28,71 @@ except ImportError:
     gamejolt = None
 
 
-def run():
-    """Запуск игры"""
-    # получим путь к документам пользователя
-    buf = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
-    ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)
-    path = os.path.join(buf.value, "Sea Battle")
+def count_progress(path, award, trophy=None):
+    """Достижения, которые считаются по сохранению.
 
-    # Папка у обеих версий называется одинаково, но лежит в разных местах:
-    # достижения у них разные, и одно сохранение на двоих не годится
-    if gamejolt:
-        path = gamejolt.save_directory(path)
+    Зовётся экраном завершения партии сразу после записи итога — плашка
+    тогда выезжает там же, где награду и заработали. Раньше это стояло в
+    конце главного цикла, и «Press F» за первое поражение появлялась уже
+    в главном меню. Из цикла зовётся и теперь: сохранение меняют не одни
+    только партии.
 
-    """Основные переменные"""
-    archive, cfg, ach, stat = package(), \
-        "config.json", "achievements.sqlite", "statistic.json"
-    path_config, path_achievements, path_statistic = os.path.join(path, cfg), os.path.join(
-        path, ach), os.path.join(path, stat)
+    `trophy` — достижение за саму дошедшую до конца партию: у боя с ботом,
+    фермы и сюжета оно своё, а номера знает только этот модуль.
+    """
+    path_achievements = os.path.join(path, "achievements.sqlite")
+    path_statistic = os.path.join(path, "statistic.json")
 
-    first_run = not os.path.isdir(path)
-    screen_lost = False
+    if trophy is not None:
+        award(1, trophy, True)
 
-    if first_run:
-        os.mkdir(path)
-        extract_files(archive, path, a=True)
-    else:
-        # Проверяем не только наличие, но и читаемость: испорченный файл
-        # сохранения раньше не давал игре запуститься вовсе.
-        _broken, screen_lost = repair_saves(path, archive, (cfg, ach, stat))
+    m = get_values(path_statistic, "mission")[0]
+    for i, val in enumerate(["2", "3", "4", "5", "6", "7", "8", "8b", "8a"], start=6):
+        if m == val:
+            award(1, i)
 
-        # Названия достижений могли поменяться в новой версии игры
-        sync_achievement_texts(path_achievements, archive)
+    level = format_xp(path_statistic)[1]
+    for i, val in enumerate(["25", "50", "75", "100"], start=2):
+        award(level / int(val), i)
 
-    """Инициализация"""
-    pygame.init()
+    games = get_values(path_statistic, "games")[0]
+    for i, val in enumerate(["1", "10", "100", "1000", "10000"], start=15):
+        award(int(games) / int(val), i)
+
+    victories = get_values(path_statistic, "victories")[0]
+    for i, val in enumerate(["1", "10", "50", "100", "1000"], start=20):
+        award(int(victories) / int(val), i)
+
+    defeats = get_values(path_statistic, "defeats")[0]
+    for i, val in enumerate(["1", "10", "50", "100", "1000"], start=25):
+        award(int(defeats) / int(val), i)
+
+    # я уверен, что это работает, но проверить не могу :)
+    if int(get_values(path_statistic, "impossible_levels")[0]) >= 1:
+        award(1, 30)
+
+    set_statistic(path_statistic, storage.completed_count(path_achievements),
+                  key="completed_achievements", add=False)
 
 
-    pygame.mixer.init()
-    set_volume(get_setting(path_config, "volume", 100))
+def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
+    """Главный цикл: открывает экран по ответу меню и возвращается в меню.
 
-    # Открываемся во весь экран под нынешний монитор — при первом запуске и
-    # после восстановления настроек: и там и там режим с разрешением взялись
-    # бы из эталона, то есть окном 1366x768 на любом мониторе.
-    # Разрешения берём те, что монитор правда умеет: чужое система молча
-    # подменит ближайшим, и настройка разойдётся с картинкой.
-    if first_run or screen_lost:
-        match_desktop(path_config, available_sizes(SCREEN_SIZES))
+    Вынесен из `run()` отдельной функцией, чтобы стенд мог провести по нему
+    подменённые экраны: сам `run()` до цикла заводит окно, звук, сохранения и
+    вход в GameJolt, и повторить всё это проверке негде.
 
-    screen, fps = create_window(path)  # создаём окно
-
-    player = gamejolt.sign_in() if gamejolt else None
-
-    # В сборке для GameJolt ник в меню есть всегда: пока не вошли — «Игрок».
-    # В сборке для GitHub игрок игре по имени не известен, и угла с ником нет.
-    nickname = player.username if player else ("Игрок" if gamejolt else None)
-
-    def main_menu():
-        """Метку offline показываем, только если этой сборке есть куда входить"""
-        return Menu(screen, fps, path, nickname,
-                    offline=gamejolt is not None and player is None)
-
-    menu, settings, achievements = main_menu(), Settings(
-        screen, fps, path), Achievements(screen, fps, path)
-
-    pygame.mouse.set_visible(False)  # погашаем мышь
-
-    menu.screensaver()  # заставка
-
-    if player:
-        gamejolt.sync(path_achievements, player)
-
-    pygame.mouse.set_visible(True)  # показываем мышь
-
-    def award(number, i, add=False):
-        """Выдать достижение; экраны зовут это в момент события"""
-        return achievements.set_progress(number, i, add, user=player)
-
-    def recount(trophy=None):
-        """Достижения, которые считаются по сохранению.
-
-        Зовётся экраном завершения партии сразу после записи итога — плашка
-        тогда выезжает там же, где награду и заработали. Раньше это стояло в
-        конце главного цикла, и «Press F» за первое поражение появлялась уже
-        в главном меню. Из цикла зовётся и теперь: сохранение меняют не одни
-        только партии.
-
-        `trophy` — достижение за саму дошедшую до конца партию: у боя с ботом,
-        фермы и сюжета оно своё, а номера знает только этот модуль.
-        """
-        if trophy is not None:
-            award(1, trophy, True)
-
-        m = get_values(path_statistic, "mission")[0]
-        for i, val in enumerate(["2", "3", "4", "5", "6", "7", "8", "8b", "8a"], start=6):
-            if m == val:
-                award(1, i)
-
-        level = format_xp(path_statistic)[1]
-        for i, val in enumerate(["25", "50", "75", "100"], start=2):
-            award(level / int(val), i)
-
-        games = get_values(path_statistic, "games")[0]
-        for i, val in enumerate(["1", "10", "100", "1000", "10000"], start=15):
-            award(int(games) / int(val), i)
-
-        victories = get_values(path_statistic, "victories")[0]
-        for i, val in enumerate(["1", "10", "50", "100", "1000"], start=20):
-            award(int(victories) / int(val), i)
-
-        defeats = get_values(path_statistic, "defeats")[0]
-        for i, val in enumerate(["1", "10", "50", "100", "1000"], start=25):
-            award(int(defeats) / int(val), i)
-
-        # я уверен, что это работает, но проверить не могу :)
-        if int(get_values(path_statistic, "impossible_levels")[0]) >= 1:
-            award(1, 30)
-
-        set_statistic(path_statistic, storage.completed_count(path_achievements),
-                      key="completed_achievements", add=False)
-
-    on_recount(recount)
-
-    def show_achievements(number=None):
-        """Открыть достижения поверх текущего экрана — по клику на плашку.
-
-        Список читается заново: свежее достижение уже выполнено, и в старом
-        объекте оно висело бы невыполненным да и не наверху списка.
-        """
-        while True:
-            page = Achievements(screen, fps, path)
-            if page.menu(focus=number) != "titles":
-                break
-
-            # С титульной возвращаемся туда же, где стояли. Строку запомнить
-            # нельзя — список сейчас перечитают заново, — поэтому запоминаем
-            # само достижение
-            number = page.top_achievement()
-
-            while Titles(screen, fps, path).menu() is not None:
-                pass
-
-    on_achievements(show_achievements)
-    award(1, 1, True)  # достижение за вход в игру
+    `make_menu` берёт окно с частотой: после «Применить» настройки
+    пересоздают окно, и меню надо строить уже на новом.
+    """
+    path_config = os.path.join(path, "config.json")
+    path_statistic = os.path.join(path, "statistic.json")
 
     while True:
         x = menu.get_n()  # сохраним значение x в переменную
 
         # обновляем достижения, меню и настройки
-        menu, settings, achievements = main_menu(), Settings(
+        menu, settings, achievements = make_menu(screen, fps), Settings(
             screen, fps, path), Achievements(screen, fps, path)
         menu.set_n(x)  # и вставим обратно
 
@@ -272,6 +190,111 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
                     break
 
         recount()
+
+
+def run():
+    """Запуск игры"""
+    # получим путь к документам пользователя
+    buf = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
+    ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)
+    path = os.path.join(buf.value, "Sea Battle")
+
+    # Папка у обеих версий называется одинаково, но лежит в разных местах:
+    # достижения у них разные, и одно сохранение на двоих не годится
+    if gamejolt:
+        path = gamejolt.save_directory(path)
+
+    """Основные переменные"""
+    archive, cfg, ach, stat = package(), \
+        "config.json", "achievements.sqlite", "statistic.json"
+    path_config, path_achievements = os.path.join(path, cfg), os.path.join(path, ach)
+
+    first_run = not os.path.isdir(path)
+    screen_lost = False
+
+    if first_run:
+        os.mkdir(path)
+        extract_files(archive, path, a=True)
+    else:
+        # Проверяем не только наличие, но и читаемость: испорченный файл
+        # сохранения раньше не давал игре запуститься вовсе.
+        _broken, screen_lost = repair_saves(path, archive, (cfg, ach, stat))
+
+        # Названия достижений могли поменяться в новой версии игры
+        sync_achievement_texts(path_achievements, archive)
+
+    """Инициализация"""
+    pygame.init()
+
+
+    pygame.mixer.init()
+    set_volume(get_setting(path_config, "volume", 100))
+
+    # Открываемся во весь экран под нынешний монитор — при первом запуске и
+    # после восстановления настроек: и там и там режим с разрешением взялись
+    # бы из эталона, то есть окном 1366x768 на любом мониторе.
+    # Разрешения берём те, что монитор правда умеет: чужое система молча
+    # подменит ближайшим, и настройка разойдётся с картинкой.
+    if first_run or screen_lost:
+        match_desktop(path_config, available_sizes(SCREEN_SIZES))
+
+    screen, fps = create_window(path)  # создаём окно
+
+    player = gamejolt.sign_in() if gamejolt else None
+
+    # В сборке для GameJolt ник в меню есть всегда: пока не вошли — «Игрок».
+    # В сборке для GitHub игрок игре по имени не известен, и угла с ником нет.
+    nickname = player.username if player else ("Игрок" if gamejolt else None)
+
+    def main_menu(screen, fps):
+        """Метку offline показываем, только если этой сборке есть куда входить"""
+        return Menu(screen, fps, path, nickname,
+                    offline=gamejolt is not None and player is None)
+
+    # Достижения главный цикл заводит себе заново на каждом круге; этот
+    # объект живёт при `award` и нужен ему только путями до сохранений —
+    # свой список достижений `set_progress` не трогает, читает базу.
+    menu, achievements = main_menu(screen, fps), Achievements(screen, fps, path)
+
+    pygame.mouse.set_visible(False)  # погашаем мышь
+
+    menu.screensaver()  # заставка
+
+    if player:
+        gamejolt.sync(path_achievements, player)
+
+    pygame.mouse.set_visible(True)  # показываем мышь
+
+    def award(number, i, add=False):
+        """Выдать достижение; экраны зовут это в момент события"""
+        return achievements.set_progress(number, i, add, user=player)
+
+    recount = partial(count_progress, path, award)
+    on_recount(recount)
+
+    def show_achievements(number=None):
+        """Открыть достижения поверх текущего экрана — по клику на плашку.
+
+        Список читается заново: свежее достижение уже выполнено, и в старом
+        объекте оно висело бы невыполненным да и не наверху списка.
+        """
+        while True:
+            page = Achievements(screen, fps, path)
+            if page.menu(focus=number) != "titles":
+                break
+
+            # С титульной возвращаемся туда же, где стояли. Строку запомнить
+            # нельзя — список сейчас перечитают заново, — поэтому запоминаем
+            # само достижение
+            number = page.top_achievement()
+
+            while Titles(screen, fps, path).menu() is not None:
+                pass
+
+    on_achievements(show_achievements)
+    award(1, 1, True)  # достижение за вход в игру
+
+    main_loop(screen, fps, path, menu, main_menu, award, recount, nickname)
 
 
 if __name__ == "__main__":

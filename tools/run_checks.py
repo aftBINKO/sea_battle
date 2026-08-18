@@ -13,6 +13,7 @@ CHECKS = (
     ("несуществующие поля объектов", ["check_attrs.py", "data/python"]),
     ("перекрытые методы", ["check_shadow.py"]),
     ("повторное открытие экрана", ["check_reenter.py"]),
+    ("главный цикл", ["check_loop.py"]),
     ("геометрия расстановки", ["check_place.py"]),
     ("окно и разрешения", ["check_screensizes.py"]),
     ("экран настроек", ["check_settings.py"]),

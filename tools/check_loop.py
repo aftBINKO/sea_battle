@@ -1,0 +1,375 @@
+"""Главный цикл `run.py`: куда ведёт каждый ответ меню.
+
+Цикл раздаёт экраны и собирает их ответы, но до сих пор его не исполняла ни
+одна проверка — стенд повторял его ветки руками, и повторение могло разойтись
+с оригиналом молча. Здесь по настоящему циклу проходят подменённые экраны:
+каждый отмечается в журнале и отвечает то, что велит сценарий. Заодно
+проверяется таблица достижений, считаемых по сохранению, — она тоже жила
+внутри `run()` и никем не проверялась.
+"""
+import os
+import sys
+import tempfile
+import types
+
+from harness import Done, Quit, report, start
+
+path, canvas = start({"mission": "5"})
+
+import run
+
+from data.python.saves import set_values
+
+FPS = 200
+
+#: Что цикл сделал: показал экран, выдал достижение, пересчитал сохранение
+seen = []
+
+#: Чем экраны отвечают: очередь на каждый, по ответу на вызов `menu()`.
+#: Кончилась — экран закрывает игру, и проход на этом заканчивается.
+answers = {}
+
+#: Все заведённые экраны: (название, аргументы) — по ним видно, с чем цикл их
+#: открыл и не завёл ли лишних
+built = []
+
+#: Сами меню: по ним видно, перенеслось ли место карусели на новое
+menus = []
+
+
+class Stub:
+    """Подменённый экран: отмечается в журнале и отвечает по сценарию"""
+
+    name = "экран"
+
+    #: Экраны, которые работают в конструкторе (бой), а не в `menu()`
+    silent = False
+
+    def __init__(self, *args, **kwargs):
+        self.args, self.kwargs = args, kwargs
+        built.append((self.name, args, kwargs))
+
+        if self.silent:
+            self.ask()
+
+    def ask(self):
+        """Отметиться в журнале и ответить за игрока"""
+        seen.append(self.name)
+
+        queue = answers.get(self.name)
+        if not queue:
+            raise Done  # сценарий кончился — дальше цикл не ведём
+
+        return queue.pop(0)
+
+    def menu(self, *args, **kwargs):
+        return self.ask()
+
+
+class FakeMenu(Stub):
+    """Главное меню; держит место карусели, как настоящее"""
+
+    name = "меню"
+
+    def __init__(self, *args, **kwargs):
+        self.n = 0
+        self.saw_screensaver = False
+        menus.append(self)
+        super().__init__(*args, **kwargs)
+
+    def screensaver(self):
+        self.saw_screensaver = True
+
+    def get_n(self):
+        return self.n
+
+    def set_n(self, n):
+        self.n = n
+
+
+class FakeSettings(Stub):
+    name = "настройки"
+
+
+class FakeAbout(Stub):
+    name = "титры"
+
+
+class FakeAchievements(Stub):
+    name = "достижения"
+
+    def set_progress(self, number, i, add=False, user=None):
+        seen.append(f"награда {i}")
+
+
+class FakeTitles(Stub):
+    name = "титулы"
+
+
+class FakeStatistic(Stub):
+    name = "статистика"
+
+
+class FakeInstruction(Stub):
+    name = "обучение"
+
+
+class FakePlay(Stub):
+    name = "задание"
+
+
+class FakeBattle(Stub):
+    """Бой: партия идёт в конструкторе, ответа у него не спрашивают"""
+
+    name = "бой"
+    silent = True
+
+    #: Чем кончилась партия — сценарий ставит перед проходом
+    outcome = (True, "menu")
+
+    def __init__(self, *args, **kwargs):
+        self.finished, self.ending = FakeBattle.outcome
+        super().__init__(*args, **kwargs)
+
+    def ask(self):
+        """Бой ничего не спрашивает: отмечаемся и идём дальше"""
+        seen.append(self.name)
+
+
+def award(number, i, add=False):
+    seen.append(f"награда {i}")
+
+
+def recount(trophy=None):
+    seen.append("пересчёт")
+
+
+def new_window(_path):
+    """«Применить» пересоздаёт окно — отдаём другой холст, чтобы это было видно"""
+    seen.append("новое окно")
+    return windows[-1], FPS
+
+
+def stop():
+    seen.append("перезапуск")
+    raise Quit
+
+
+def make(screen, fps):
+    """То же, что `main_menu` в `run()`: меню строится на нынешнем окне"""
+    return FakeMenu(screen, fps)
+
+
+run.Settings, run.About = FakeSettings, FakeAbout
+run.Achievements, run.Titles = FakeAchievements, FakeTitles
+run.Statistic, run.Instruction = FakeStatistic, FakeInstruction
+run.Play, run.PlayWithBot = FakePlay, FakeBattle
+run.create_window, run.terminate = new_window, stop
+
+windows = [canvas]
+
+
+def walk(plan, place=0):
+    """Провести цикл по сценарию; вернуть журнал"""
+    answers.clear()
+    answers.update({name: list(queue) for name, queue in plan.items()})
+
+    menus.clear()
+    menu = FakeMenu(canvas, FPS)
+    menu.set_n(place)
+
+    # Заведённое до цикла в журнал не пишем: считаем только то, что он сделал
+    # сам. Само меню в журнал попадёт, когда его спросят.
+    seen.clear()
+    built.clear()
+
+    try:
+        run.main_loop(canvas, FPS, path, menu, make, award, recount, "Игрок")
+    except (Done, Quit):
+        pass
+
+    return list(seen)
+
+
+# Сложность и тему бой берёт из настроек — ставим известные
+set_values(os.path.join(path, "config.json"),
+           {"difficulty": "normal", "theme": "night"})
+
+#: Что цикл должен показать на каждый ответ меню
+SCENARIOS = (
+    ("«Разработчики» не выпускают из настроек",
+     {"меню": ["Settings"], "настройки": ["developers", None], "титры": [None]},
+     ["меню", "настройки", "титры", "настройки", "пересчёт", "меню"]),
+
+    ("«Применить» пересоздаёт окно и возвращает в меню",
+     {"меню": ["Settings"], "настройки": ["apply"]},
+     ["меню", "настройки", "новое окно", "пересчёт", "меню"]),
+
+    ("«Перезапустить» закрывает игру",
+     {"меню": ["Settings"], "настройки": ["restart"]},
+     ["меню", "настройки", "перезапуск"]),
+
+    ("крестик на настройках возвращает в меню",
+     {"меню": ["Settings"], "настройки": [None]},
+     ["меню", "настройки", "пересчёт", "меню"]),
+
+    ("титульная открывается из достижений и возвращает туда же",
+     {"меню": ["Achievements"], "достижения": ["titles", None],
+      "титулы": ["back", None]},
+     ["меню", "достижения", "титулы", "титулы", "достижения", "пересчёт", "меню"]),
+
+    ("титулы из меню закрываются только пустым ответом",
+     {"меню": ["Titles"], "титулы": ["back", None]},
+     ["меню", "титулы", "титулы", "пересчёт", "меню"]),
+
+    ("достижение за статистику выдаётся до открытия экрана",
+     {"меню": ["Statistic"], "статистика": [None]},
+     ["меню", "награда 34", "статистика", "пересчёт", "меню"]),
+
+    ("достижение за обучение выдаётся до открытия экрана",
+     {"меню": ["Instruction"], "обучение": [None]},
+     ["меню", "награда 33", "обучение", "пересчёт", "меню"]),
+
+    ("бой с ботом идёт прямо из меню",
+     {"меню": ["Play_With_Bot"]},
+     ["меню", "бой", "пересчёт", "меню"]),
+
+    ("ферма идёт прямо из меню",
+     {"меню": ["Farm"]},
+     ["меню", "бой", "пересчёт", "меню"]),
+
+    ("крестик на задании уводит в главное меню",
+     {"меню": ["Play"], "задание": [None]},
+     ["меню", "задание", "пересчёт", "меню"]),
+
+    ("сдались — задание показывают заново, без боя",
+     {"меню": ["Play"], "задание": ["replay", None]},
+     ["меню", "задание", "задание", "пересчёт", "меню"]),
+)
+
+problems = []
+
+for note, plan, expected in SCENARIOS:
+    FakeBattle.outcome = (True, "menu")
+    got = walk(plan)
+    print(f"  {note}: {' → '.join(got)}")
+    if got != expected:
+        problems.append(f"{note}: ждали {' → '.join(expected)}")
+
+# Партия в сюжете: «Продолжить» с экрана завершения возвращает к заданию, а
+# любой другой исход — в главное меню. Ответ задания уезжает в бой как есть,
+# поэтому это кортеж аргументов
+STORY = {"меню": ["Play"], "задание": [(300, 3), None]}
+
+for note, outcome, expected in (
+        ("«Продолжить» возвращает к заданию", (True, "mission"),
+         ["меню", "задание", "бой", "задание", "пересчёт", "меню"]),
+        ("проигранная партия уводит в меню", (True, "menu"),
+         ["меню", "задание", "бой", "пересчёт", "меню"]),
+        ("крестик из боя возвращает к заданию", (False, "menu"),
+         ["меню", "задание", "бой", "задание", "пересчёт", "меню"])):
+    FakeBattle.outcome = outcome
+    got = walk(STORY)
+    print(f"  {note}: {' → '.join(got)}")
+    if got != expected:
+        problems.append(f"{note}: ждали {' → '.join(expected)}")
+
+# Задание на весь заход в сюжет — одно: крестик из боя возвращает к тому же
+# тексту, прокрученному туда, где его бросили
+FakeBattle.outcome = (True, "mission")
+walk({"меню": ["Play"], "задание": [(300, 3), (300, 3), None]})
+missions = [item for item in built if item[0] == "задание"]
+print(f"  экранов задания на три показа: {len(missions)}")
+if len(missions) != 1:
+    problems.append(f"задание завели {len(missions)} раз вместо одного")
+
+# Сложность из настроек доезжает до боя: «Нормально» — третий уровень и
+# десять минут на партию
+FakeBattle.outcome = (True, "menu")
+walk({"меню": ["Play_With_Bot"]})
+battle = [item for item in built if item[0] == "бой"][0]
+timer, level = battle[1][3], battle[1][4]
+print(f"  бой с ботом на «Нормально»: уровень {level}, таймер {timer}, "
+      f"трофей {battle[2].get('trophy')}, имя {battle[2].get('name')!r}")
+if (timer, level, battle[2].get("trophy")) != (600, 3, 36):
+    problems.append(f"бой с ботом: уровень {level}, таймер {timer}, "
+                    f"трофей {battle[2].get('trophy')}")
+
+walk({"меню": ["Farm"]})
+farm = [item for item in built if item[0] == "бой"][0]
+print(f"  ферма: таймер {farm[1][3]!r}, трофей {farm[2].get('trophy')}")
+if (farm[1][3], farm[2].get("trophy")) != ("Farm", 37):
+    problems.append(f"ферма: таймер {farm[1][3]!r}, трофей {farm[2].get('trophy')}")
+
+# Место в карусели переносится на заново заведённое меню: игрок возвращается
+# из экрана на тот же пункт, с которого ушёл
+walk({"меню": ["Statistic"], "статистика": [None]}, place=5)
+carried = [screen.n for screen in menus]
+print(f"  место в карусели по заново заведённым меню: {carried}")
+if len(carried) < 2 or set(carried) != {5}:
+    problems.append(f"место в карусели: {carried}, ждали пятёрку в каждом")
+
+# Меню строится на том окне, что дали: после «Применить» — на новом
+windows.append(canvas.copy())
+walk({"меню": ["Settings"], "настройки": ["apply"]})
+print(f"  меню после «Применить» строится на новом окне: "
+      f"{'да' if menus[-1].args[0] is windows[-1] else 'НЕТ'}")
+if menus[-1].args[0] is not windows[-1]:
+    problems.append("после «Применить» меню осталось на прежнем окне")
+
+# Достижения, считаемые по сохранению. Таблица тоже жила внутри `run()`, и
+# проверить её было неоткуда: стенд повторял из неё две строки своими руками
+statistic = os.path.join(path, "statistic.json")
+set_values(statistic, {"XP": 0, "mission": "4", "games": "10", "victories": "1",
+                       "defeats": "0", "impossible_levels": "0"})
+
+given = []
+run.count_progress(path, lambda number, i, add=False: given.append((i, number)), 36)
+
+#: Что засчитано целиком: трофей режима, задание, десять партий и одна победа
+done = sorted(i for i, number in given if number >= 1)
+print(f"  по сохранению (задание 4, партий 10, побед 1): засчитаны {done}")
+if done != [8, 15, 16, 20, 36]:
+    problems.append(f"по сохранению засчитаны {done}, ждали [8, 15, 16, 20, 36]")
+
+#: Недобранное идёт долей, а не нулём — по ней рисуется полоса выполнения
+part = dict(given).get(17)
+print(f"  сто партий из десяти сыгранных: {part}")
+if part != 0.1:
+    problems.append(f"доля за сто партий: {part}, ждали 0.1")
+
+# Сам `run()` — от разворачивания сохранения до входа в цикл. Папку игрока
+# подменяем: проверки его сохранений не трогают, и сюда игра положит своё.
+# Вход в GameJolt гасим — сеть в проверке ни к чему.
+home = tempfile.mkdtemp(prefix="sea-battle-home-")
+run.ctypes = types.SimpleNamespace(
+    create_unicode_buffer=lambda *a: types.SimpleNamespace(value=home),
+    wintypes=types.SimpleNamespace(MAX_PATH=260),
+    windll=types.SimpleNamespace(
+        shell32=types.SimpleNamespace(SHGetFolderPathW=lambda *a: 0)))
+
+run.Menu, run.gamejolt = FakeMenu, None
+
+seen.clear()
+menus.clear()
+answers.clear()  # первое же обращение к меню закончит проход
+
+try:
+    run.run()
+except (Done, Quit):
+    pass
+
+started = os.path.isfile(os.path.join(home, "Sea Battle", "config.json"))
+print(f"  запуск игры: сохранение развёрнуто — {'да' if started else 'НЕТ'}, "
+      f"дошли до {' → '.join(seen) or 'ничего'}")
+if not started or "меню" not in seen:
+    problems.append("запуск игры не доходит до главного цикла")
+
+# Заставку показывают один раз, до цикла, и на том же меню, что открывается
+# первым: иначе игрок увидел бы её при каждом возвращении в меню
+shown = sum(1 for screen in menus if screen.saw_screensaver)
+print(f"  заставку показали {shown} раз на {len(menus)} меню")
+if shown != 1 or not menus[0].saw_screensaver:
+    problems.append(f"заставку показали {shown} раз")
+
+sys.exit(report("главный цикл", problems))

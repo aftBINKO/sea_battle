@@ -162,7 +162,8 @@ asked = []
 
 
 def recount(trophy=None):
-    """То же, что делает run.py: считает достижения по сохранению"""
+    """Заглушка вместо `run.count_progress`: смотрим только, с каким трофеем
+    её позвали. Саму таблицу достижений по сохранению проверяет check_loop"""
     asked.append(trophy)
 
     if trophy is not None:
