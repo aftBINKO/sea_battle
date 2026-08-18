@@ -6,7 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, ARROW_SIZE, Button, CONTENT_WIDTH, HIGHLIGHT, TEXT_SIZE, \
+    draw_arrow, scrolled_row, ARROW_SIZE, Button, CONTENT_WIDTH, HIGHLIGHT, \
+    TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
@@ -577,10 +578,9 @@ class Instruction(Screen):
                 self.show_row(row)
 
         elif event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_UP:
-                self.step(self.text.row - 1)
-            elif event.key == pygame.K_DOWN:
-                self.step(self.text.row + 1)
+            row = scrolled_row(event.key, self.text.row, self.scrollbar)
+            if row is not None:
+                self.step(row)
 
     def paint(self):
         """Меню обучения"""

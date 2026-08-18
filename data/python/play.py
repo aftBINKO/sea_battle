@@ -1,7 +1,7 @@
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect, panel_rect,
-                   scroll_width, mark_glyph, BoardLayout, Button, Scrollbar, BOARD_BORDER,
-                   DIFFICULTIES, MARK_BOT, MARK_HIT, MARK_INSET)
+                   scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
+                   BOARD_BORDER, DIFFICULTIES, MARK_BOT, MARK_HIT, MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
 from .saves import get_values, set_statistic
@@ -1057,10 +1057,10 @@ class Play(Screen):
             elif event.key == pg.K_BACKSPACE and self.mode == "choice":
                 self.close(self.surrender_mission())
 
-            elif event.key == pg.K_UP:
-                self.step(self.row - 1)
-            elif event.key == pg.K_DOWN:
-                self.step(self.row + 1)
+            else:
+                row = scrolled_row(event.key, self.row, self.scrollbar)
+                if row is not None:
+                    self.step(row)
 
     def paint(self):
         """Меню игры"""

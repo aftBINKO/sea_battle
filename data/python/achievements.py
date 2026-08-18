@@ -8,7 +8,8 @@ from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, scroll_width,
-                   Button, BUTTON_HEIGHT, BUTTON_WIDTH, Scrollbar, ROW_COLORS, ROW_RADIUS,
+                   scrolled_row, Button, BUTTON_HEIGHT, BUTTON_WIDTH, Scrollbar,
+                   ROW_COLORS, ROW_RADIUS,
                    ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
@@ -391,10 +392,9 @@ class Achievements(Screen):
                 self.show_row(row)
 
         elif event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_UP:
-                self.step(self.row - 1)
-            elif event.key == pygame.K_DOWN:
-                self.step(self.row + 1)
+            row = scrolled_row(event.key, self.row, self.scrollbar)
+            if row is not None:
+                self.step(row)
 
     def paint(self):
         """Список достижений и полоса выполнения под ним"""

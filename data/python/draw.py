@@ -573,6 +573,36 @@ class TextScroll:
         return self.lines[self.row:self.row + self.visible]
 
 
+#: Клавиши прокрутки, общие для всех списков игры: обучения, титров, списка
+#: достижений и текста задания. Строкой шага не обойтись — в списке
+#: достижений тридцать семь карточек, и по одной это тридцать семь нажатий.
+SCROLL_PAGE = (pygame.K_PAGEUP, pygame.K_PAGEDOWN)
+SCROLL_EDGE = (pygame.K_HOME, pygame.K_END)
+SCROLL_LINE = (pygame.K_UP, pygame.K_DOWN)
+
+
+def scrolled_row(key, row, bar):
+    """Куда встать по клавише прокрутки; None — клавиша не про неё.
+
+    Само место не двигает и за края не следит: экран передаёт ответ своему
+    step, а тот прижимает строку к краям списка и щёлкает, если сдвинулись.
+    """
+    if key in SCROLL_LINE:
+        return row + (1 if key == pygame.K_DOWN else -1)
+
+    if key in SCROLL_PAGE:
+        # Страница — это то, что видно разом, кроме одной строки: она
+        # остаётся на экране и служит глазу зацепкой
+        page = max(1, bar.visible - 1)
+
+        return row + (page if key == pygame.K_PAGEDOWN else -page)
+
+    if key in SCROLL_EDGE:
+        return 0 if key == pygame.K_HOME else bar.last()
+
+    return None
+
+
 class Scrollbar:
     """Полоса прокрутки списка: жёлоб, ползунок и две стрелки.
 

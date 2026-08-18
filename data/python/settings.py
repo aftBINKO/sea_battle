@@ -2,7 +2,7 @@ from .window import (terminate, present, get_events, design_size, available_size
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
-    put_sprite, scroll_width, Scrollbar, HIGHLIGHT
+    put_sprite, scroll_width, scrolled_row, Scrollbar, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -965,10 +965,9 @@ class About(Screen):
             return
 
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_UP:
-                self.step(self.row - 1)
-            elif event.key == pygame.K_DOWN:
-                self.step(self.row + 1)
+            row = scrolled_row(event.key, self.row, self.scrollbar)
+            if row is not None:
+                self.step(row)
             return
 
         if event.type != pygame.MOUSEBUTTONDOWN:

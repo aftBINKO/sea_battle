@@ -465,4 +465,53 @@ problems.extend(stuck)
 
 print(f"  цвета: живая {SCROLL_ARROW}, погашенная {SCROLL_ARROW_DIM}")
 
+# Клавиши прокрутки — общие на все списки игры. Строкой шага не обойтись:
+# в списке достижений тридцать семь карточек, и по одной это тридцать семь
+# нажатий. Гоняем каждый экран по всем четырём клавишам.
+print()
+print("=== клавиши прокрутки ===")
+
+from data.python.menu import Instruction
+from data.python.settings import About
+from data.python.play import Play
+
+resize(1366, 768)
+lists = (("обучение", Instruction(canvas, 200, path)),
+         ("титры", About(canvas, 200, os.path.join(path, "config.json"))),
+         ("достижения", Achievements(canvas, 200, path)),
+         ("задания", Play(canvas, 200, path)))
+
+for name, page in lists:
+    page.build()
+    bar = page.scrollbar
+
+    # Обучение держит место чтения в TextScroll, остальные — у себя
+    holder_of = page.text if hasattr(page, "text") and hasattr(page.text, "row") else page
+
+    def press(key):
+        page.handle(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode=""))
+
+        return holder_of.row
+
+    page_step = max(1, bar.visible - 1)
+    steps = {"End": (pygame.K_END, bar.last()),
+             "Home": (pygame.K_HOME, 0),
+             "PageDown": (pygame.K_PAGEDOWN, min(page_step, bar.last())),
+             "PageUp": (pygame.K_PAGEUP, 0)}
+
+    bad = []
+    for label, (key, wanted) in steps.items():
+        got = press(key)
+        if got != wanted:
+            bad.append(f"{label}: строка {got}, ждали {wanted}")
+
+    # Чужая клавиша прокрутку не двигает
+    was = holder_of.row
+    if press(pygame.K_F1) != was:
+        bad.append(f"F1 сдвинула прокрутку с {was}")
+
+    print(f"  {name}: видно {bar.visible}, всего {bar.total}, последняя {bar.last()} — "
+          f"{'; '.join(bad) if bad else 'все четыре клавиши на месте'}")
+    problems.extend(f"{name}: {line}" for line in bad)
+
 sys.exit(report("экраны достижений", problems))
