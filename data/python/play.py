@@ -264,6 +264,8 @@ AGAIN_LOSS = "Повторить попытку"
 class GameOver(Screen):
     """Завершение игры"""
 
+    keys_hint = "Стрелки — выбрать кнопку, Enter — нажать"
+
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
 
     #: Крестика нет: с этого экрана уходят кнопкой. Enter каркасу не отдаём —

@@ -145,9 +145,9 @@ if "(НОВОЕ!)" in " ".join(page.text.lines):
 print()
 print("=== подложка одна на всех экранах ===")
 
-from data.python.achievements import Titles
+from data.python.achievements import Achievements, Titles
 from data.python.settings import About, Settings
-from data.python.draw import panel_rect, heart_glyph, BUTTON_BORDER
+from data.python.draw import panel_rect, heart_glyph, draw_hint, BUTTON_BORDER
 from data.python.window import design_size
 
 heights = set()
@@ -237,6 +237,54 @@ for width, height in ((1024, 768), (1366, 768), (2560, 1080), (3840, 1440)):
 if len(heights) > 1:
     problems.append(f"кегль титров гуляет: строки {sorted(heights)} px")
 print(f"  самая высокая строка титров: {sorted(heights)} px")
+
+# Подсказка о клавишах. Про Tab в настройках узнать было неоткуда: клавиша
+# работала, а на экране об этом ни слова.
+print()
+print("=== подсказка о клавишах ===")
+
+from data.python.draw import HINT_COLOR, HINT_BOTTOM
+from data.python.menu import Menu
+from data.python.play import GameOver
+
+resize(1366, 768)
+hinted = (("меню", Menu(canvas, 200, path, "Игрок")),
+          ("настройки", Settings(canvas, 200, path)),
+          ("титры", About(canvas, 200, os.path.join(path, "config.json"))),
+          ("обучение", Instruction(canvas, 200, path)),
+          ("достижения", Achievements(canvas, 200, path)),
+          ("титулы", Titles(canvas, 200, path)),
+          ("завершение", GameOver.__new__(GameOver)))
+
+for name, page in hinted:
+    if not getattr(page, "keys_hint", None):
+        problems.append(f"{name}: подсказки о клавишах нет")
+
+print(f"  экранов с подсказкой: {sum(1 for _n, page in hinted if page.keys_hint)} из "
+      f"{len(hinted)}")
+
+# И она правда доезжает до холста, ниже подложки
+resize(1366, 768)
+page = Settings(canvas, 200, path)
+page.build()
+canvas.fill((0, 0, 0))
+page.paint()
+draw_hint(canvas, page.size, page.keys_hint)
+
+# Ищем по всему холсту, а не в одной полосе: иначе съехавшая подсказка
+# выглядит как ненарисованная, и замер врёт о том, что случилось
+seen = [(x, y) for x in range(page.size[0]) for y in range(page.size[1])
+        if tuple(canvas.get_at((x, y))[:3]) == HINT_COLOR]
+above = [spot for spot in seen if spot[1] < page.panel.bottom]
+
+print(f"  на холсте: {len(seen)} точек подсказки, из них над подложкой "
+      f"{len(above)} (подложка кончается на {page.panel.bottom})")
+
+if len(seen) < 100:
+    problems.append(f"подсказка не нарисовалась: {len(seen)} точек")
+elif above:
+    problems.append(f"подсказка залезла на подложку: {len(above)} точек из {len(seen)}")
+
 
 # Кнопка «Сказать спасибо» — единственная в игре, у которой рамка и значок
 # одного цвета, а подпись другого. Раньше она была картинкой thank.png; за

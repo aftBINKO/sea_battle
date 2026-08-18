@@ -11,7 +11,7 @@ import pygame
 
 from .window import terminate, present, get_events, design_size
 from .assets import get_sound
-from .draw import close_mark, put_sprite, HIGHLIGHT
+from .draw import close_mark, draw_hint, put_sprite, HIGHLIGHT
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
@@ -38,6 +38,10 @@ class Screen:
 
     #: Какие клавиши закрывают экран
     close_keys = CLOSE_KEYS
+
+    #: Что экран умеет с клавиатуры. Рисуется под подложкой одинаково у всех,
+    #: поэтому лежит в каркасе: узнать о Tab в настройках было неоткуда.
+    keys_hint = None
 
     #: Откуда отмеряется крестик. Одинаково у всех экранов: прежде
     #: расстановка и бой держали свой, и от экрана к экрану он прыгал
@@ -180,6 +184,7 @@ class Screen:
                 self.build()
 
             self.paint()
+            draw_hint(self.screen, self.size, self.keys_hint)
 
             present()
             self.clock.tick(self.fps)

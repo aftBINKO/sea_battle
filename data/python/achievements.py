@@ -188,6 +188,7 @@ def sort_achievements(rows, columns):
 
 
 class Achievements(Screen):
+    keys_hint = "Стрелки, PgUp, PgDn, Home, End — листать"
     """Достижения"""
 
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -602,6 +603,8 @@ class Achievements(Screen):
 
 class Titles(Screen):
     """Титульная"""
+
+    keys_hint = "Стрелки — выбрать титул, Enter — надеть или снять"
 
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
 
