@@ -188,6 +188,56 @@ for value, want in (("400x300", window.MIN_WINDOW_SIZE), ("мусор", window.D
     if got != tuple(want):
         problems.append(f"из {value!r} вышло {got}, ждали {tuple(want)}")
 
+# Окно, развёрнутое кнопкой системы, — это не размер: система помнит, каким
+# оно было до разворота, и возвращает туда по щелчку. Поэтому у него свой
+# ключ, а размер и место при этом не перезаписываются: иначе прежнее окно
+# потерялось бы и возвращаться стало бы некуда.
+print()
+print("=== развёрнутое окно ===")
+
+set_values(config, {window.WINDOW_SIZE_KEY: "1700x1000",
+                    window.WINDOW_SPOT_KEY: "120,60"})
+window._window = pygame.display.set_mode((1700, 1000), pygame.RESIZABLE)
+window._screenmode = "window"
+
+# Событие разворота приходит от системы; стенду её не спросить, поэтому
+# гоним его через тот же get_events, что разбирает окно в игре
+pygame.event.post(pygame.event.Event(pygame.WINDOWMAXIMIZED))
+window.get_events()
+grew = window._maximized
+
+# В развёрнутом окне игрок его не двигал: размер и место должны уцелеть
+window._window = pygame.display.set_mode((1920, 1040), pygame.RESIZABLE)
+window.remember_window()
+
+kept_size = get_setting(config, window.WINDOW_SIZE_KEY, "нет")
+kept_spot = get_setting(config, window.WINDOW_SPOT_KEY, "нет")
+flag = window.saved_window_max(config)
+
+print(f"  развернули: флаг {grew}, записано {flag}; размер и место уцелели: "
+      f"{kept_size} и {kept_spot}")
+if not grew:
+    problems.append("событие разворота не запомнилось")
+if not flag:
+    problems.append("развёрнутое окно не записалось в сохранение")
+if (kept_size, kept_spot) != ("1700x1000", "120,60"):
+    problems.append(f"развёрнутое окно затёрло свой прежний размер: "
+                    f"{kept_size} и {kept_spot}")
+
+# Свернули обратно — записывается снова размер, и флаг гаснет
+pygame.event.post(pygame.event.Event(pygame.WINDOWRESTORED))
+window.get_events()
+window._window = pygame.display.set_mode((1500, 900), pygame.RESIZABLE)
+pygame.display.set_window_position((80, 40))
+window.remember_window()
+
+print(f"  свернули обратно: флаг {window.saved_window_max(config)}, размер "
+      f"{get_setting(config, window.WINDOW_SIZE_KEY, 'нет')}")
+if window.saved_window_max(config):
+    problems.append("флаг разворота не погас после возврата к окну")
+if get_setting(config, window.WINDOW_SIZE_KEY, "нет") != "1500x900":
+    problems.append("после возврата к окну размер не записался")
+
 # Место с чужого монитора не должно увести окно за край — вместе с
 # заголовком, за который его двигают. Мониторов несколько — раскладку их
 # система не сообщает, и записи доверяем как есть.

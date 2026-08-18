@@ -1,3 +1,5 @@
+import warnings
+
 import pygame
 import sys
 import math
@@ -65,6 +67,14 @@ def remember_window():
     if _path_config is None or _screenmode != "window" or _window is None:
         return
 
+    set_values(_path_config, {WINDOW_MAX_KEY: int(_maximized)})
+
+    # У развёрнутого окна размер и место — это размер и место рабочего стола.
+    # Записав их, мы бы потеряли то, куда окно возвращается по щелчку: пусть
+    # там остаётся последнее, что игрок выбрал сам.
+    if _maximized:
+        return
+
     width, height = _window.get_size()
     left, top = pygame.display.get_window_position()
 
@@ -80,6 +90,11 @@ def saved_window_size(path_config):
         return fit_window_size(*map(int, saved.split("x")))
     except (AttributeError, TypeError, ValueError):
         return DEFAULT_WINDOW_SIZE
+
+
+def saved_window_max(path_config):
+    """Было ли окно развёрнуто во весь экран в прошлый раз"""
+    return bool(get_setting(path_config, WINDOW_MAX_KEY, 0))
 
 
 def saved_window_spot(path_config):
@@ -220,9 +235,15 @@ MIN_WINDOW_SIZE = (1024, MIN_DESIGN_HEIGHT)
 DEFAULT_WINDOW_SIZE = (1366, 768)
 
 #: Под какими ключами храним размер, до которого игрок растянул окно мышью,
-#: и место, куда он его поставил
+#: место, куда он его поставил, и было ли оно развёрнуто во весь экран.
+#:
+#: Развёрнутое окно — это не размер: система помнит, каким оно было до
+#: разворота, и возвращает туда по щелчку. Открой мы его просто размером
+#: рабочего стола — вышло бы обычное окно во весь экран, без кнопки «свернуть
+#: обратно», а прежний размер потерялся бы.
 WINDOW_SIZE_KEY = "windowsize"
 WINDOW_SPOT_KEY = "windowpos"
+WINDOW_MAX_KEY = "windowmax"
 
 #: Пределы, в которых ширина холста следует за окном. За ними остаются
 #: чёрные поля: вёрстка рассчитана на диапазон от 4:3 до 32:9, а дальше
@@ -235,6 +256,7 @@ _canvas = None  # то, на чём рисует игра, размером ср
 _view = None  # часть холста, которая сейчас используется
 _screenmode = None  # режим прошлого окна, чтобы не сбрасывать растянутое
 _path_config = None  # куда записать размер окна, когда игра закрывается
+_maximized = False  # развёрнуто ли окно во весь экран кнопкой системы
 
 #: Сглаживать ли при масштабировании. Стоит денег: замер на 2560x1440 —
 #: smoothscale 8.2 мс на кадр против 5.6 мс у обычного scale, а весь
@@ -325,7 +347,7 @@ def centre_window():
 
 def create_window(path):
     """Функция создаёт окно pygame"""
-    global _window, _canvas, _smooth, _screenmode, _path_config
+    global _window, _canvas, _smooth, _screenmode, _path_config, _maximized
 
     path_config = os.path.join(path, "config.json")
 
@@ -403,6 +425,20 @@ def create_window(path):
     elif flags == pygame.NOFRAME or (flags == pygame.RESIZABLE
                                      and previous_mode not in (None, "window")):
         centre_window()
+
+    # Разворачиваем сами, а не открываем размером рабочего стола: система
+    # тогда помнит, куда окно вернуть, и кнопка «свернуть обратно» работает.
+    #
+    # from_display_module помечен устаревшим — он про смешивание нового
+    # Window со старым set_mode, — но развернуть окно, созданное set_mode,
+    # иначе нечем. Предупреждение гасим: игроку оно ничего не говорит и
+    # починить его сейчас нельзя. Когда pygame-ce его уберёт, придётся
+    # переводить всё создание окна на Window целиком.
+    _maximized = flags == pygame.RESIZABLE and saved_window_max(path_config)
+    if _maximized:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            pygame.Window.from_display_module().maximize()
 
     pygame.display.set_caption("Sea Battle")
     pygame.display.set_icon(load_image("icon.png"))
@@ -509,10 +545,17 @@ def get_events():
     Без перевода все collidepoint промахивались бы ровно на величину
     масштабирования: кнопки реагировали бы не там, где нарисованы.
     """
-    global _window
+    global _window, _maximized
 
     events = []
     for event in pygame.event.get():
+        # Развернули или свернули обратно — запоминаем: размером это не
+        # отличить, а открывать игру надо в том же виде
+        if event.type == pygame.WINDOWMAXIMIZED:
+            _maximized = True
+        elif event.type in (pygame.WINDOWRESTORED, pygame.WINDOWMINIMIZED):
+            _maximized = False
+
         if event.type == pygame.VIDEORESIZE:
             width, height = fit_window_size(event.w, event.h)
 
