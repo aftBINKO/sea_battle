@@ -178,6 +178,21 @@ if gaps:
     import sys as _s
     _s.exit(1)
 
+# Рамка хода перекрашивает поле своим цветом — вместе с теми двумя линиями
+# сетки, что лежат вплотную к ней. Иначе внутри зелёной рамки оставалась
+# белая полоска.
+TURN = (0, 170, 70)
+board.draw_frame(sheet, TURN)
+
+left = [tuple(sheet.get_at((board.x + dx, board.y + middle))[:3]) for dx in range(-4, 1)]
+top = [tuple(sheet.get_at((board.x + middle, board.y + dy))[:3]) for dy in range(-4, 1)]
+
+print(f"  рамка хода: слева {left}, сверху {top}")
+if LINE in left or LINE in top:
+    print("  под рамкой хода осталась белая линия")
+    import sys as _s
+    _s.exit(1)
+
 
 # Кубик расстановки. Экрана расстановки нет в снимках холста, поэтому за его
 # видом следим здесь: рамка да пять точек — шесть отдельных пятен. Прежде это

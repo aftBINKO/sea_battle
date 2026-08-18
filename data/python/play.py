@@ -753,9 +753,7 @@ class PlayWithBot(Screen):
             layout.draw(self.screen, self.t[1], self.font)
 
             if layout is active:
-                pg.draw.rect(self.screen, TURN_COLOR,
-                             layout.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2),
-                             BOARD_BORDER)
+                layout.draw_frame(self.screen, TURN_COLOR)
 
             # Подпись по центру своего поля и выше подписей столбцов
             text = self.title_font.render(caption, True, self.t[1])

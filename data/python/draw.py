@@ -832,20 +832,30 @@ class BoardLayout:
             surface.blit(row, row.get_rect(
                 center=(self.x - self.label // 2, self.y + (i + 0.5) * self.cell)))
 
-        # Линии ведём с нулевой, а не с первой: клетка рисуется на пиксель
-        # правее и ниже своего места, чтобы слева и сверху осталась линия
-        # сетки. У самой левой и самой верхней линии не было — между рамкой
-        # и первой клеткой сквозил фон.
-        for i in range(self.cells):
+        for i in range(1, self.cells):
             pygame.draw.line(surface, color, (self.x + self.cell * i, self.y),
                              (self.x + self.cell * i, self.y + self.size))
             pygame.draw.line(surface, color, (self.x, self.y + self.cell * i),
                              (self.x + self.size, self.y + self.cell * i))
 
-        # Рамку ведём снаружи сетки: клетки рисуются поверх неё и на пиксель
-        # смещены, поэтому рамка внутри поля пропадала справа и снизу.
+        self.draw_frame(surface, color)
+
+    def draw_frame(self, surface, color):
+        """Рамка поля вместе с двумя линиями сетки, что лежат вплотную к ней.
+
+        Рамку ведём снаружи сетки: клетки рисуются поверх неё и на пиксель
+        смещены, поэтому рамка внутри поля пропадала справа и снизу.
+
+        А смещение это оставляет слева и сверху место под линию сетки —
+        нулевую. Она принадлежит сетке, но лежит впритык к рамке, и красить
+        их порознь нельзя: без неё между рамкой и первой клеткой сквозил
+        фон, а рамка хода перекрашивала поле, оставляя её белой.
+        """
         pygame.draw.rect(surface, color,
                          self.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2), BOARD_BORDER)
+
+        pygame.draw.line(surface, color, (self.x, self.y), (self.x, self.y + self.size))
+        pygame.draw.line(surface, color, (self.x, self.y), (self.x + self.size, self.y))
 
 
 #: Шире 16:9 содержимое не растягиваем. Поле в высоту не растёт, поэтому
