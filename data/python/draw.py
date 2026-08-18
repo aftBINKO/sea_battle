@@ -832,7 +832,11 @@ class BoardLayout:
             surface.blit(row, row.get_rect(
                 center=(self.x - self.label // 2, self.y + (i + 0.5) * self.cell)))
 
-        for i in range(1, self.cells):
+        # Линии ведём с нулевой, а не с первой: клетка рисуется на пиксель
+        # правее и ниже своего места, чтобы слева и сверху осталась линия
+        # сетки. У самой левой и самой верхней линии не было — между рамкой
+        # и первой клеткой сквозил фон.
+        for i in range(self.cells):
             pygame.draw.line(surface, color, (self.x + self.cell * i, self.y),
                              (self.x + self.cell * i, self.y + self.size))
             pygame.draw.line(surface, color, (self.x, self.y + self.cell * i),

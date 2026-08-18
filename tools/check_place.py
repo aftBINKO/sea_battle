@@ -135,6 +135,50 @@ if alive:
     import sys as _sys
     _sys.exit(1)
 
+# Края поля. Клетка рисуется на пиксель правее и ниже своего места, чтобы
+# слева и сверху осталась линия сетки. Линии вели с первой по девятую, и у
+# самого левого и самого верхнего края её не было: между рамкой поля и первой
+# клеткой сквозил фон — тёмная полоса вдоль двух сторон.
+print()
+print("=== края поля вплотную к рамке ===")
+
+from data.python.draw import BoardLayout, BOARD_BORDER
+from data.python.assets import get_font, custom_font
+
+sheet = pygame.Surface((600, 600))
+BACK, LINE, CELL = (0, 0, 0), (255, 255, 255), (0, 255, 0)
+
+sheet.fill(BACK)
+board = BoardLayout(pygame.Rect(20, 20, 500, 500))
+board.draw(sheet, LINE, get_font(custom_font(1), 20))
+
+# Клетки кладём так же, как их кладут экраны
+for column in range(10):
+    for row in range(10):
+        spot = board.cell_rect(column, row)
+        pygame.draw.rect(sheet, CELL, (spot.x + 1, spot.y + 1,
+                                       board.cell - 1, board.cell - 1))
+
+middle = board.cell // 2
+edges = {
+    "слева": [sheet.get_at((board.x + dx, board.y + middle))[:3] for dx in range(-1, 2)],
+    "сверху": [sheet.get_at((board.x + middle, board.y + dy))[:3] for dy in range(-1, 2)],
+    "справа": [sheet.get_at((board.x + board.size + dx, board.y + middle))[:3]
+               for dx in range(-2, 1)],
+    "снизу": [sheet.get_at((board.x + middle, board.y + board.size + dy))[:3]
+              for dy in range(-2, 1)],
+}
+
+gaps = [name for name, line in edges.items() if BACK in [tuple(c) for c in line]]
+
+print("  поперёк краёв: " + "; ".join(
+    f"{name} {[tuple(c) for c in line]}" for name, line in edges.items()))
+if gaps:
+    print(f"  ЩЕЛЬ у краёв: {gaps}")
+    import sys as _s
+    _s.exit(1)
+
+
 # Кубик расстановки. Экрана расстановки нет в снимках холста, поэтому за его
 # видом следим здесь: рамка да пять точек — шесть отдельных пятен. Прежде это
 # была картинка shuffle.png, и терять точки было нечему.
