@@ -465,6 +465,97 @@ problems.extend(stuck)
 
 print(f"  цвета: живая {SCROLL_ARROW}, погашенная {SCROLL_ARROW_DIM}")
 
+# Титулы с клавиатуры: стрелки ходят по сетке, Enter надевает и снимает.
+# До этого экран не слушал ни одной клавиши — единственный такой в игре.
+print()
+print("=== титулы с клавиатуры ===")
+
+from data.python.achievements import CARD_COLUMNS
+from data.python.draw import HIGHLIGHT
+from data.python.saves import get_values
+
+resize(1366, 768)
+board = Titles(canvas, 200, path)
+board.build()
+statistic = os.path.join(path, "statistic.json")
+
+
+def stroke(key):
+    board.handle(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode=""))
+
+    return board.cursor
+
+
+walk = {"вправо": (pygame.K_RIGHT, 1),
+        "вниз": (pygame.K_DOWN, 1 + CARD_COLUMNS),
+        "влево": (pygame.K_LEFT, CARD_COLUMNS),
+        "вверх": (pygame.K_UP, 0),
+        "вверх на краю": (pygame.K_UP, 0),
+        "влево на краю": (pygame.K_LEFT, 0)}
+
+steps = []
+for label, (key, wanted) in walk.items():
+    got = stroke(key)
+    if got != wanted:
+        steps.append(f"{label}: карточка {got}, ждали {wanted}")
+
+print(f"  ходьба по сетке из {len(board.cards)} карточек: "
+      f"{'; '.join(steps) if steps else 'все шесть шагов на месте'}")
+problems.extend(steps)
+
+# Курсор идёт за мышью — иначе клавиатура и мышь спорили бы, где он стоит
+board.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=board.cards[-1][0].center))
+print(f"  мышь на последнюю карточку: курсор {board.cursor}")
+if board.cursor != len(board.cards) - 1:
+    problems.append(f"курсор не пошёл за мышью: {board.cursor}")
+
+# Карточка под курсором обведена жёлтым: иначе с клавиатуры не видно, куда
+# нажмёт Enter
+canvas.fill((0, 0, 0))
+board.paint()
+card = board.cards[board.cursor][0]
+lit = sum(1 for x in range(card.left, card.right)
+          if tuple(canvas.get_at((x, card.top + 1))[:3]) == HIGHLIGHT)
+plain = sum(1 for x in range(board.cards[0][0].left, board.cards[0][0].right)
+            if tuple(canvas.get_at((x, board.cards[0][0].top + 1))[:3]) == HIGHLIGHT)
+
+print(f"  обводка: под курсором {lit} жёлтых точек, на первой карточке {plain}")
+if lit < card.width // 2:
+    problems.append(f"карточка под курсором не обведена: {lit} точек")
+if plain:
+    problems.append(f"обведена и карточка без курсора: {plain} точек")
+
+# Enter: закрытый титул не трогаем, открытый надеваем и снимаем
+board.cursor = 1
+board.actions[1] = None
+stroke(pygame.K_RETURN)
+locked = (board.done, str(get_values(statistic, "title")[0]))
+
+board.actions[1] = "надеть"
+stroke(pygame.K_RETURN)
+
+# Титул в сохранении лежит числом, а снятый — словом «not»: сравниваем
+# строками, иначе замер спорит сам с собой
+worn = (board.outcome, str(get_values(statistic, "title")[0]))
+number = str(board.titles[1][board.columns["id"]])
+
+again = Titles(canvas, 200, path)
+again.build()
+again.cursor = 1
+again.actions[1] = "снять"
+again.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode=""))
+taken = (again.outcome, str(get_values(statistic, "title")[0]))
+
+print(f"  Enter: закрытый — экран {'закрылся' if locked[0] else 'на месте'}, титул "
+      f"{locked[1]}; надеть — {worn}; снять — {taken}")
+if locked[0] or locked[1] != "not":
+    problems.append(f"Enter надел закрытый титул: {locked}")
+if worn != ("replay", number):
+    problems.append(f"Enter не надел титул: {worn}, ждали ('replay', {number!r})")
+if taken != ("replay", "not"):
+    problems.append(f"Enter не снял титул: {taken}")
+
+
 # Клавиши прокрутки — общие на все списки игры. Строкой шага не обойтись:
 # в списке достижений тридцать семь карточек, и по одной это тридцать семь
 # нажатий. Гоняем каждый экран по всем четырём клавишам.

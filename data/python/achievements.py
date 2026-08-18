@@ -9,7 +9,7 @@ from .screen import Screen
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, scroll_width,
                    scrolled_row, Button, BUTTON_HEIGHT, BUTTON_WIDTH, Scrollbar,
-                   ROW_COLORS, ROW_RADIUS,
+                   ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
                    ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
@@ -23,6 +23,14 @@ from .saves import set_statistic, get_values
 CARD_WIDTH = 500
 CARD_HEIGHT = 225
 CARD_RADIUS = 49
+
+#: Сколько карточек в ряду. По ним же ходят стрелки клавиатуры: влево и
+#: вправо на соседнюю, вверх и вниз — на ряд.
+CARD_COLUMNS = 2
+
+#: Рамка вокруг карточки, на которой стоят: тем же жёлтым, что строка
+#: настроек и стрелка карусели
+CARD_BORDER = 3
 
 #: Наименьший зазор между карточками титулов. Меньше него сетка не жмётся —
 #: вместо этого ужимаются сами карточки.
@@ -604,6 +612,11 @@ class Titles(Screen):
         self.path = path
 
         self.title_sprites = pygame.sprite.Group()
+
+        #: Карточка, на которой стоят: по ней ходят стрелки, её нажимает
+        #: Enter. Идёт за мышью, поэтому наводиться и жать можно вперемешку.
+        self.cursor = 0
+
         self.read_titles()
 
         super().__init__(screen, fps)
@@ -678,6 +691,13 @@ class Titles(Screen):
 
         worn = get_values(self.path_statistic, "title")[0]
 
+        # Что делает Enter на каждой карточке: надеть, снять или ничего,
+        # если титул ещё не открыт. Порядок тот же, что у карточек.
+        self.actions = [None if title[completed] != 1
+                        else ("снять" if worn == str(title[number]) else "надеть")
+                        for title in self.titles]
+        self.cursor = min(self.cursor, max(0, len(self.titles) - 1))
+
         def inside(value):
             """Отступ внутри карточки в её доле"""
             return round(value * scale)
@@ -718,9 +738,45 @@ class Titles(Screen):
             else:
                 a, b = column_x[0], top + card[1] + gap
 
+    def wear(self, index):
+        """Надеть или снять титул этой карточки; закрытый не трогаем"""
+        if not 0 <= index < len(self.actions) or self.actions[index] is None:
+            return
+
+        number = self.titles[index][self.columns["id"]]
+        self.sound.play()
+        set_statistic(self.path_statistic,
+                      "not" if self.actions[index] == "снять" else number,
+                      key="title", add=False)
+        self.close("replay")
+
+    def on_key(self, key):
+        """Стрелки ходят по карточкам, Enter надевает или снимает"""
+        steps = {pygame.K_LEFT: -1, pygame.K_RIGHT: 1,
+                 pygame.K_UP: -CARD_COLUMNS, pygame.K_DOWN: CARD_COLUMNS}
+
+        if key in steps:
+            moved = min(max(self.cursor + steps[key], 0), len(self.titles) - 1)
+            if moved != self.cursor:
+                self.sound.play()
+                self.cursor = moved
+
+        elif key == pygame.K_RETURN:
+            self.wear(self.cursor)
+
     def handle(self, event):
         """Надеть или снять титул: экран после этого перезапускают"""
+        if event.type == pygame.KEYDOWN:
+            self.on_key(event.key)
+            return
+
         if event.type == pygame.MOUSEMOTION:
+            # Курсор идёт за мышью: наводиться и жать можно вперемешку
+            for index, (card, _colour, _radius) in enumerate(self.cards):
+                if card.collidepoint(event.pos):
+                    self.cursor = index
+                    break
+
             # Кнопки карточек подсвечиваются под мышью, как все остальные:
             # экран отбрасывал всё, кроме нажатия, и до них движение не
             # доходило
@@ -751,8 +807,14 @@ class Titles(Screen):
         draw_panel(self.screen, self.panel)
 
         # Карточки — под всем, что на них стоит: значок, кнопка, подписи
-        for card, colour, radius in self.cards:
+        for index, (card, colour, radius) in enumerate(self.cards):
             draw_panel(self.screen, card, colour, radius=radius)
+
+            # Карточка, на которой стоят, обведена жёлтым — иначе с
+            # клавиатуры не видно, куда нажмёт Enter
+            if index == self.cursor:
+                pygame.draw.rect(self.screen, HIGHLIGHT, card, CARD_BORDER,
+                                 border_radius=radius)
 
         self.sprites.draw(self.screen)
         self.title_sprites.draw(self.screen)
