@@ -346,7 +346,7 @@ print(f"  название→прогресс на экранах от 1366: {so
 print()
 print("=== карточки титулов ===")
 
-from data.python.achievements import Titles
+from data.python.achievements import Titles, CARD_RADIUS, CARD_WIDTH
 
 for width, height in ((1024, 768), (1280, 720), (1366, 768), (1920, 1080),
                       (2560, 1440), (3840, 1080)):
@@ -354,14 +354,21 @@ for width, height in ((1024, 768), (1280, 720), (1366, 768), (1920, 1080),
     board = Titles(canvas, 200, path)
     board.build()
 
-    cards = [sprite.rect for sprite in board.title_sprites if sprite.rect.width > 200]
+    # Карточки рисуются, а не лежат спрайтами: спрашиваем их у экрана
+    cards = [card for card, _colour, _radius in board.cards]
     outside = [rect for rect in cards if not board.panel.contains(rect)]
 
+    # Скругление ужимается вместе с карточкой, иначе на низком холсте углы
+    # остаются от полноразмерной
+    share = {round(radius / card.width, 2) for card, _colour, radius in board.cards}
+
     print(f"  {width}x{height}: подложка {board.panel.width}x{board.panel.height}, "
-          f"карточка {cards[0].width}x{cards[0].height}"
+          f"карточка {cards[0].width}x{cards[0].height}, скругление {share}"
           f"{f' — {len(outside)} вылезает за подложку' if outside else ''}")
     if outside:
         problems.append(f"{width}x{height}: карточки титулов вылезают за подложку")
+    if len(share) != 1 or abs(share.pop() - CARD_RADIUS / CARD_WIDTH) > 0.01:
+        problems.append(f"{width}x{height}: скругление карточек не по размеру")
 
 # Кнопки карточек подсвечиваются под мышью, как все прочие кнопки игры: экран
 # отбрасывал всё, кроме нажатия, и движение мыши до них не доходило.

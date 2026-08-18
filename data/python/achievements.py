@@ -15,9 +15,13 @@ from .notify import notify
 from .saves import set_statistic, get_values
 
 
-#: Карточка титула — картинка square_*.png, отсюда и её размер
+#: Карточка титула: размер и скругление углов. Сняты с картинок
+#: square_0.png и square_1.png, которые её заменили: две одноцветные
+#: плашки 500×225 — под открытый титул и под закрытый. Цвета у них те же,
+#: что у строк списка достижений, и берутся оттуда же — из ROW_COLORS.
 CARD_WIDTH = 500
 CARD_HEIGHT = 225
+CARD_RADIUS = 49
 
 #: Наименьший зазор между карточками титулов. Меньше него сетка не жмётся —
 #: вместо этого ужимаются сами карточки.
@@ -636,6 +640,10 @@ class Titles(Screen):
         self.apply_buttons = {}
         self.remove_buttons = {}
 
+        #: Карточки: место, цвет и скругление. Рисуются, а не берутся
+        #: картинкой; скругление ужимается вместе с карточкой
+        self.cards = []
+
         # Сетка два на два по середине подложки, а не экрана: раньше
         # карточки отмерялись от краёв холста и на 1024 вылезали за подложку
         # на четыре десятка пикселей с каждой стороны — две по пятьсот в неё
@@ -676,7 +684,8 @@ class Titles(Screen):
 
         a, b = column_x[0], top
         for title in self.titles:
-            put(pygame.sprite.Sprite(), f"square_{title[completed]}.png", a, b)
+            self.cards.append((pygame.Rect(a, b, inside(CARD_WIDTH), inside(CARD_HEIGHT)),
+                               ROW_COLORS[str(title[completed])], inside(CARD_RADIUS)))
             put(pygame.sprite.Sprite(), title[picture], a + inside(25), b + inside(25))
 
             if title[completed] == 1:
@@ -740,6 +749,10 @@ class Titles(Screen):
         """Меню титулов"""
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)
+
+        # Карточки — под всем, что на них стоит: значок, кнопка, подписи
+        for card, colour, radius in self.cards:
+            draw_panel(self.screen, card, colour, radius=radius)
 
         self.sprites.draw(self.screen)
         self.title_sprites.draw(self.screen)
