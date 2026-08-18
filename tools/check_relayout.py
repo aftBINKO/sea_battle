@@ -740,28 +740,67 @@ def solid_events():
         solid["точек"] = len(line)
 
         # Стреляем в ту же клетку: обстрелянную курсор красить не должен —
-        # под серым пропала бы отметка, которая и есть ответ поля
+        # под серым пропала бы отметка, которая и есть ответ поля.
+        # Заодно считаем щелчки: экран берёт их у sound
+        clicks[0] = 0
+        game.sound = counter
         return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
                                    pos=game.layout_bot.cell_rect(2, 2).center)]
 
     if frame[0] == 4:
+        # Выстрел прошёл — щёлкнуло. Бьём в ту же клетку ещё раз
+        solid["выстрел"] = (clicks[0], (2, 2) in game.battle.open_cell_player)
+        clicks[0] = 0
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=game.layout_bot.cell_rect(2, 2).center)]
+
+    if frame[0] == 5:
+        # По обстрелянной — молча: ничего не произошло, щёлкать не о чем
+        solid["повторно"] = clicks[0]
+        clicks[0] = 0
+
+        game.battle.turn = 1  # ход противника
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=game.layout_bot.cell_rect(5, 5).center)]
+
+    if frame[0] == 6:
+        solid["не свой ход"] = clicks[0]
+        game.battle.turn = 0
         return [pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0), rel=(0, 0),
                                    buttons=(0, 0, 0))]
 
-    if frame[0] == 5:
+    if frame[0] == 7:
         return [pygame.event.Event(pygame.MOUSEMOTION,
                                    pos=game.layout_bot.cell_rect(2, 2).center,
                                    rel=(0, 0), buttons=(0, 0, 0))]
 
-    if frame[0] == 6:
+    if frame[0] == 8:
         shot = next(cell for cell in game.all_sprites_2 if cell.pos == (2, 2))
         solid["обстрелянная"] = (
             (2, 2) in game.battle.open_cell_player,
             tuple(shot.image.get_at((1, 1))[:3]))
+
+        # Растягиваем окно, не трогая мышь: клетки соберутся заново, а
+        # события мыши не придёт. Курсор обязан найтись сам — иначе серая
+        # клетка пропадала бы до первого движения мыши.
+        #
+        # Указатель ставим по-настоящему: экран спрашивает его у системы, а
+        # не у наших событий
+        pygame.mouse.set_pos(game.layout_bot.cell_rect(7, 4).center)
+        solid["мышь"] = pygame.mouse.get_pos()
+        resize(2048)
+        return []
+
+    if frame[0] == 9:
+        solid["после растягивания"] = [cell.pos for cell in game.all_sprites_2
+                                       if cell.pointed]
         raise Done
 
     return []
 
+
+clicks = [0]
+counter = type("Клик", (), {"play": lambda self: clicks.__setitem__(0, clicks[0] + 1)})()
 
 set_events(solid_events, "play")
 frame[0] = 0
@@ -786,12 +825,33 @@ if solid.get("цвет") != CELL_POINTED:
 if solid.get("своё поле"):
     problems.append(f"курсор забрёл на своё поле: {solid.get('своё поле')}")
 
+heard, went = solid.get("выстрел", (0, False))
+print(f"  щелчки: выстрел прошёл {went}, щелчков {heard}; по обстрелянной "
+      f"{solid.get('повторно')}; не в свой ход {solid.get('не свой ход')}")
+if not went:
+    problems.append("выстрел не прошёл — про звук замер ничего не сказал")
+if heard != 1:
+    problems.append(f"прошедший выстрел щёлкнул {heard} раз, ждали один")
+if solid.get("повторно"):
+    problems.append(f"по обстрелянной клетке щёлкнуло {solid['повторно']} раз")
+if solid.get("не свой ход"):
+    problems.append(f"не в свой ход щёлкнуло {solid['не свой ход']} раз")
+
 fired, colour = solid.get("обстрелянная", (False, None))
 print(f"  обстрелянная клетка под курсором: стреляли {fired}, цвет {colour}")
 if not fired:
     problems.append("выстрел не прошёл — про обстрелянную клетку замер ничего не сказал")
 if colour == CELL_POINTED:
     problems.append("курсор закрасил обстрелянную клетку — отметка пропала")
+
+# После пересборки клетки заводятся заново, а события мыши не приходит:
+# курсор обязан найти себя сам. Ширина сменилась, поэтому клетка под мышью
+# другая — сверяем не номер, а то, что она ровно одна
+print(f"  после растягивания окна: мышь на {solid.get('мышь')}, "
+      f"курсор на {solid.get('после растягивания')}")
+if len(solid.get("после растягивания") or []) != 1:
+    problems.append(f"после пересборки курсор на {solid.get('после растягивания')}, "
+                    f"ждали одну клетку под мышью")
 
 
 

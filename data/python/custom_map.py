@@ -2,7 +2,7 @@ import pygame as pg
 import random
 import os
 
-from .window import terminate, present, get_events, design_size
+from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import create_sprite, content_rect, BoardLayout, Button, die_glyph, \
     CELL_POINTED, DIE_SIZE, HIGHLIGHT
 from .assets import get_font, play_sound
@@ -167,6 +167,10 @@ class Cell(pg.sprite.Sprite):
         #: Указатель стоит на этой клетке
         self.pointed = False
 
+    def point(self, position):
+        """Запомнить, стоит ли на клетке указатель"""
+        self.pointed = bool(self.rect.collidepoint(position))
+
     def update(self, event, points=(), placing=0):
         state = self.placement
 
@@ -196,7 +200,7 @@ class Cell(pg.sprite.Sprite):
         # Клетка под указателем серая. Пока корабль в руке, points не пусты,
         # и говорит за него красная подсветка — две сразу были бы шумом
         if getattr(event, "type", None) == pg.MOUSEMOTION:
-            self.pointed = bool(self.rect.collidepoint(event.pos))
+            self.point(event.pos)
 
         if self.pointed and not points:
             self.image.fill(CELL_POINTED)
@@ -603,6 +607,14 @@ class Customization(Screen):
                 cell = self.layout.cell_rect(i, g)
                 Cell(self.placement, (i, g), self.cell, cell.x, cell.y,
                      self.t[0], self.placement.cell_group)
+
+        # Клетки собраны заново, а мышь не двигалась: события, по которому
+        # курсор находит себя, не будет до первого её движения. Спрашиваем
+        # указатель сами — иначе серая клетка осталась бы там, где поле
+        # стояло до растягивания окна.
+        spot = mouse_spot()
+        for cell in self.placement.cell_group:
+            cell.point(spot)
 
     def shuffle(self):
         """Разложить весь флот случайно"""

@@ -1,4 +1,4 @@
-from .window import terminate, present, get_events, design_size
+from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect, panel_rect,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
@@ -608,6 +608,14 @@ class PlayWithBot(Screen):
                           else pg.transform.scale(Cell.miss_image,
                                                   (cell.size - 1, cell.size - 1)))
 
+        # Клетки собраны заново, а мышь за это время не двигалась: событий,
+        # по которым курсор находит себя, не будет до первого её движения.
+        # Спрашиваем указатель сами, иначе серая клетка осталась бы там, где
+        # поле стояло до растягивания.
+        spot = mouse_spot()
+        for cell in self.all_sprites_2:
+            cell.point(spot)
+
     def build_ships(self, positions):
         """Зелёные корабли игрока — по одному телу на корабль.
 
@@ -649,17 +657,18 @@ class PlayWithBot(Screen):
         if event.type == pg.MOUSEMOTION:
             self.all_sprites_2.update(self.board_bot, event, POINT)
 
-        # Щёлкаем на каждое нажатие по чужому полю. Прежде звучал только
-        # выстрел, который не прошёл, — а прошедший уходил молча, и нажатие
-        # оставалось без ответа, пока не появится отметка.
+        # Щёлкаем на выстрел, который прошёл. Нажатие не в свой ход или по
+        # уже обстрелянной клетке ничего не делает — и звучать ему нечем:
+        # щелчок означал бы, что что-то произошло.
         aimed = (event.type == pg.MOUSEBUTTONDOWN and event.button == 1
                  and self.layout_bot.rect.collidepoint(event.pos))
+        before = len(self.battle.open_cell_player)
 
         if self.battle.turn % 2 == 0:
             self.all_sprites_2.update(self.board_bot, event)
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
 
-        if aimed:
+        if aimed and len(self.battle.open_cell_player) > before:
             self.sound.play()
 
     def bot_turn(self):
