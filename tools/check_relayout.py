@@ -16,7 +16,7 @@ import pygame
 
 from data.python import window
 from data.python import custom_map, play
-from data.python.draw import HIGHLIGHT
+from data.python.draw import mark_glyph, HIGHLIGHT, MARK_BOT, MARK_HIT, MARK_INSET
 
 path, canvas = start()
 problems = []
@@ -372,9 +372,55 @@ class Stub:
 play.Customization = Stub
 
 
+#: Что за партию легло на поля: отметки рисуются, а не берутся картинкой,
+#: поэтому смотрим на них в бою, а не после — экран отпускает спрайты
+drawn = {"игрок": 0, "бот": 0, "размеры": set(), "клетки": set(), "не свои": set()}
+
+
+def same_as_drawn(sprite, colours, inset=0):
+    """Та ли это плитка, что нарисовал бы mark_glyph в размер клетки.
+
+    Размера мало: растянутая из сотни пикселей плитка тоже придёт нужного
+    размера, только мягче — сверяем пиксели.
+    """
+    want = mark_glyph(colours, sprite.image.get_width(), inset)
+
+    return (pygame.image.tobytes(sprite.image, "RGBA")
+            == pygame.image.tobytes(want, "RGBA"))
+
+
+def is_mark(sprite, colours):
+    """Легла ли на спрайт наша плитка: крест в середине, заливка в углу"""
+    picture = sprite.image
+    across = picture.get_width() // 2
+    middle = picture.get_at((across, picture.get_height() // 2))[:3]
+
+    # Заливку смотрим по середине верхнего края: в углу у попадания игрока
+    # лежит сам крест — он идёт от угла до угла
+    fill = picture.get_at((across, 1))[:3]
+
+    return (max(abs(a - b) for a, b in zip(middle, colours[1])) < 40
+            and max(abs(a - b) for a, b in zip(fill, colours[0])) < 40)
+
+
 class Battle(play.PlayWithBot):
     def map_draw(self):
         holder["self"] = self
+
+        for cell in list(self.all_sprites_1) + list(self.all_sprites_2):
+            if is_mark(cell, MARK_HIT):
+                drawn["игрок"] += 1
+                drawn["размеры"].add(cell.image.get_width())
+                drawn["клетки"].add(cell.size - 1)
+                if not same_as_drawn(cell, MARK_HIT):
+                    drawn["не свои"].add("попадание игрока")
+
+        for mark in self.battle.bot_hit_group:
+            if is_mark(mark, MARK_BOT):
+                drawn["бот"] += 1
+                if not same_as_drawn(mark, MARK_BOT, MARK_INSET):
+                    drawn["не свои"].add("попадание бота")
+
         super().map_draw()
 
 
@@ -479,6 +525,18 @@ except Done:
 print(f"  бой: {checked[0]} сверок за партию, пересборок {resizes[0]}, "
       f"выстрелов игрока {len(holder['self'].battle.open_cell_player)}, "
       f"бота {len(holder['self'].battle.open_cell_bot)}")
+
+# Отметки попаданий рисуются, а не берутся картинкой в сотню пикселей, и
+# рисуются сразу в размер клетки. Считали их по ходу партии: к её концу
+# экран отпускает спрайты, и после боя считать уже нечего.
+print(f"  отметки за партию: попаданий игрока {drawn['игрок']}, бота {drawn['бот']}; "
+      f"размер {drawn['размеры']} при клетке {drawn['клетки']}")
+if not drawn["игрок"] or not drawn["бот"]:
+    problems.append(f"отметки попаданий не нарисовались: {drawn}")
+if drawn["размеры"] != drawn["клетки"]:
+    problems.append(f"отметки размером {drawn['размеры']}, а клетки {drawn['клетки']}")
+if drawn["не свои"]:
+    problems.append(f"отметки не совпали с нарисованными: {sorted(drawn['не свои'])}")
 
 # Две партии не мешают друг другу: ход боя лежит в объекте, а не переменными
 # уровня модуля. Пока он был в модуле, вторая партия в том же процессе

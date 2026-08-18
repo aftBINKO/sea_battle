@@ -228,9 +228,55 @@ DIE_SPREAD = 9
 DIE_SCALE = HEART_SCALE
 DIE_SOFT = 2
 
+#: Отметка попадания: плитка с косым крестом. Снята с картинок popal.png и
+#: bot_popal.png, которые её заменили: клетка 100×100, крест толщиной 10
+#: пикселей — у своей плитки от угла до угла, у чужой с полем в пять.
+MARK_SIZE = 100
+MARK_WIDTH = 14
+MARK_INSET = 7
+
+#: Заливка и крест: у попадания игрока плитка чёрная, у попадания бота —
+#: зелёная, крест у обоих один
+MARK_HIT = ((0, 0, 0), (236, 28, 36))
+MARK_BOT = ((0, 255, 0), (236, 28, 36))
+
+#: Укрупнение перед сжатием: крест идёт по диагонали, а pygame.draw кладёт
+#: линию по пикселям
+MARK_SCALE = 4
+
+
+def mark_glyph(colours, size=MARK_SIZE, inset=0):
+    """Плитка отметки: заливка и косой крест поверх неё.
+
+    Рисуется сразу в размер клетки, а не растягивается из картинки в сотню
+    пикселей: клетка на поле — это тридцать-сорок пикселей, и картинку под
+    неё пересэмплировали вниз при каждой пересборке доски.
+    """
+    key = (tuple(colours[0]), tuple(colours[1]), size, inset)
+    if key not in _mark_glyphs:
+        stretch = size * MARK_SCALE / MARK_SIZE
+        side = round(size * MARK_SCALE)
+
+        sheet = pygame.Surface((side, side), pygame.SRCALPHA)
+        sheet.fill(colours[0])
+
+        # Торцы у креста прямые — такие же, как на картинке: круглые давали
+        # шарики на концах, каких там нет
+        edge = inset * stretch
+        far = side - 1 - edge
+
+        for line in (((edge, edge), (far, far)), ((edge, far), (far, edge))):
+            pygame.draw.line(sheet, colours[1], *line, round(MARK_WIDTH * stretch))
+
+        _mark_glyphs[key] = pygame.transform.smoothscale(sheet, (size, size))
+
+    return _mark_glyphs[key]
+
+
 #: Готовые значки по цвету, стороне и размеру: их всего несколько, а
 #: пересобирать их каждый кадр — это сжатие вчетверо на каждый
 _arrow_glyphs = {}
+_mark_glyphs = {}
 _heart_glyphs = {}
 _die_glyphs = {}
 

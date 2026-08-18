@@ -1,6 +1,7 @@
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect, panel_rect,
-                   scroll_width, BoardLayout, Button, Scrollbar, BOARD_BORDER, DIFFICULTIES)
+                   scroll_width, mark_glyph, BoardLayout, Button, Scrollbar, BOARD_BORDER,
+                   DIFFICULTIES, MARK_BOT, MARK_HIT, MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
 from .saves import get_values, set_statistic
@@ -171,14 +172,15 @@ class Bot:
 
 
 class HitMark(pg.sprite.Sprite):
-    hit_image = load_image("bot_popal.png")
-
     def __init__(self, rect, size, x, y, *op):
         super().__init__(*op)
 
         self.pos = rect
         self.size = size
-        self.image = pg.transform.scale(HitMark.hit_image, (self.size - 11, self.size - 11))
+
+        # Рисуем сразу в размер клетки: картинка была в сотню пикселей, и
+        # её растягивали вниз при каждой пересборке доски
+        self.image = mark_glyph(MARK_BOT, self.size - 11, MARK_INSET)
         self.rect = self.image.get_rect()
         self.rect.x = x + 6
         self.rect.y = y + 6
@@ -192,7 +194,6 @@ AROUND_ENEMY = 30  # обвести потопленный корабль бот
 
 
 class Cell(pg.sprite.Sprite):
-    hit_image = load_image("popal.png")
     miss_image = load_image("nepopal.png")
 
     def __init__(self, battle, rect, size, x, y, theme, *op):
@@ -239,7 +240,7 @@ class Cell(pg.sprite.Sprite):
             if event.type == pg.MOUSEBUTTONDOWN and event.button == 1 and self.rect.collidepoint(
                     event.pos) and self.pos not in state.open_cell_player:
                 if board[self.pos[1]][self.pos[0]] == 1:
-                    self.image = pg.transform.scale(Cell.hit_image, (self.size - 1, self.size - 1))
+                    self.image = mark_glyph(MARK_HIT, self.size - 1)
                     state.hits_by_player += 1
                 else:
                     self.image = pg.transform.scale(Cell.miss_image,
@@ -541,8 +542,9 @@ class PlayWithBot(Screen):
                 continue
 
             hit = self.board_bot[cell.pos[1]][cell.pos[0]] == 1
-            cell.image = pg.transform.scale(Cell.hit_image if hit else Cell.miss_image,
-                                            (cell.size - 1, cell.size - 1))
+            cell.image = (mark_glyph(MARK_HIT, cell.size - 1) if hit
+                          else pg.transform.scale(Cell.miss_image,
+                                                  (cell.size - 1, cell.size - 1)))
 
     def build_ships(self, positions):
         """Зелёные клетки на местах кораблей игрока"""
