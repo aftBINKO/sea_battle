@@ -581,12 +581,19 @@ SCROLL_EDGE = (pygame.K_HOME, pygame.K_END)
 SCROLL_LINE = (pygame.K_UP, pygame.K_DOWN)
 
 
-def scrolled_row(key, row, bar):
+def scrolled_row(key, row, bar, last=None):
     """Куда встать по клавише прокрутки; None — клавиша не про неё.
 
     Само место не двигает и за края не следит: экран передаёт ответ своему
     step, а тот прижимает строку к краям списка и щёлкает, если сдвинулись.
+
+    ``last`` — докуда можно дойти. По умолчанию это последняя строка, с
+    которой ещё показывают список; там, где ходит курсор по карточкам, он
+    доходит до самой последней.
     """
+    if last is None:
+        last = bar.last()
+
     if key in SCROLL_LINE:
         return row + (1 if key == pygame.K_DOWN else -1)
 
@@ -598,7 +605,7 @@ def scrolled_row(key, row, bar):
         return row + (page if key == pygame.K_PAGEDOWN else -page)
 
     if key in SCROLL_EDGE:
-        return 0 if key == pygame.K_HOME else bar.last()
+        return 0 if key == pygame.K_HOME else last
 
     return None
 

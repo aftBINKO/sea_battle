@@ -201,6 +201,9 @@ class Cell(pg.sprite.Sprite):
 #: Зазор между секциями внутри корабля, заложен в размер его картинки
 SHIP_SEGMENT_GAP = 10
 
+#: Толщина обводки корабля под указателем — та же, что у рамки кнопки
+SHIP_POINTED = 3
+
 #: Цвет кнопки «В бой» — снят с картинки, которую она заменила
 GO_COLOR = (0, 255, 0)
 
@@ -229,6 +232,11 @@ class Ship(pg.sprite.Sprite):
         self.hover_y = 0
 
         self.hover = False
+
+        #: Мышь стоит на корабле, но его не несут: он обводится жёлтым, как
+        #: всё, на что показывают. Прежде корабль в панели никак не отзывался
+        #: на указатель, и было не понять, за что берёшься.
+        self.pointed = False
         self.flip = False
 
         self.installed_map = False
@@ -252,6 +260,9 @@ class Ship(pg.sprite.Sprite):
 
     def update(self, screen, event):
         state = self.placement
+
+        if event.type == pg.MOUSEMOTION:
+            self.pointed = not self.hover and bool(self.rect.collidepoint(event.pos))
 
         # Берут корабль только левой кнопкой. Пока проверяли одно нажатие,
         # его снимали с поля и правой, и средней, и колесом мыши: колесо
@@ -516,6 +527,12 @@ class Customization(Screen):
 
         self.placement.cell_group.draw(self.screen)
         self.placement.ship_group.draw(self.screen)
+
+        # Корабль под указателем обведён: пока его несут, за него говорит
+        # подсветка клеток под ним, а стоящий в панели молчал
+        for ship in self.placement.ship_group:
+            if ship.pointed:
+                pg.draw.rect(self.screen, HIGHLIGHT, ship.rect, SHIP_POINTED)
         self.sprites.draw(self.screen)
 
         self.screen.blit(die_glyph(HIGHLIGHT if self.shuffle_lit else self.t[1]),

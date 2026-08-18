@@ -170,6 +170,77 @@ if not placed or count != 1:
     problems.append(f"корабль не встал на поле: {cells}, на поле {count}")
 
 
+# --- корабль под указателем ------------------------------------------------
+
+# Корабль в панели никак не отзывался на мышь: было не понять, за что
+# берёшься. Под указателем он обводится, а тот, что несут, — нет: за него
+# говорит подсветка клеток под ним.
+point = {}
+
+
+def point_events():
+    """Наводим мышь на четырёхпалубный и уводим прочь"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    ship = next((s for s in game.placement.ship_group if s.length == 4), None) if game else None
+    if ship is None:
+        frame[0] = 0
+        return []
+
+    if frame[0] == 1:
+        point["ship"] = ship
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=ship.rect.center,
+                                   rel=(0, 0), buttons=(0, 0, 0))]
+
+    if frame[0] == 2:
+        point["под мышью"] = ship.pointed
+        point["обводка"] = sum(
+            1 for x in range(ship.rect.left, ship.rect.right)
+            if tuple(canvas.get_at((x, ship.rect.top + 1))[:3]) == HIGHLIGHT)
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0),
+                                   rel=(0, 0), buttons=(0, 0, 0))]
+
+    if frame[0] == 3:
+        point["мимо"] = ship.pointed
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=ship.rect.center)]
+
+    # Взяли в руку и повели: обводки быть не должно. Одного нажатия мало —
+    # pointed считается при движении мыши, и без него остаётся прежним
+    if frame[0] == 4:
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=ship.rect.center,
+                                   rel=(0, 0), buttons=(1, 0, 0))]
+
+    if frame[0] == 5:
+        point["в руке"] = (ship.hover, ship.pointed)
+        raise Done
+
+    return []
+
+
+set_events(point_events, "custom_map")
+frame[0] = 0
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+print(f"  корабль: под мышью {point.get('под мышью')} (обведено "
+      f"{point.get('обводка')} точек), мимо {point.get('мимо')}, "
+      f"в руке {point.get('в руке')} (несут, обведён)")
+
+if not point.get("под мышью"):
+    problems.append("корабль под мышью не отмечается")
+if not point.get("обводка"):
+    problems.append("корабль под мышью не обведён на холсте")
+held, ringed = point.get("в руке", (False, False))
+if point.get("мимо") or ringed:
+    problems.append(f"обводка осталась не на месте: {point}")
+if not held:
+    problems.append("корабль не взялся в руку — замер про обводку ничего не сказал")
+
+
 # --- подсветка кубика ------------------------------------------------------
 
 # Кубик — значок, а не подпись, поэтому и тема, и подсветка под мышью

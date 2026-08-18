@@ -465,6 +465,54 @@ problems.extend(stuck)
 
 print(f"  цвета: живая {SCROLL_ARROW}, погашенная {SCROLL_ARROW_DIM}")
 
+# Курсор по карточкам достижений: без него не видно, где стоишь, — ни с
+# клавиатуры, ни мышью. Клавиши водят его, а список едет следом.
+print()
+print("=== курсор в списке достижений ===")
+
+from data.python.draw import HIGHLIGHT
+
+resize(1366, 768)
+board = Achievements(canvas, 200, path)
+board.build()
+canvas.fill((0, 0, 0))
+board.paint()
+
+# Мышь ставит курсор на карточку под собой
+board.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=board.card_rects[2].center))
+mouse_put = board.cursor
+board.paint()
+
+card = board.card_rects[board.cursor - board.row]
+ringed = sum(1 for x in range(card.left, card.right)
+             if tuple(canvas.get_at((x, card.top + 1))[:3]) == HIGHLIGHT)
+plain = sum(1 for x in range(board.card_rects[0].left, board.card_rects[0].right)
+            if tuple(canvas.get_at((x, board.card_rects[0].top + 1))[:3]) == HIGHLIGHT)
+
+print(f"  мышь на третью карточку: курсор {mouse_put}; обведено {ringed} точек, "
+      f"на первой {plain}")
+if mouse_put != 2:
+    problems.append(f"курсор не пошёл за мышью: {mouse_put}")
+if ringed < card.width // 2:
+    problems.append(f"карточка под курсором не обведена: {ringed} точек")
+if plain:
+    problems.append(f"обведена и карточка без курсора: {plain} точек")
+
+# Курсор уходит за окно — список едет следом
+board.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_END, mod=0, unicode=""))
+end = (board.cursor, board.row, board.visible)
+
+board.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_HOME, mod=0, unicode=""))
+home = (board.cursor, board.row)
+
+print(f"  End: курсор {end[0]}, список с {end[1]}, видно {end[2]}; "
+      f"Home: курсор {home[0]}, список с {home[1]}")
+if end[0] != len(board.achievements) - 1 or not end[1] <= end[0] < end[1] + end[2]:
+    problems.append(f"End увёл курсор за окно: {end}")
+if home != (0, 0):
+    problems.append(f"Home не вернул в начало: {home}")
+
+
 # Титулы с клавиатуры: стрелки ходят по сетке, Enter надевает и снимает.
 # До этого экран не слушал ни одной клавиши — единственный такой в игре.
 print()
@@ -576,18 +624,24 @@ for name, page in lists:
     page.build()
     bar = page.scrollbar
 
-    # Обучение держит место чтения в TextScroll, остальные — у себя
+    # У списка достижений клавиши водят курсор по карточкам, а список едет
+    # следом; у текстовых экранов двигать нечего, кроме места чтения
+    by_cursor = hasattr(page, "cursor") and hasattr(page, "card_rects")
     holder_of = page.text if hasattr(page, "text") and hasattr(page.text, "row") else page
+
+    def where():
+        return page.cursor if by_cursor else holder_of.row
 
     def press(key):
         page.handle(pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode=""))
 
-        return holder_of.row
+        return where()
 
     page_step = max(1, bar.visible - 1)
-    steps = {"End": (pygame.K_END, bar.last()),
+    far = bar.total - 1 if by_cursor else bar.last()
+    steps = {"End": (pygame.K_END, far),
              "Home": (pygame.K_HOME, 0),
-             "PageDown": (pygame.K_PAGEDOWN, min(page_step, bar.last())),
+             "PageDown": (pygame.K_PAGEDOWN, min(page_step, far)),
              "PageUp": (pygame.K_PAGEUP, 0)}
 
     bad = []
@@ -596,10 +650,17 @@ for name, page in lists:
         if got != wanted:
             bad.append(f"{label}: строка {got}, ждали {wanted}")
 
-    # Чужая клавиша прокрутку не двигает
-    was = holder_of.row
+    # Чужая клавиша ничего не двигает
+    was = where()
     if press(pygame.K_F1) != was:
-        bad.append(f"F1 сдвинула прокрутку с {was}")
+        bad.append(f"F1 сдвинула место с {was}")
+
+    # А список едет за курсором: уйдя в конец, тот обязан остаться на виду
+    if by_cursor:
+        press(pygame.K_END)
+        if not page.row <= page.cursor < page.row + bar.visible:
+            bad.append(f"курсор {page.cursor} вне окна {page.row}.."
+                       f"{page.row + bar.visible - 1}")
 
     print(f"  {name}: видно {bar.visible}, всего {bar.total}, последняя {bar.last()} — "
           f"{'; '.join(bad) if bad else 'все четыре клавиши на месте'}")

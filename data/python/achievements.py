@@ -218,6 +218,14 @@ class Achievements(Screen):
 
         self.scrollbar = Scrollbar()
 
+        #: Карточка, на которой стоят: её водят клавиши, за ней едет список,
+        #: и она же идёт за мышью. Обведена жёлтым, как строка настроек.
+        self.cursor = 0
+
+        #: Места видимых карточек — по ним курсор находит мышь. Складывает
+        #: отрисовка: до первого кадра их ещё нет.
+        self.card_rects = []
+
         #: Первая видимая строка списка и сколько их влезает; считает build
         self.row = 0
         self.visible = 1
@@ -362,6 +370,21 @@ class Achievements(Screen):
         """Прокрутить список на строку вверх или вниз"""
         self.show_row(self.row + step)
 
+    def point(self, index):
+        """Поставить курсор на это достижение и довести список до него"""
+        index = min(max(index, 0), len(self.achievements) - 1)
+        if index == self.cursor:
+            return
+
+        self.sound.play()
+        self.cursor = index
+
+        # Список едет за курсором, а не наоборот: ушёл за край окна — вернём
+        if self.cursor < self.row:
+            self.show_row(self.cursor)
+        elif self.cursor >= self.row + self.visible:
+            self.show_row(self.cursor - self.visible + 1)
+
     def step(self, row):
         """Перейти к этой строке и щёлкнуть, если сдвинулись"""
         was = self.row
@@ -395,14 +418,23 @@ class Achievements(Screen):
         elif event.type == pygame.MOUSEMOTION:
             self.title_page.track(event.pos)
 
+            # Курсор идёт за мышью — как в настройках и на титулах
+            for index, rect in enumerate(self.card_rects, start=self.row):
+                if rect.collidepoint(event.pos):
+                    self.cursor = index
+                    break
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)
 
         elif event.type == pygame.KEYDOWN:
-            row = scrolled_row(event.key, self.row, self.scrollbar)
-            if row is not None:
-                self.step(row)
+            # Клавиши водят курсор, а список идёт следом: прежде они гоняли
+            # список, а стоять в нём было не на чем
+            index = scrolled_row(event.key, self.cursor, self.scrollbar,
+                                 len(self.achievements) - 1)
+            if index is not None:
+                self.point(index)
 
     def paint(self):
         """Список достижений и полоса выполнения под ним"""
@@ -497,8 +529,15 @@ class Achievements(Screen):
                                    (max(filled, PROGRESS_RADIUS * 2), PROGRESS_HEIGHT)),
                        ROW_COLORS["1"], PROGRESS_RADIUS)
 
-        for rect, color in rows:
+        self.card_rects = [rect for rect, _colour in rows]
+        for index, (rect, color) in enumerate(rows, start=self.row):
             draw_panel(self.screen, rect, color, ROW_RADIUS)
+
+            # Карточка под курсором обведена жёлтым: иначе не видно, где
+            # стоишь, — ни с клавиатуры, ни мышью
+            if index == self.cursor:
+                pygame.draw.rect(self.screen, HIGHLIGHT, rect, CARD_BORDER,
+                                 border_radius=ROW_RADIUS)
 
         achievement_sprites.draw(self.screen)
 
