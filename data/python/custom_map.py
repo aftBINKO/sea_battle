@@ -3,7 +3,8 @@ import random
 import os
 
 from .window import terminate, present, get_events, design_size
-from .draw import create_sprite, content_rect, BoardLayout, Button, die_glyph,     DIE_SIZE, HIGHLIGHT
+from .draw import create_sprite, content_rect, BoardLayout, Button, die_glyph, \
+    CELL_POINTED, DIE_SIZE, HIGHLIGHT
 from .assets import get_font, play_sound
 from .screen import Screen
 
@@ -215,10 +216,7 @@ SHIP_SEGMENT_GAP = 10
 #: Толщина обводки корабля под указателем — та же, что у рамки кнопки
 SHIP_POINTED = 3
 
-#: Клетка поля под указателем. Серая — она видна и на белом поле дневной
-#: темы, и на чёрном ночной, а пустое поле иначе никак не отзывалось на
-#: мышь: было не видно, в какую клетку ведёшь корабль.
-CELL_POINTED = (128, 128, 128)
+
 
 #: Цвет кнопки «В бой» — снят с картинки, которую она заменила
 GO_COLOR = (0, 255, 0)

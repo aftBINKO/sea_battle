@@ -16,7 +16,8 @@ import pygame
 
 from data.python import window
 from data.python import custom_map, play
-from data.python.draw import mark_glyph, HIGHLIGHT, MARK_BOT, MARK_HIT, MARK_INSET
+from data.python.draw import (mark_glyph, CELL_POINTED, HIGHLIGHT, MARK_BOT,
+                              MARK_HIT, MARK_INSET)
 
 path, canvas = start()
 problems = []
@@ -593,11 +594,16 @@ def marks():
 def expected():
     """То же самое, посчитанное по спискам ходов"""
     game = holder["self"]
+    # Корабль рисуется одним телом, а не по клетке на палубу: внутри него
+    # сетке не место
     ships = set()
     for ship in game.ship_cells:
+        body = None
         for column, row in ship:
             cell = game.layout.cell_rect(column, row)
-            ships.add((cell.x + 1, cell.y + 1))
+            body = cell if body is None else body.union(cell)
+
+        ships.add((body.x + 1, body.y + 1))
 
     state = game.battle
 
@@ -686,6 +692,108 @@ if drawn["размеры"] != drawn["клетки"]:
     problems.append(f"отметки размером {drawn['размеры']}, а клетки {drawn['клетки']}")
 if drawn["не свои"]:
     problems.append(f"отметки не совпали с нарисованными: {sorted(drawn['не свои'])}")
+# --- корабль на своём поле в бою -------------------------------------------
+
+# Корабль рисовали по клетке на палубу, и каждая была на пиксель уже своей
+# ячейки — как ячейки поля, ради сетки между ними. Внутри корабля сетка ни к
+# чему: поперёк тела шли тёмные полосы.
+solid = {}
+
+
+def solid_events():
+    """Просто доводим бой до первого кадра"""
+    frame[0] += 1
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    # Мышь ведём вторым кадром, а не первым: на первом поле ещё стоит по
+    # прошлой ширине окна, и курсор осел бы на клетке, которая там была
+    if frame[0] == 2:
+        return [pygame.event.Event(pygame.MOUSEMOTION,
+                                   pos=game.layout_bot.cell_rect(2, 2).center,
+                                   rel=(0, 0), buttons=(0, 0, 0))]
+
+    if frame[0] == 3:
+        solid["чужое поле"] = [cell.pos for cell in game.all_sprites_2 if cell.pointed]
+        solid["своё поле"] = [cell.pos for cell in game.all_sprites_1 if cell.pointed]
+        solid["цвет"] = next(
+            (tuple(cell.image.get_at((1, 1))[:3]) for cell in game.all_sprites_2
+             if cell.pos == (2, 2)), None)
+
+        longest = max(game.ship_cells, key=len)
+        body = None
+        for column, row in longest:
+            cell = game.layout.cell_rect(column, row)
+            body = cell if body is None else body.union(cell)
+
+        # Идём по середине тела и считаем, сколько точек не зелёные
+        middle = body.centery if body.width > body.height else body.centerx
+        if body.width > body.height:
+            line = [canvas.get_at((x, middle))[:3] for x in range(body.left + 2, body.right - 2)]
+        else:
+            line = [canvas.get_at((middle, y))[:3] for y in range(body.top + 2, body.bottom - 2)]
+
+        solid["палуб"] = len(longest)
+        solid["дырок"] = sum(1 for colour in line if tuple(colour) != (0, 255, 0))
+        solid["точек"] = len(line)
+
+        # Стреляем в ту же клетку: обстрелянную курсор красить не должен —
+        # под серым пропала бы отметка, которая и есть ответ поля
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=game.layout_bot.cell_rect(2, 2).center)]
+
+    if frame[0] == 4:
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0), rel=(0, 0),
+                                   buttons=(0, 0, 0))]
+
+    if frame[0] == 5:
+        return [pygame.event.Event(pygame.MOUSEMOTION,
+                                   pos=game.layout_bot.cell_rect(2, 2).center,
+                                   rel=(0, 0), buttons=(0, 0, 0))]
+
+    if frame[0] == 6:
+        shot = next(cell for cell in game.all_sprites_2 if cell.pos == (2, 2))
+        solid["обстрелянная"] = (
+            (2, 2) in game.battle.open_cell_player,
+            tuple(shot.image.get_at((1, 1))[:3]))
+        raise Done
+
+    return []
+
+
+set_events(solid_events, "play")
+frame[0] = 0
+resize(1366)
+try:
+    Battle(canvas, 200, path, 300, 3, False, None, "Тест")
+except (Done, SystemExit):
+    pass
+
+print(f"  корабль в {solid.get('палуб')} палубы: по телу {solid.get('точек')} точек, "
+      f"не зелёных {solid.get('дырок')}")
+if solid.get("дырок"):
+    problems.append(f"поперёк корабля идёт сетка: {solid['дырок']} точек из "
+                    f"{solid['точек']}")
+
+print(f"  курсор в бою: на чужом поле {solid.get('чужое поле')} цветом "
+      f"{solid.get('цвет')}, на своём {solid.get('своё поле')}")
+if solid.get("чужое поле") != [(2, 2)]:
+    problems.append(f"курсор на чужом поле: {solid.get('чужое поле')}, ждали [(2, 2)]")
+if solid.get("цвет") != CELL_POINTED:
+    problems.append(f"клетка под курсором {solid.get('цвет')}, а не {CELL_POINTED}")
+if solid.get("своё поле"):
+    problems.append(f"курсор забрёл на своё поле: {solid.get('своё поле')}")
+
+fired, colour = solid.get("обстрелянная", (False, None))
+print(f"  обстрелянная клетка под курсором: стреляли {fired}, цвет {colour}")
+if not fired:
+    problems.append("выстрел не прошёл — про обстрелянную клетку замер ничего не сказал")
+if colour == CELL_POINTED:
+    problems.append("курсор закрасил обстрелянную клетку — отметка пропала")
+
+
 
 # Две партии не мешают друг другу: ход боя лежит в объекте, а не переменными
 # уровня модуля. Пока он был в модуле, вторая партия в том же процессе

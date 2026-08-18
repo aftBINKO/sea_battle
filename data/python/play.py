@@ -1,7 +1,8 @@
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect, panel_rect,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
-                   BOARD_BORDER, DIFFICULTIES, MARK_BOT, MARK_HIT, MARK_INSET)
+                   BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
+                   MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
 from .saves import get_values, set_statistic
@@ -188,6 +189,7 @@ class HitMark(pg.sprite.Sprite):
 
 #: Зачем клетку обновляют. Раньше это были числа 0, 1, 20 и 30 без пояснений.
 CLICK = 0          # игрок кликнул по полю врага
+POINT = 2          # мышь прошла над полем врага: красим клетку под ней
 BOT_SHOT = 1       # бот выстрелил по клетке своего поля
 AROUND_OWN = 20    # обвести потопленный корабль игрока на его поле
 AROUND_ENEMY = 30  # обвести потопленный корабль бота на поле врага
@@ -208,9 +210,32 @@ class Cell(pg.sprite.Sprite):
         self.rect.x = x + 1
         self.rect.y = y + 1
 
+        #: Указатель стоит на этой клетке
+        self.pointed = False
+
+    def point(self, position):
+        """Клетка под указателем — серая; обстрелянную не трогаем.
+
+        У обстрелянной на картинке отметка, и залить её значило бы стереть
+        то, что игрок уже знает про эту клетку.
+        """
+        if self.pos in self.battle.open_cell_player:
+            return
+
+        pointed = bool(self.rect.collidepoint(position))
+        if pointed == self.pointed:
+            return
+
+        self.pointed = pointed
+        self.image = pg.Surface((self.size - 1, self.size - 1))
+        self.image.fill(CELL_POINTED if pointed else self.color)
+
     def update(self, board, event, mode=CLICK):
         state = self.battle
-        if mode == BOT_SHOT:
+        if mode == POINT:
+            self.point(event.pos)
+
+        elif mode == BOT_SHOT:
             if self.pos == event:
                 if board[event[1]][event[0]] == 1:
                     HitMark(self.pos, self.size, self.rect.x, self.rect.y,
@@ -584,17 +609,25 @@ class PlayWithBot(Screen):
                                                   (cell.size - 1, cell.size - 1)))
 
     def build_ships(self, positions):
-        """Зелёные клетки на местах кораблей игрока"""
+        """Зелёные корабли игрока — по одному телу на корабль.
+
+        Раньше рисовали по клетке на палубу, и каждая была на пиксель уже
+        своей ячейки — как ячейки поля, чтобы между ними осталась сетка.
+        Внутри корабля эта сетка ни к чему: поперёк тела шли тёмные полосы.
+        """
         ships = pg.sprite.Group()
 
         for ship in positions:
+            body = None
             for column, row in ship:
                 cell = self.layout.cell_rect(column, row)
-                sprite = pg.sprite.Sprite()
-                sprite.image = pg.Surface((cell.width - 1, cell.height - 1))
-                sprite.image.fill((0, 255, 0))
-                sprite.rect = sprite.image.get_rect(topleft=(cell.x + 1, cell.y + 1))
-                ships.add(sprite)
+                body = cell if body is None else body.union(cell)
+
+            sprite = pg.sprite.Sprite()
+            sprite.image = pg.Surface((body.width - 1, body.height - 1))
+            sprite.image.fill((0, 255, 0))
+            sprite.rect = sprite.image.get_rect(topleft=(body.x + 1, body.y + 1))
+            ships.add(sprite)
 
         return ships
 
@@ -611,19 +644,22 @@ class PlayWithBot(Screen):
         if self.over_at is not None:
             return
 
-        # Выстрел не прошёл — не свой ход или по этой клетке уже стреляли.
-        # И то и другое пропадало молча, и понять, почему ничего не
-        # произошло, было неоткуда. Щёлкаем тем же звуком, каким отзываются
-        # кнопки: он и есть в игре звук «нажатие принято».
+        # Курсор по чужому полю — своё не для кликов. Ведём его вне
+        # очереди хода: наводиться можно и пока стреляет бот
+        if event.type == pg.MOUSEMOTION:
+            self.all_sprites_2.update(self.board_bot, event, POINT)
+
+        # Щёлкаем на каждое нажатие по чужому полю. Прежде звучал только
+        # выстрел, который не прошёл, — а прошедший уходил молча, и нажатие
+        # оставалось без ответа, пока не появится отметка.
         aimed = (event.type == pg.MOUSEBUTTONDOWN and event.button == 1
                  and self.layout_bot.rect.collidepoint(event.pos))
-        before = len(self.battle.open_cell_player)
 
         if self.battle.turn % 2 == 0:
             self.all_sprites_2.update(self.board_bot, event)
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
 
-        if aimed and len(self.battle.open_cell_player) == before:
+        if aimed:
             self.sound.play()
 
     def bot_turn(self):
