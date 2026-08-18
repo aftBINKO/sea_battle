@@ -163,6 +163,9 @@ class Cell(pg.sprite.Sprite):
         self.rect.x = x + 1
         self.rect.y = y + 1
 
+        #: Указатель стоит на этой клетке
+        self.pointed = False
+
     def update(self, event, points=(), placing=0):
         state = self.placement
 
@@ -189,6 +192,14 @@ class Cell(pg.sprite.Sprite):
 
         self.image.fill(self.t)
 
+        # Клетка под указателем серая. Пока корабль в руке, points не пусты,
+        # и говорит за него красная подсветка — две сразу были бы шумом
+        if getattr(event, "type", None) == pg.MOUSEMOTION:
+            self.pointed = bool(self.rect.collidepoint(event.pos))
+
+        if self.pointed and not points:
+            self.image.fill(CELL_POINTED)
+
         try:
             for i in points:
                 if self.rect.collidepoint(i):
@@ -203,6 +214,11 @@ SHIP_SEGMENT_GAP = 10
 
 #: Толщина обводки корабля под указателем — та же, что у рамки кнопки
 SHIP_POINTED = 3
+
+#: Клетка поля под указателем. Серая — она видна и на белом поле дневной
+#: темы, и на чёрном ночной, а пустое поле иначе никак не отзывалось на
+#: мышь: было не видно, в какую клетку ведёшь корабль.
+CELL_POINTED = (128, 128, 128)
 
 #: Цвет кнопки «В бой» — снят с картинки, которую она заменила
 GO_COLOR = (0, 255, 0)

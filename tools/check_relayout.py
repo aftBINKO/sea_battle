@@ -241,6 +241,84 @@ if not held:
     problems.append("корабль не взялся в руку — замер про обводку ничего не сказал")
 
 
+# --- клетка поля под указателем --------------------------------------------
+
+# Пустое поле никак не отзывалось на мышь: было не видно, в какую клетку
+# ведёшь корабль. Клетка под указателем красится серым; пока корабль в руке,
+# за него говорит красная подсветка под ним, и серой быть не должно.
+cursor = {}
+
+
+def fill_of(game, pos):
+    """Каким цветом залита эта клетка поля"""
+    cell = next(c for c in game.placement.cell_group if c.pos == pos)
+
+    return tuple(cell.image.get_at((1, 1))[:3])
+
+
+def cell_events():
+    """Ведём мышь по полю, потом берём корабль и ведём его туда же"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    spot = game.layout.cell_rect(4, 3).center
+    ship = next((s for s in game.placement.ship_group if s.length == 4), None)
+
+    if frame[0] == 1:
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=spot, rel=(0, 0),
+                                   buttons=(0, 0, 0))]
+
+    if frame[0] == 2:
+        cursor["клетки"] = [cell.pos for cell in game.placement.cell_group if cell.pointed]
+        cursor["цвет"] = fill_of(game, (4, 3))
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=ship.rect.center)]
+
+    if frame[0] == 3:
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=spot, rel=(0, 0),
+                                   buttons=(1, 0, 0))]
+
+    if frame[0] == 4:
+        # Смотрим на сами клетки, а не на холст: сверху лежит корпус корабля.
+        # Серых быть не должно ни одной — за корабль в руке говорит красная
+        # подсветка под ним
+        cursor["серых с кораблём"] = [
+            cell.pos for cell in game.placement.cell_group
+            if tuple(cell.image.get_at((1, 1))[:3]) == custom_map.CELL_POINTED]
+        cursor["стоит на"] = [cell.pos for cell in game.placement.cell_group if cell.pointed]
+        raise Done
+
+    return []
+
+
+set_events(cell_events, "custom_map")
+frame[0] = 0
+resize(1366)
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+print(f"  клетка поля: помечено {cursor.get('клетки')}, цвет {cursor.get('цвет')}; "
+      f"с кораблём в руке указатель на {cursor.get('стоит на')}, "
+      f"серых клеток {cursor.get('серых с кораблём')}")
+
+if cursor.get("клетки") != [(4, 3)]:
+    problems.append(f"под указателем помечено {cursor.get('клетки')}, ждали [(4, 3)]")
+if cursor.get("цвет") != custom_map.CELL_POINTED:
+    problems.append(f"клетка под указателем {cursor.get('цвет')}, "
+                    f"а не {custom_map.CELL_POINTED}")
+# Указатель по-прежнему стоит на клетке — серым её красить всё равно нельзя
+if not cursor.get("стоит на"):
+    problems.append("с кораблём в руке указатель потерял клетку — замер ничего не проверил")
+if cursor.get("серых с кораблём"):
+    problems.append(f"с кораблём в руке остались серые клетки: "
+                    f"{cursor.get('серых с кораблём')}")
+
+
 # --- подсветка кубика ------------------------------------------------------
 
 # Кубик — значок, а не подпись, поэтому и тема, и подсветка под мышью
