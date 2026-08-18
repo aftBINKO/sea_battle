@@ -266,9 +266,11 @@ class GameOver(Screen):
 
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
 
-    #: Крестика нет: с этого экрана уходят кнопкой «В главное меню» или Enter
+    #: Крестика нет: с этого экрана уходят кнопкой. Enter каркасу не отдаём —
+    #: он закрывал бы экран мимо кнопок, а их тут две и ведут они в разные
+    #: места. Разбираем его сами, в on_key.
     close_colour = None
-    close_keys = (pg.K_RETURN,)
+    close_keys = ()
 
     def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None,
                  trophy=None):
@@ -311,6 +313,10 @@ class GameOver(Screen):
         if mission is not None:
             self.again = Button(AGAIN_WIN if win else AGAIN_LOSS, width=None)
 
+        #: Кнопка, на которой стоят: по ней ходят стрелки, её нажимает Enter.
+        #: Идёт за мышью, поэтому наводиться и жать можно вперемешку.
+        self.cursor = 0
+
         #: Счёт набегает на глазах, а не появляется готовым
         self.shown = 0
 
@@ -352,24 +358,52 @@ class GameOver(Screen):
         """Уходя, звучим как подтверждение, а не как щелчок"""
         play_sound(self.enter)
 
+    def row(self):
+        """Кнопки слева направо; «Продолжить» бывает не на каждой партии"""
+        return [button for button in (self.again, self.in_main_menu)
+                if button is not None]
+
+    def press(self, index):
+        """Нажать кнопку под этим номером"""
+        buttons = self.row()
+        if not 0 <= index < len(buttons):
+            return
+
+        self.on_close(None)
+        self.close("mission" if buttons[index] is self.again else None)
+
+    def on_key(self, key):
+        """Стрелки ходят по кнопкам, Enter нажимает ту, на которой стоят"""
+        if key in (pg.K_LEFT, pg.K_RIGHT):
+            moved = min(max(self.cursor + (1 if key == pg.K_RIGHT else -1), 0),
+                        len(self.row()) - 1)
+            if moved != self.cursor:
+                self.sound.play()
+                self.cursor = moved
+
+        elif key == pg.K_RETURN:
+            self.press(self.cursor)
+
     def handle(self, event):
-        """Кнопки закрывают экран наравне с Enter, но ведут в разные места"""
+        """Кнопки закрывают экран, но ведут в разные места"""
+        if event.type == pg.KEYDOWN:
+            self.on_key(event.key)
+            return
+
         if event.type == pg.MOUSEMOTION:
-            for button in (self.again, self.in_main_menu):
-                if button is not None:
-                    button.track(event.pos)
+            # Курсор идёт за мышью: наводиться и жать можно вперемешку
+            for index, button in enumerate(self.row()):
+                if button.rect.collidepoint(event.pos):
+                    self.cursor = index
             return
 
         if not (event.type == pg.MOUSEBUTTONDOWN and event.button == 1):
             return
 
-        if self.again is not None and self.again.hit(event.pos):
-            self.on_close(event)
-            self.close("mission")
-
-        elif self.in_main_menu.hit(event.pos):
-            self.on_close(event)
-            self.close()
+        for index, button in enumerate(self.row()):
+            if button.hit(event.pos):
+                self.press(index)
+                return
 
     def paint(self):
         """Меню завершения игры"""
@@ -378,9 +412,11 @@ class GameOver(Screen):
 
         self.sprites.draw(self.screen)
 
-        for button in (self.again, self.in_main_menu):
-            if button is not None:
-                button.paint(self.screen)
+        for index, button in enumerate(self.row()):
+            # Кнопка под курсором подсвечена — иначе с клавиатуры не видно,
+            # куда нажмёт Enter
+            button.hover = index == self.cursor
+            button.paint(self.screen)
 
         for text in self.texts:
             self.screen.blit(text[0], text[1])

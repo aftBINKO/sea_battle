@@ -355,6 +355,83 @@ for when, want in (("свой ход", "чужое"), ("ход бота", "св�
     print(f"  {when}: обведено {sorted(seen) or ['—']}")
     if seen != {want}:
         problems.append(f"{when}: обведено {sorted(seen)}, ждали {want!r}")
+# Экран завершения с клавиатуры. Прежде Enter отдавали каркасу, и тот
+# закрывал экран мимо кнопок — то есть всегда в главное меню, даже когда
+# рядом стояло «Продолжить».
+print()
+print("=== экран завершения с клавиатуры ===")
+
+plan = [[]]
+
+
+def strokes():
+    """Нажимаем клавиши, как только экран нарисовал первый кадр"""
+    frame[0] += 1
+    if frame[0] > 40:
+        raise Done
+
+    if frame[0] == 2 and "self" in held:
+        return [pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")
+                for key in plan[0]]
+
+    return []
+
+
+set_events(strokes, "play")
+
+
+def played(mission, keys):
+    """Экран завершения, по которому прошлись этими клавишами"""
+    frame[0], plan[0] = 0, list(keys)
+    held.clear()
+    try:
+        Ending(canvas, 200, path, True, 14, 300, 3, mission=mission)
+    except (Done, SystemExit):
+        pass
+
+    return held["self"]
+
+
+for label, mission, wanted in (("после задания", "2", ["Продолжить", "На главное меню"]),
+                               ("после фермы", None, ["На главное меню"])):
+    bad = []
+
+    # Стрелки ходят по кнопкам и упираются в края
+    page = played(mission, [pygame.K_RIGHT, pygame.K_RIGHT])
+    captions = [button.caption for button in page.row()]
+    if captions != wanted:
+        bad.append(f"кнопки {captions}, ждали {wanted}")
+    if page.cursor != len(captions) - 1:
+        bad.append(f"вправо встала на {page.cursor} из {len(captions)}")
+
+    page = played(mission, [pygame.K_RIGHT, pygame.K_LEFT, pygame.K_LEFT])
+    if page.cursor:
+        bad.append(f"влево не дошла до края: {page.cursor}")
+
+    # Enter нажимает ту кнопку, на которой стоят, а не закрывает мимо них
+    first = played(mission, [pygame.K_RETURN]).outcome
+    last = played(mission, [pygame.K_RIGHT, pygame.K_RETURN]).outcome
+
+    want_first = "mission" if len(wanted) > 1 else None
+    if first != want_first:
+        bad.append(f"Enter на первой кнопке дал {first!r}, ждали {want_first!r}")
+    if last is not None:
+        bad.append(f"Enter на последней дал {last!r}, ждали None")
+
+    print(f"  {label}: {captions}; Enter на первой {first!r}, на последней {last!r}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
+    problems.extend(bad)
+
+# Кнопка под курсором подсвечена: иначе с клавиатуры не видно, куда нажмёт Enter
+page = played("2", [])
+page.paint()
+lit = [button.hover for button in page.row()]
+
+print(f"  подсветка кнопок: {lit}")
+if lit != [True, False]:
+    problems.append(f"подсвечена не та кнопка: {lit}")
+
+
 
 print()
 print("=== уход с расстановки ===")
