@@ -27,8 +27,14 @@ USERNAME, TOKEN, KEY, GAME = "binko", "token123", "key456", 790394
 
 
 def like_py_gjapi(method, **values):
-    """Как адрес собирал py_gjapi: руками, в порядке аргументов"""
-    address = f"http://gamejolt.com/api/game/v1{method}?format=json&game_id={GAME}" \
+    """Как адрес собирал py_gjapi: руками, в порядке аргументов.
+
+    Основу берём из самого модуля, а не зашиваем: py_gjapi ходил по открытому
+    http, и с тех пор мы перешли на https — токен игрока не должен идти по
+    сети открытым текстом. Схему стережёт отдельная проверка ниже, а здесь
+    сверяются набор параметров, путь и подпись.
+    """
+    address = f"{gamejolt.API}{method}?format=json&game_id={GAME}" \
               f"&username={USERNAME}&user_token={TOKEN}"
     for key, value in values.items():
         address += f"&{key}={value}"
@@ -183,6 +189,16 @@ got = listing.trophies()
 print(f"  {got}")
 if got != {187687: True, 187688: True, 187689: False}:
     problems.append(f"список трофеев разобран как {got}")
+
+# Токен игрока по сети открытым текстом не ходит: и прокси, и прямой путь
+# работают по https. Прямым путём пользуются только при разработке, но токен
+# там настоящий
+print()
+print("=== по чему ходим ===")
+for name, address in (("прокси", gamejolt.PROXY), ("напрямую", gamejolt.API)):
+    print(f"  {name}: {address or 'не настроен'}")
+    if address and not address.startswith("https://"):
+        problems.append(f"{name} ходит не по https: {address}")
 
 # Представляемся своим именем. За прокси стоит Cloudflare, и подпись
 # известного бота он отклоняет: на «Python-urllib/3.14», который urllib шлёт
