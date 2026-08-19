@@ -199,6 +199,12 @@ class Menu(Screen):
         if not hasattr(self, "buttons"):
             self.add_sprites()
 
+        # Закрытый режим гаснет, как «Применить» без изменений: прежде он
+        # выглядел обычной кнопкой, нажимался и молча ничего не делал.
+        # «Выход» стоит за концом списка действий и закрыт быть не может.
+        for index, button in enumerate(self.buttons):
+            button.active = index >= len(self.actions) or self.actions[index] is not None
+
         band_y = self.size[1] - tuned(self.size[1], 200, 300)
 
         # Полосу рисуем, а не грузим: порядок важен — карусель уже добавлена,
@@ -302,6 +308,9 @@ class Menu(Screen):
 
     def choose(self):
         """Нажали на кнопку в вырезе: уходим в выбранный режим"""
+        if self.n < len(self.actions) and self.actions[self.n] is None:
+            return  # режим закрыт: кнопка погашена, и звучать нечему
+
         play_sound(self.enter)
         if self.n == len(self.actions):
             terminate()  # последняя кнопка карусели — выход из игры
@@ -339,7 +348,8 @@ class Menu(Screen):
                 # Нажимается только та кнопка, что стоит в вырезе, — её одну
                 # и подсвечиваем
                 for index, button in enumerate(self.buttons):
-                    button.hover = index == self.n and self.frame.collidepoint(event.pos)
+                    button.hover = button.active and index == self.n \
+                        and self.frame.collidepoint(event.pos)
 
                 # Стрелка под мышью желтеет; за краем списка её нет, и
                 # подсвечивать пустое место не за что

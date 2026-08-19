@@ -6,6 +6,7 @@
 вопроса отвечает `able` — смотрим, что она не разошлась ни с отрисовкой, ни
 с нажатием.
 """
+import os
 import sys
 
 from harness import Done, make_menu, patch_events, report, resize, start
@@ -15,6 +16,7 @@ import pygame
 from data.python import menu as menu_module
 from data.python.menu import CAROUSEL_STEP
 from data.python.draw import arrow_glyph, draw_arrow, ARROW_SIZE, BUTTON_BORDER, HIGHLIGHT
+from data.python.saves import set_values
 
 path, canvas = start({"mission": "5"})
 frame = [0]
@@ -305,5 +307,46 @@ print(f"  скорость карусели: при 30 кадрах {speed[30]:.
       f"при 120 — {speed[120]:.0f} px/с")
 if min(speed.values()) / max(speed.values()) < 0.9:
     problems.append(f"скорость карусели зависит от кадров: {speed}")
+
+# Закрытые режимы гаснут, как «Применить» без изменений, и не нажимаются.
+# Прежде они выглядели обычными кнопками, щёлкали на нажатие и молча ничего
+# не делали: главный цикл получал None и заходил на новый круг
+print()
+print("=== закрытые режимы, пока пролог не пройден ===")
+
+#: Что закрыто до «Пролога» и на каком месте карусели стоит
+LOCKED = {1: "ИГРА ПРОТИВ БОТА", 2: "ДОБЫЧА"}
+
+set_values(os.path.join(path, "statistic.json"), {"mission": "1"})
+page = show(0)
+
+dim = {index for index, button in enumerate(page.buttons) if not button.active}
+print(f"  погашены: {sorted(dim)} — {', '.join(page.CAROUSEL[i][1] for i in sorted(dim))}")
+if dim != set(LOCKED):
+    problems.append(f"погашены {sorted(dim)}, ждали {sorted(LOCKED)}")
+
+# Нажатие на погашенную кнопку молчит и никуда не ведёт
+played = []
+_play = menu_module.play_sound
+menu_module.play_sound = lambda name: played.append(name)
+
+for index in LOCKED:
+    page = show(index)
+    page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=page.frame.center))
+    print(f"  клик по «{LOCKED[index]}»: {page.outcome!r}, звуков {len(played)}")
+    if page.outcome is not None or played:
+        problems.append(f"«{LOCKED[index]}»: закрытая кнопка ответила "
+                        f"{page.outcome!r}, звуков {len(played)}")
+
+menu_module.play_sound = _play
+
+# С пройденным прологом гаснуть нечему
+set_values(os.path.join(path, "statistic.json"), {"mission": "5"})
+page = show(0)
+lit = [button.active for button in page.buttons]
+print(f"  пролог пройден: горят все {sum(lit)} из {len(lit)}")
+if not all(lit):
+    problems.append("после пролога кнопки всё ещё погашены")
 
 sys.exit(report("карусель меню", problems))
