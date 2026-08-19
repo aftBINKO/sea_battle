@@ -24,10 +24,10 @@ from data.python import gamejolt, window
 PROXY_SAFE = {"/data-store/", "/data-store/set/", "/data-store/remove/",
               "/scores/", "/scores/add/"}
 
-#: Ник латиницей — только такие py_gjapi и умел, поэтому сверяемся на нём
 #: Через сколько секунд без отметки GameJolt закрывает сессию
 SESSION_LIMIT = 120
 
+#: Ник латиницей — только такие py_gjapi и умел, поэтому сверяемся на нём
 USERNAME, TOKEN, KEY, GAME = "binko", "token123", "key456", 790394
 
 
@@ -452,6 +452,44 @@ for phrase, want in (("3 years ago", "3 года назад"), ("1 year ago", "1
 
 print(f"  перевод времени: «3 years ago» -> «{gamejolt.how_long_ago('3 years ago')}», "
       f"незнакомое -> {gamejolt.how_long_ago('just now')}")
+
+# Живая проверка `gj_status` должна пережить то, чем отвечает площадка. Она
+# считала трофеи числами и падала, когда `trophies()` стала отдавать не «да»,
+# а «3 years ago»: инструмент разошёлся с игрой молча, и увидели мы это только
+# вживую, на настоящих учётных данных.
+print()
+print("=== живая проверка gj_status ===")
+
+import gj_status
+
+
+class Signed:
+    """Игрок, у которого часть трофеев получена, а часть нет"""
+
+    username = "BINKO"
+
+    @staticmethod
+    def trophies():
+        return {trophy: "3 years ago" if index % 2 else None
+                for index, trophy in enumerate(trophies)}
+
+
+real_sign_in, real_credentials = gamejolt.sign_in, gamejolt.read_credentials
+gamejolt.sign_in = lambda: Signed()
+gamejolt.read_credentials = lambda *a: ("BINKO", "токен")
+
+argv, sys.argv = sys.argv, ["gj_status.py"]
+try:
+    code = gj_status.main()
+except Exception as error:
+    code = f"{type(error).__name__}: {error}"
+finally:
+    sys.argv = argv
+    gamejolt.sign_in, gamejolt.read_credentials = real_sign_in, real_credentials
+
+print(f"  код возврата: {code}")
+if code != 0:
+    problems.append(f"gj_status не отработал: {code}")
 
 # Без учётных данных в сеть не ходим вовсе
 gamejolt.read_credentials = lambda *a: (None, None)

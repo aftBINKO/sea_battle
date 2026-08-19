@@ -57,11 +57,14 @@ def main():
         print("список трофеев не пришёл")
         return 1
 
+    # Площадка отвечает не «да/нет», а когда трофей получен: «3 years ago»
+    # либо ничего. Складывать это числами нельзя — так проверка и падала.
     known = local_achievements()
     left = sorted((known.get(trophy, ("?", "?")), trophy)
-                  for trophy, achieved in by_trophy.items() if not achieved)
+                  for trophy, when in by_trophy.items() if when is None)
+    got = sum(when is not None for when in by_trophy.values())
 
-    print(f"\nполучено {sum(by_trophy.values())} из {len(by_trophy)}; осталось:")
+    print(f"\nполучено {got} из {len(by_trophy)}; осталось:")
     for (name, about), trophy in left:
         print(f"  {name:<22} {about:<44} трофей {trophy}")
 
