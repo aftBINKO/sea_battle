@@ -6,9 +6,13 @@
 """
 import hashlib
 import sys
+import tempfile
 import urllib.parse
+from pathlib import Path
 
 from harness import report
+
+import build
 
 from data.python import gamejolt
 
@@ -78,11 +82,54 @@ for response, expected in cases:
         problems.append(f"разбор ответа {response}")
 print(f"  разбор поля success: {'верен' if not problems else 'см. выше'} на {len(cases)} случаях")
 
+# Ключ и учётные данные ищутся не только в рабочей папке, но и рядом с самой
+# игрой: лаунчер GameJolt кладёт их туда, где лежит игра, а запустить её могут
+# откуда угодно. Файл в стороне — и версия молча сидела офлайн.
+print()
+print("=== где ищутся ключ и учётные данные ===")
+
+# Пути сравниваем как есть, без resolve: стенд запускают из корня проекта, он
+# же и папка игры — разрешённый относительный путь совпал бы с абсолютным, и
+# проверка сказала бы «ищется рядом с игрой» на голом имени файла
+game_root = Path(gamejolt.__file__).resolve().parent.parent.parent
+for name in (gamejolt.KEY_FILE, gamejolt.CREDENTIALS_FILE):
+    places = [Path(place) for place in gamejolt.beside_game(name)]
+    beside = any(place.is_absolute() and place == game_root / name for place in places)
+    working = Path(name) in places
+
+    print(f"  {name}: рядом с игрой — {'да' if beside else 'НЕТ'}, "
+          f"в рабочей папке — {'да' if working else 'НЕТ'}")
+    if not (beside and working):
+        problems.append(f"{name} ищется не везде: {[str(p) for p in places]}")
+
+# Учётные данные читаются оттуда, куда их кладёт лаунчер: три строки, из них
+# вторая и третья — ник и токен
+sample = Path(tempfile.mkdtemp()) / gamejolt.CREDENTIALS_FILE
+sample.write_text("1\nБинко\nтокен\n", encoding="utf-8")
+print(f"  разбор файла: {gamejolt.read_credentials(str(sample))}")
+if gamejolt.read_credentials(str(sample)) != ("Бинко", "токен"):
+    problems.append("учётные данные разобраны не так")
+
+# Сборка обязана нести ключ — и только эксклюзивная. В открытой он означал бы,
+# что трофеи и очки может выдавать кто угодно
+print()
+print("=== ключ в сборках ===")
+for platform, wanted in (("gamejolt", True), ("github", False)):
+    got = build.takes(build.KEY, platform)
+    print(f"  {platform}: {'берёт ключ' if got else 'без ключа'}")
+    if got != wanted:
+        problems.append(f"сборка {platform} {'берёт' if got else 'не берёт'} ключ")
+
+    if build.takes(build.CREDENTIALS, platform):
+        problems.append(f"сборка {platform} тянет учётные данные игрока")
+
+print(f"  учётные данные игрока: не берёт ни одна")
+
 # Без учётных данных в сеть не ходим вовсе
 gamejolt.read_credentials = lambda *a: (None, None)
 gamejolt.read_key = lambda: None
 if gamejolt.sign_in() is not None:
     problems.append("без учётных данных всё равно полез в сеть")
-print("  без учётных данных: в сеть не ходит")
+print("\n  без учётных данных: в сеть не ходит")
 
 sys.exit(report("запросы к GameJolt", problems))

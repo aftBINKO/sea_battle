@@ -81,14 +81,30 @@ def adopt(shared, path):
     shutil.copytree(shared, path)
 
 
+def beside_game(name):
+    """Где искать файл, положенный рядом с игрой.
+
+    Сперва в рабочей папке — оттуда игра берёт и `data`, — а потом там, где
+    лежит сама игра. Второе нужно, когда её запускают из другого места:
+    лаунчер GameJolt кладёт учётные данные рядом с игрой, а не туда, откуда
+    её позвали, и файл тогда просто не находился.
+    """
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    return name, os.path.join(root, name)
+
+
 def read_credentials(filename=CREDENTIALS_FILE):
     """Ник и токен игрока; (None, None), если файла нет"""
-    try:
-        with open(filename, encoding="utf-8") as file:
-            lines = file.read().split("\n")
-        return lines[1].strip(), lines[2].strip()
-    except (OSError, IndexError):
-        return None, None
+    for place in beside_game(filename):
+        try:
+            with open(place, encoding="utf-8") as file:
+                lines = file.read().split("\n")
+            return lines[1].strip(), lines[2].strip()
+        except (OSError, IndexError):
+            continue
+
+    return None, None
 
 
 def read_key():
@@ -97,11 +113,14 @@ def read_key():
     if key:
         return key.strip()
 
-    try:
-        with open(KEY_FILE, encoding="utf-8") as file:
-            return file.read().strip()
-    except OSError:
-        return None
+    for place in beside_game(KEY_FILE):
+        try:
+            with open(place, encoding="utf-8") as file:
+                return file.read().strip()
+        except OSError:
+            continue
+
+    return None
 
 
 class Client:
