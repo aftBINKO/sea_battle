@@ -224,18 +224,22 @@ class Client:
         return self.succeeded(self.ask("/trophies/add-achieved/", trophy_id=trophy_id))
 
     def trophies(self):
-        """Какие трофеи у игрока уже есть: id -> получен ли.
+        """Какие трофеи у игрока уже есть: id -> когда получен или None.
 
         `achieved` — не «да/нет», а либо строка «false», либо когда получен:
         «3 years ago», «1 hour ago». Сравнение с «true» не совпадало никогда,
         и игра считала, что на сервере у игрока нет ни одного трофея: вместо
         «уже совпадает» она каждый раз отправляла все выполненные заново.
+
+        Точной даты API не отдаёт вовсе — у трофея всего шесть полей, и
+        времени среди них только эта фраза.
         """
         response = self.ask("/trophies/")
         if not self.succeeded(response):
             return None
 
-        return {int(trophy["id"]): str(trophy["achieved"]) != "false"
+        return {int(trophy["id"]): None if str(trophy["achieved"]) == "false"
+                else str(trophy["achieved"])
                 for trophy in response["trophies"]}
 
 
@@ -256,6 +260,49 @@ def sign_in():
     client = Client(username, token, key, proxy=PROXY)
 
     return client if client.authenticate() else None
+
+
+#: Как API называет единицы времени и как их склонять по-русски: один, два и
+#: пять. Точной даты он не отдаёт, только такую фразу — «3 years ago», — и
+#: перевод держим здесь, чтобы английские причуды не расползались по игре.
+UNITS = {"second": ("секунду", "секунды", "секунд"),
+         "minute": ("минуту", "минуты", "минут"),
+         "hour": ("час", "часа", "часов"),
+         "day": ("день", "дня", "дней"),
+         "week": ("неделю", "недели", "недель"),
+         "month": ("месяц", "месяца", "месяцев"),
+         "year": ("год", "года", "лет")}
+
+
+def how_long_ago(phrase):
+    """«3 years ago» по-русски; None, если фраза незнакомая.
+
+    Незнакомую не переводим и не показываем: лучше обойтись пометкой без
+    времени, чем показать игроку английскую строку или, того хуже, соврать.
+    """
+    parts = str(phrase).split()
+    if len(parts) != 3 or parts[2] != "ago":
+        return None
+
+    try:
+        count = int(parts[0])
+    except ValueError:
+        return None
+
+    forms = UNITS.get(parts[1].rstrip("s"))
+    if forms is None:
+        return None
+
+    # Склонение: 1 год, 2 года, 5 лет, но 11-14 всегда как 5
+    tail = count % 10
+    if count % 100 // 10 == 1 or tail == 0 or tail >= 5:
+        form = forms[2]
+    elif tail == 1:
+        form = forms[0]
+    else:
+        form = forms[1]
+
+    return f"{count} {form} назад"
 
 
 class Session:
@@ -313,14 +360,15 @@ def sync(path_achievements, client):
     # заново — но на GameJolt они остаются, и списку стоит об этом сказать:
     # иначе кажется, будто пропали и там.
     remember_earned(os.path.dirname(path_achievements),
-                    {trophy for trophy, achieved in by_trophy.items() if achieved})
+                    {trophy: how_long_ago(when) for trophy, when in by_trophy.items()
+                     if when is not None})
 
     for achievement_id, trophy_id, progress, synced in storage.sync_state(path_achievements):
         if synced or trophy_id not in by_trophy:
             continue
 
         completed_here = progress == 1
-        if completed_here == by_trophy[trophy_id]:
+        if completed_here == (by_trophy[trophy_id] is not None):
             storage.set_sync(path_achievements, achievement_id, True)  # уже совпадает
         elif completed_here and client.add_achieved(trophy_id):
             storage.set_sync(path_achievements, achievement_id, True)

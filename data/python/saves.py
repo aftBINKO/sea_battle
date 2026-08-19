@@ -78,21 +78,27 @@ EARNED_FILE = "earned.json"
 
 
 def remember_earned(path, trophies):
-    """Запомнить, что из этого у игрока уже есть на площадке"""
+    """Запомнить, что у игрока уже есть на площадке и когда получено.
+
+    `trophies` — номер трофея и когда он получен, готовой строкой. Когда
+    площадка времени не сказала или сказала непонятно, кладём пустое: пометка
+    будет без времени.
+    """
     try:
         with open(os.path.join(path, EARNED_FILE), "w", encoding="utf-8") as file:
-            json.dump(sorted(trophies), file)
+            json.dump({str(trophy): when or "" for trophy, when in trophies.items()}, file)
     except OSError:
         pass  # не записалось — в следующий раз; пометок просто не будет
 
 
 def earned_before(path):
-    """Что площадка уже засчитала; пустое множество, если не знаем"""
+    """Что площадка засчитала и когда: номер трофея -> строка. Пусто, если
+    не знаем — файла нет, или игра ни разу не выходила в сеть"""
     try:
         with open(os.path.join(path, EARNED_FILE), encoding="utf-8") as file:
-            return set(json.load(file))
-    except (OSError, ValueError):
-        return set()
+            return {int(trophy): when for trophy, when in json.load(file).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def get_values(path, *values, a=False, d=False):  # a = all, d = dict

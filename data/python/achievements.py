@@ -128,6 +128,14 @@ ROW_REWARD = 170
 EARNED_NOTE = "есть на GameJolt"
 EARNED_COLOR = (0, 200, 0)
 
+#: Пометка идёт двумя строками — сама она и когда получено, — потому что в
+#: одну строку они в эту колонку не помещаются: на самом тесном холсте под неё
+#: остаётся 111 пикселей. Кегль меньше строчного: место узкое, а читать это
+#: не обязательно — главное видно по цвету.
+EARNED_TOP = 92
+EARNED_STEP = 26
+EARNED_TEXT = 20
+
 
 #: Кому пересчитывать достижения, считаемые по сохранению
 _recount = None
@@ -214,7 +222,7 @@ class Achievements(Screen):
         # Что уже засчитано на площадке. Пусто у сборки для GitHub — там нет
         # ни площадки, ни колонки с номером трофея, — и пусто, пока игра ни
         # разу не выходила в сеть.
-        self.earned = earned_before(path) if "gamejolt_id" in self.columns else set()
+        self.earned = earned_before(path) if "gamejolt_id" in self.columns else {}
 
         # Названия титулов читаем один раз. Раньше запрос уходил в базу
         # для каждого достижения на каждом кадре.
@@ -534,11 +542,22 @@ class Achievements(Screen):
             # «Начать новую игру» стирает достижения начисто, и заработать их
             # придётся заново — но площадка своё помнит. Говорим об этом там,
             # где у выполненного стоит дата: у невыполненного место пустует.
-            if progress != 1 and achievement[self.columns.get("gamejolt_id", -1)] in self.earned:
-                text_achievements.append(
-                    [EARNED_NOTE, EARNED_COLOR, progress_x, y + inside(100),
-                     fit_size(EARNED_NOTE, custom_font(2), inside(25),
-                              reward_x - progress_x - column(10)), 2])
+            if progress != 1:
+                # Площадка своё помнит, даже когда в игре достижение стёрли.
+                # Точной даты она не отдаёт — только грубое «3 года назад», —
+                # и если не отдала даже этого, остаётся одна пометка.
+                when = self.earned.get(achievement[self.columns.get("gamejolt_id", -1)])
+                room = reward_x - progress_x - column(10)
+
+                if when is not None:
+                    lines = [(EARNED_NOTE, EARNED_TOP)]
+                    if when:
+                        lines.append((when, EARNED_TOP + EARNED_STEP))
+
+                    for line, top in lines:
+                        text_achievements.append(
+                            [line, EARNED_COLOR, progress_x, y + inside(top),
+                             fit_size(line, custom_font(2), inside(EARNED_TEXT), room), 2])
 
             y += self.row_step
 

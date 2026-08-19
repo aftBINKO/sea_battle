@@ -246,7 +246,7 @@ listing.ask = lambda *a, **k: ANSWER
 got = listing.trophies()
 
 print(f"  {got}")
-if got != {187687: True, 187688: True, 187689: False}:
+if got != {187687: "3 years ago", 187688: "1 hour ago", 187689: None}:
     problems.append(f"список трофеев разобран как {got}")
 
 # Токен игрока по сети открытым текстом не ходит: и прокси, и прямой путь
@@ -346,12 +346,16 @@ print("=== пометка «есть на GameJolt» ===")
 
 from harness import WIDTHS, resize, start
 
-from data.python.achievements import Achievements, EARNED_NOTE, ROW_PROGRESS, ROW_REWARD
+from data.python.achievements import (Achievements, EARNED_NOTE, EARNED_STEP, EARNED_TEXT,
+                                      EARNED_TOP, ROW_PROGRESS, ROW_REWARD)
 from data.python.assets import custom_font, fit_size, get_font
 from data.python.saves import remember_earned
 
-#: Наименьший зазор от пометки до колонки «Награда»
-NOTE_GAP = 8
+#: Наименьший зазор от пометки до колонки «Награда» и до низа строки
+NOTE_GAP = 5
+
+#: Самая длинная вторая строка, какую может выдать площадка
+LONGEST = "11 месяцев назад"
 
 path, canvas = start()
 
@@ -365,31 +369,38 @@ for width in WIDTHS:
         right = page.content_x + page.content_width
         progress_x = right - page.column(ROW_PROGRESS)
         reward_x = right - page.column(ROW_REWARD)
+        room = reward_x - progress_x - page.column(10)
 
-        size = fit_size(EARNED_NOTE, custom_font(2), page.inside(25),
-                        reward_x - progress_x - page.column(10))
-        gap = reward_x - progress_x - get_font(custom_font(2), size).size(EARNED_NOTE)[0]
+        for line in (EARNED_NOTE, LONGEST):
+            font = get_font(custom_font(2),
+                            fit_size(line, custom_font(2), page.inside(EARNED_TEXT), room))
+            gap = reward_x - progress_x - font.size(line)[0]
 
-        if gap < NOTE_GAP:
-            narrow.append(f"{width}x{height}: зазор {gap}")
+            if gap < NOTE_GAP:
+                narrow.append(f"{width}x{height}: «{line}» до «Награды» {gap}")
 
-print(f"  зазор до «Награды» на {len(WIDTHS) * 4} размерах: "
-      f"{'везде хватает' if not narrow else narrow}")
+        # Вторая строка не должна вылезать из строки списка
+        below = page.row_height - (page.inside(EARNED_TOP + EARNED_STEP) + font.get_height())
+        if below < NOTE_GAP:
+            narrow.append(f"{width}x{height}: до низа строки {below}")
+
+print(f"  две строки пометки на {len(WIDTHS) * 4} размерах: "
+      f"{'везде помещаются' if not narrow else narrow}")
 problems.extend(narrow)
 
 # Список засчитанного читается оттуда, куда его кладёт синхронизация
 page = Achievements(canvas, 200, path)
 trophies = [row[page.columns["gamejolt_id"]] for row in page.achievements]
-remember_earned(path, trophies[:5])
+remember_earned(path, {trophy: "3 года назад" for trophy in trophies[:5]})
 
 again = Achievements(canvas, 200, path)
 print(f"  засчитано площадкой: {len(again.earned)} из {len(trophies)}")
-if again.earned != set(trophies[:5]):
+if set(again.earned) != set(trophies[:5]):
     problems.append(f"список засчитанных прочитан как {sorted(again.earned)}")
 
 # А кладёт его туда синхронизация — из того, что ответила площадка. Половину
 # трофеев объявляем полученными, половину нет
-remember_earned(path, [])
+remember_earned(path, {})
 
 
 class Answering:
@@ -398,7 +409,8 @@ class Answering:
     succeeded = staticmethod(gamejolt.Client.succeeded)
 
     def trophies(self):
-        return {trophy: index < 7 for index, trophy in enumerate(trophies)}
+        return {trophy: "3 years ago" if index < 7 else None
+                for index, trophy in enumerate(trophies)}
 
     def add_achieved(self, _trophy):
         return True
@@ -407,9 +419,22 @@ class Answering:
 gamejolt.sync(os.path.join(path, "achievements.sqlite"), Answering())
 kept = Achievements(canvas, 200, path).earned
 
-print(f"  синхронизация запомнила: {len(kept)}")
-if kept != set(trophies[:7]):
+print(f"  синхронизация запомнила: {len(kept)}, например {sorted(kept.items())[:2]}")
+if set(kept) != set(trophies[:7]):
     problems.append(f"синхронизация запомнила {sorted(kept)}, ждали первые семь")
+
+# Время площадки — не дата, а фраза: переводим её сами, а незнакомую не
+# показываем вовсе, чтобы не соврать и не выдать английскую строку
+for phrase, want in (("3 years ago", "3 года назад"), ("1 year ago", "1 год назад"),
+                     ("11 months ago", "11 месяцев назад"), ("21 hours ago", "21 час назад"),
+                     ("1 minute ago", "1 минуту назад"), ("5 days ago", "5 дней назад"),
+                     ("just now", None), ("false", None), ("", None)):
+    got = gamejolt.how_long_ago(phrase)
+    if got != want:
+        problems.append(f"«{phrase}» переведено как «{got}», ждали «{want}»")
+
+print(f"  перевод времени: «3 years ago» -> «{gamejolt.how_long_ago('3 years ago')}», "
+      f"незнакомое -> {gamejolt.how_long_ago('just now')}")
 
 # Без учётных данных в сеть не ходим вовсе
 gamejolt.read_credentials = lambda *a: (None, None)
