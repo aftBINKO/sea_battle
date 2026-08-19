@@ -71,6 +71,30 @@ def write_json(path, data):
         raise
 
 
+#: Трофеи, которые площадка уже засчитала игроку. Лежат рядом с сохранением
+#: отдельным файлом, а не колонкой в базе: колонка потребовала бы миграции у
+#: всех, кто уже играет, а без этого списка игра просто не рисует пометок.
+EARNED_FILE = "earned.json"
+
+
+def remember_earned(path, trophies):
+    """Запомнить, что из этого у игрока уже есть на площадке"""
+    try:
+        with open(os.path.join(path, EARNED_FILE), "w", encoding="utf-8") as file:
+            json.dump(sorted(trophies), file)
+    except OSError:
+        pass  # не записалось — в следующий раз; пометок просто не будет
+
+
+def earned_before(path):
+    """Что площадка уже засчитала; пустое множество, если не знаем"""
+    try:
+        with open(os.path.join(path, EARNED_FILE), encoding="utf-8") as file:
+            return set(json.load(file))
+    except (OSError, ValueError):
+        return set()
+
+
 def get_values(path, *values, a=False, d=False):  # a = all, d = dict
     """Функция получает значения переменных в файле"""
     with open(path, encoding="utf-8") as file:

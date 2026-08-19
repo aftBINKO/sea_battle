@@ -13,7 +13,7 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, scr
                    ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
-from .saves import set_statistic, get_values
+from .saves import earned_before, set_statistic, get_values
 
 
 #: Карточка титула: размер и скругление углов. Сняты с картинок
@@ -121,6 +121,14 @@ ROW_PROGRESS = 330
 ROW_REWARD = 170
 
 
+#: Пометка на достижении, которое площадка уже засчитала, а в игре его
+#: заработали заново. Стоит там, где у выполненного стоит дата: у
+#: невыполненного это место пустует. Зелёная — тем же цветом, что выполненная
+#: строка, только светлее, чтобы читалась на её сером фоне.
+EARNED_NOTE = "есть на GameJolt"
+EARNED_COLOR = (0, 200, 0)
+
+
 #: Кому пересчитывать достижения, считаемые по сохранению
 _recount = None
 
@@ -202,6 +210,11 @@ class Achievements(Screen):
         # дважды разъезжались при изменении схемы базы
         self.achievements, self.columns = storage.fetch_achievements(self.path_achievements)
         self.achievements = sort_achievements(self.achievements, self.columns)
+
+        # Что уже засчитано на площадке. Пусто у сборки для GitHub — там нет
+        # ни площадки, ни колонки с номером трофея, — и пусто, пока игра ни
+        # разу не выходила в сеть.
+        self.earned = earned_before(path) if "gamejolt_id" in self.columns else set()
 
         # Названия титулов читаем один раз. Раньше запрос уходил в базу
         # для каждого достижения на каждом кадре.
@@ -517,6 +530,16 @@ class Achievements(Screen):
             if achievement[self.columns["title"]] is not None:
                 text_achievements.append([self.title_names[achievement[self.columns["title"]]], (255, 255, 0),
                                           reward_x, y + inside(100), inside(25), 1])
+
+            # «Начать новую игру» стирает достижения начисто, и заработать их
+            # придётся заново — но площадка своё помнит. Говорим об этом там,
+            # где у выполненного стоит дата: у невыполненного место пустует.
+            if progress != 1 and achievement[self.columns.get("gamejolt_id", -1)] in self.earned:
+                text_achievements.append(
+                    [EARNED_NOTE, EARNED_COLOR, progress_x, y + inside(100),
+                     fit_size(EARNED_NOTE, custom_font(2), inside(25),
+                              reward_x - progress_x - column(10)), 2])
+
             y += self.row_step
 
         self.title_page.paint(self.screen)

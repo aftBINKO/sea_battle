@@ -5,6 +5,7 @@
 отвергает все трофеи.
 """
 import hashlib
+import os
 import re
 import sys
 import tempfile
@@ -331,6 +332,84 @@ if was >= SESSION_LIMIT / 2:
 print(f"  ждём при закрытии {gamejolt.CLOSE_WAIT} с против обычных {gamejolt.TIMEOUT} с")
 if gamejolt.CLOSE_WAIT >= gamejolt.TIMEOUT:
     problems.append("выход из игры ждёт закрытия сессии столько же, сколько обычный запрос")
+
+# Пометка «есть на GameJolt» на достижении, которое площадка засчитала, а в
+# игре его заработали заново после «Начать новую игру». Она стоит там, где у
+# выполненного стоит дата, и идёт навстречу колонке «Награда»: элемент от
+# левого края и элемент от правого рано или поздно встречаются.
+#
+# Сохранение разворачиваем здесь, а не в начале: пакет выбирает подключённый
+# модуль, и до его импорта достался бы набор сборки для GitHub — без колонки
+# с номером трофея.
+print()
+print("=== пометка «есть на GameJolt» ===")
+
+from harness import WIDTHS, resize, start
+
+from data.python.achievements import Achievements, EARNED_NOTE, ROW_PROGRESS, ROW_REWARD
+from data.python.assets import custom_font, fit_size, get_font
+from data.python.saves import remember_earned
+
+#: Наименьший зазор от пометки до колонки «Награда»
+NOTE_GAP = 8
+
+path, canvas = start()
+
+narrow = []
+for width in WIDTHS:
+    for height in (720, 768, 1080, 1440):
+        resize(width, height)
+        page = Achievements(canvas, 200, path)
+        page.build()
+
+        right = page.content_x + page.content_width
+        progress_x = right - page.column(ROW_PROGRESS)
+        reward_x = right - page.column(ROW_REWARD)
+
+        size = fit_size(EARNED_NOTE, custom_font(2), page.inside(25),
+                        reward_x - progress_x - page.column(10))
+        gap = reward_x - progress_x - get_font(custom_font(2), size).size(EARNED_NOTE)[0]
+
+        if gap < NOTE_GAP:
+            narrow.append(f"{width}x{height}: зазор {gap}")
+
+print(f"  зазор до «Награды» на {len(WIDTHS) * 4} размерах: "
+      f"{'везде хватает' if not narrow else narrow}")
+problems.extend(narrow)
+
+# Список засчитанного читается оттуда, куда его кладёт синхронизация
+page = Achievements(canvas, 200, path)
+trophies = [row[page.columns["gamejolt_id"]] for row in page.achievements]
+remember_earned(path, trophies[:5])
+
+again = Achievements(canvas, 200, path)
+print(f"  засчитано площадкой: {len(again.earned)} из {len(trophies)}")
+if again.earned != set(trophies[:5]):
+    problems.append(f"список засчитанных прочитан как {sorted(again.earned)}")
+
+# А кладёт его туда синхронизация — из того, что ответила площадка. Половину
+# трофеев объявляем полученными, половину нет
+remember_earned(path, [])
+
+
+class Answering:
+    """Площадка, у которой первые трофеи получены, а прочие нет"""
+
+    succeeded = staticmethod(gamejolt.Client.succeeded)
+
+    def trophies(self):
+        return {trophy: index < 7 for index, trophy in enumerate(trophies)}
+
+    def add_achieved(self, _trophy):
+        return True
+
+
+gamejolt.sync(os.path.join(path, "achievements.sqlite"), Answering())
+kept = Achievements(canvas, 200, path).earned
+
+print(f"  синхронизация запомнила: {len(kept)}")
+if kept != set(trophies[:7]):
+    problems.append(f"синхронизация запомнила {sorted(kept)}, ждали первые семь")
 
 # Без учётных данных в сеть не ходим вовсе
 gamejolt.read_credentials = lambda *a: (None, None)

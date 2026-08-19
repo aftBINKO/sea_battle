@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 
 from . import storage
-from .saves import foreign_achievements, package, use_package
+from .saves import foreign_achievements, package, remember_earned, use_package
 
 #: Игра на GameJolt
 GAME_ID = 790394
@@ -307,6 +307,13 @@ def sync(path_achievements, client):
     by_trophy = client.trophies()
     if by_trophy is None:
         return
+
+    # Что площадка уже засчитала, запоминаем рядом с сохранением. «Начать
+    # новую игру» стирает достижения начисто, и заработать их придётся
+    # заново — но на GameJolt они остаются, и списку стоит об этом сказать:
+    # иначе кажется, будто пропали и там.
+    remember_earned(os.path.dirname(path_achievements),
+                    {trophy for trophy, achieved in by_trophy.items() if achieved})
 
     for achievement_id, trophy_id, progress, synced in storage.sync_state(path_achievements):
         if synced or trophy_id not in by_trophy:
