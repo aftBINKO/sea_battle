@@ -291,11 +291,19 @@ def run():
         if player:
             nickname = player.username
 
-    # Свести достижения с трофеями — тоже в сеть, тоже небыстро. Отпускаем в
-    # фон: меню открывается сразу, а недоставленное доедет, когда доедет.
+    # Свести достижения с трофеями и открыть сессию — тоже в сеть, тоже
+    # небыстро. Отпускаем в фон: меню открывается сразу, а недоставленное
+    # доедет, когда доедет.
+    #
+    # Сессия — это отметка «в игру играют»; по ней GameJolt считает время на
+    # странице игры. Дальше она отмечается сама, своим потоком, и закрывается
+    # на выходе.
     if player:
-        Thread(target=gamejolt.sync, args=(path_achievements, player),
-               daemon=True).start()
+        def catch_up():
+            gamejolt.sync(path_achievements, player)
+            gamejolt.Session(player).open()
+
+        Thread(target=catch_up, daemon=True).start()
 
     pygame.mouse.set_visible(True)  # показываем мышь
 

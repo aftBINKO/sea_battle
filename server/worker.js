@@ -16,11 +16,18 @@
 const API = "https://api.gamejolt.com/api/game/v1";
 
 //: Что открыто наружу. Всё остальное — 404, включая /data-store/ и /scores/
-const ALLOWED = new Set(["/users/auth/", "/trophies/", "/trophies/add-achieved/"]);
+const ALLOWED = new Set([
+  "/users/auth/",
+  "/trophies/",
+  "/trophies/add-achieved/",
+  "/sessions/open/",
+  "/sessions/ping/",
+  "/sessions/close/",
+]);
 
 //: Что берём из запроса игры. Остальные параметры отбрасываем, чтобы через
 //: прокси нельзя было передать в API ничего своего
-const PASS = ["username", "user_token", "trophy_id"];
+const PASS = ["username", "user_token", "trophy_id", "status"];
 
 //: Только POST. Токен игрока идёт телом, а не в адресе: адреса запросов
 //: попадают в журналы Cloudflare и в вывод `wrangler tail`, тела — нет.

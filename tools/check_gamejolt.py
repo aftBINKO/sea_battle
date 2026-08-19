@@ -8,6 +8,7 @@ import hashlib
 import re
 import sys
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -23,6 +24,9 @@ PROXY_SAFE = {"/data-store/", "/data-store/set/", "/data-store/remove/",
               "/scores/", "/scores/add/"}
 
 #: Ник латиницей — только такие py_gjapi и умел, поэтому сверяемся на нём
+#: Через сколько секунд без отметки GameJolt закрывает сессию
+SESSION_LIMIT = 120
+
 USERNAME, TOKEN, KEY, GAME = "binko", "token123", "key456", 790394
 
 
@@ -178,9 +182,10 @@ if straight.get_method() != "GET" or straight.data is not None:
 # Прокси открывает ровно то, чем игра пользуется. Список сверяем с воркером:
 # разойдись они — метод молча перестал бы работать, а лишний открыл бы
 # хранилище данных
-opened = set(re.findall(r'"(/[a-z-]+/(?:[a-z-]+/)?)"',
-                        Path("server/worker.js").read_text(encoding="utf-8")))
-needed = {"/users/auth/", "/trophies/", "/trophies/add-achieved/"}
+worker = Path("server/worker.js").read_text(encoding="utf-8")
+opened = set(re.findall(r'"(/[a-z-]+/(?:[a-z-]+/)?)"', worker))
+needed = {"/users/auth/", "/trophies/", "/trophies/add-achieved/",
+          "/sessions/open/", "/sessions/ping/", "/sessions/close/"}
 
 print(f"  воркер открывает: {', '.join(sorted(opened))}")
 if opened != needed:
@@ -189,10 +194,24 @@ if opened != needed:
 if not PROXY_SAFE.isdisjoint(opened):
     problems.append(f"через прокси открыто лишнее: {sorted(PROXY_SAFE & opened)}")
 
+# И передаёт всё, что игра шлёт. Чего нет в его списке, он молча отбрасывает —
+# то есть запрос уходит в GameJolt без части того, что просили
+asked = set()
+for method, values in (("/users/auth/", {}), ("/trophies/", {}),
+                       ("/trophies/add-achieved/", {"trophy_id": 1}),
+                       ("/sessions/open/", {}), ("/sessions/close/", {}),
+                       ("/sessions/ping/", {"status": "active"})):
+    body = proxy.request(method, **values).data.decode()
+    asked |= {pair.split("=")[0] for pair in body.split("&")}
+
+passes = set(re.search(r"const PASS = \[([^\]]*)\]", worker).group(1).replace('"', "").split(", "))
+print(f"  игра шлёт {sorted(asked)}, воркер передаёт {sorted(passes)}")
+if asked - passes:
+    problems.append(f"воркер отбрасывает то, что игра шлёт: {sorted(asked - passes)}")
+
 # И считает частоту. Адрес воркера виден в исходнике сборки: без счёта любой
 # мог бы выбрать суточный лимит бесплатного тарифа, и синхронизация легла бы у
 # всех до следующих суток
-worker = Path("server/worker.js").read_text(encoding="utf-8")
 settings = Path("server/wrangler.toml").read_text(encoding="utf-8")
 
 limited = "LIMITER.limit(" in worker and "[[ratelimits]]" in settings
@@ -263,6 +282,55 @@ agent = asked.get("headers", {}).get("User-agent", "")
 print(f"  User-Agent: {agent or 'НЕ ЗАДАН'}")
 if not agent or "urllib" in agent.lower() or "python" in agent.lower():
     problems.append(f"User-Agent «{agent}» — Cloudflare отклонит его как бота")
+
+# Сессия: отметка «в игру играют», по ней GameJolt считает время на странице.
+# Открылась — отмечается сама, раз в PING секунд; закрылась — перестаёт.
+print()
+print("=== сессия ===")
+
+pinged = []
+
+
+class Fake:
+    """Клиент, который отвечает успехом и запоминает, о чём его просили"""
+
+    succeeded = staticmethod(gamejolt.Client.succeeded)
+
+    def ask(self, method, timeout=None, **values):
+        pinged.append(method)
+
+        return {"success": "true"}
+
+
+was, gamejolt.PING = gamejolt.PING, 0.05
+session = gamejolt.Session(Fake())
+opened = session.open()
+time.sleep(0.25)
+session.close()
+after = len(pinged)
+time.sleep(0.15)
+gamejolt.PING = was
+
+print(f"  открылась: {opened}; за 0.25 с отметок {pinged.count('/sessions/ping/')}")
+if not opened or "/sessions/open/" not in pinged:
+    problems.append("сессия не открылась")
+if pinged.count("/sessions/ping/") < 2:
+    problems.append(f"отметок всего {pinged.count('/sessions/ping/')} — сессия не отмечается")
+if "/sessions/close/" not in pinged:
+    problems.append("сессия не закрылась")
+if len(pinged) != after:
+    problems.append("после закрытия сессия всё равно отмечается")
+
+# Отмечаться надо чаще, чем GameJolt закрывает сессию: без отметки две минуты
+# — и она закроется сама
+print(f"  отметка раз в {was} с при пределе {SESSION_LIMIT} с")
+if was >= SESSION_LIMIT / 2:
+    problems.append(f"отмечаемся раз в {was} с — слишком редко")
+
+# Закрытие ждёт меньше обычного: игрок уже закрыл окно
+print(f"  ждём при закрытии {gamejolt.CLOSE_WAIT} с против обычных {gamejolt.TIMEOUT} с")
+if gamejolt.CLOSE_WAIT >= gamejolt.TIMEOUT:
+    problems.append("выход из игры ждёт закрытия сессии столько же, сколько обычный запрос")
 
 # Без учётных данных в сеть не ходим вовсе
 gamejolt.read_credentials = lambda *a: (None, None)

@@ -10,10 +10,12 @@
 (его приходилось ставить глобально через socket) и с ошибками, которые он
 возвращал словарём вместо исключения.
 """
+import atexit
 import hashlib
 import json
 import os
 import shutil
+import threading
 import urllib.parse
 import urllib.request
 
@@ -50,6 +52,15 @@ TIMEOUT = 5
 #: «Python-urllib/3.14», и на него приходил 403 с кодом 1010 — то есть игра
 #: молча сидела бы офлайн, и по ней это не отличить от «нет сети».
 USER_AGENT = "SeaBattle"
+
+#: Как часто отмечаться, что игра идёт. GameJolt закрывает сессию, если её не
+#: трогали две минуты, и советует отмечаться раз в полминуты.
+PING = 30
+
+#: Сколько ждём ответа, закрывая сессию на выходе. Меньше обычного: игрок уже
+#: закрыл окно, и держать его ради отметки нельзя. Не успели — GameJolt
+#: закроет сессию сам через две минуты без отметок.
+CLOSE_WAIT = 2
 
 #: Куда ходим напрямую, когда ключ лежит рядом (проверка правок на своей
 #: машине). По https: раньше здесь стоял открытый http, и токен игрока шёл по
@@ -190,11 +201,11 @@ class Client:
 
         return urllib.request.Request(address, data=body.encode("utf-8"), headers=headers)
 
-    def ask(self, method, **values):
+    def ask(self, method, timeout=None, **values):
         """Ответ API; None, если не дозвонились или ответ невнятный"""
         try:
             with urllib.request.urlopen(self.request(method, **values),
-                                        timeout=TIMEOUT) as answer:
+                                        timeout=timeout or TIMEOUT) as answer:
                 return json.loads(answer.read().decode("utf-8"))["response"]
         except Exception:
             return None  # сеть подвела — игра продолжается офлайн
@@ -245,6 +256,45 @@ def sign_in():
     client = Client(username, token, key, proxy=PROXY)
 
     return client if client.authenticate() else None
+
+
+class Session:
+    """Отметка «в игру играют»: по ней GameJolt считает время на странице.
+
+    Открывается после входа, отмечается раз в полминуты своим потоком и
+    закрывается на выходе. Не закроем — GameJolt закроет сам, если отметки
+    не было две минуты, поэтому здесь не за что цепляться: не дозвонились и
+    ладно.
+
+    Поток демонский: он не должен держать выход из игры.
+    """
+
+    def __init__(self, client):
+        self.client = client
+        self.stop = threading.Event()
+
+    def open(self):
+        """Открыть сессию и начать отмечаться; False — не вышло"""
+        if not self.client.succeeded(self.client.ask("/sessions/open/")):
+            return False
+
+        threading.Thread(target=self.keep, daemon=True).start()
+        atexit.register(self.close)
+
+        return True
+
+    def keep(self):
+        """Отмечаться, пока игра идёт"""
+        while not self.stop.wait(PING):
+            self.client.ask("/sessions/ping/", status="active")
+
+    def close(self):
+        """Закрыть сессию. Ждём мало: игрок уже закрыл окно"""
+        if self.stop.is_set():
+            return
+
+        self.stop.set()
+        self.client.ask("/sessions/close/", timeout=CLOSE_WAIT)
 
 
 def sync(path_achievements, client):
