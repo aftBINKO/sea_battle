@@ -19,9 +19,11 @@
 """
 import hashlib
 import os
+import random
+import sqlite3
 import sys
 
-from harness import report, resize, start
+from harness import Done, report, resize, set_events, start
 
 import pygame
 
@@ -32,6 +34,11 @@ SIZE = (1366, 768)
 
 #: Пустой угол: там нет ничего нажимаемого
 AWAY = (5, 5)
+
+#: Сколько кадров дать экрану успокоиться, прежде чем мерить. Экраны,
+#: которые крутят свой цикл, первые кадры дособираются, и они отличаются
+#: друг от друга без всякой мыши.
+SETTLE = 6
 
 # Титул надет — иначе в углу меню нечего подсвечивать
 path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
@@ -47,8 +54,15 @@ resize(*SIZE)
 problems = []
 
 
-def digest():
-    view = canvas.subsurface((0, 0, *SIZE))
+def digest(area=None):
+    """Хеш холста или его куска.
+
+    Кусок нужен там, где экран живёт сам по себе: на завершении партии идут
+    часы, и два любых кадра отличаются без всякой мыши. Считая весь холст,
+    проверка говорила «откликается» на чём угодно — в том числе на нарочно
+    погашенной подсветке.
+    """
+    view = canvas.subsurface(area or (0, 0, *SIZE))
 
     return hashlib.sha256(pygame.image.tobytes(view, "RGB")).hexdigest()[:16]
 
@@ -131,11 +145,22 @@ look("достижения", page, [
 ] + scroll_spots(page))
 
 # --- титулы ----------------------------------------------------------------
+# Кнопка «Надеть» есть только у полученного титула, а в эталонном сохранении
+# не получен ни один: отмечаем один как выданный
+with sqlite3.connect(os.path.join(path, "achievements.sqlite")) as con:
+    con.execute("UPDATE titles SET completed = 1 WHERE id = 1")
+
 page = ready(Titles(canvas, 200, path))
-look("титулы", page, [
-    ("карточка", page.cards[0][0].center, page.cards[1][0].center, True),
-    ("крестик", page.close_button.rect.center, AWAY, True),
-])
+spots = [("карточка", page.cards[0][0].center, page.cards[1][0].center, True),
+         ("крестик", page.close_button.rect.center, AWAY, True)]
+
+buttons = {**page.apply_buttons, **page.remove_buttons}
+if not buttons:
+    problems.append("титулы: кнопки «Надеть» нет — проверять нечем")
+else:
+    spots.append(("кнопка «Надеть»", next(iter(buttons)).rect.center, AWAY, True))
+
+look("титулы", page, spots)
 
 # --- задание ---------------------------------------------------------------
 page = ready(Play(canvas, 200, path))
@@ -199,5 +224,157 @@ notify._inside_achievements = False
 print(f"  она же при открытом списке: {covered}")
 if covered != quiet:
     problems.append("плашка светится, когда нажатие по ней ничего не делает")
+
+# --- экраны, которые крутят свой кадровый цикл -----------------------------
+# Расстановка, бой и завершение работают прямо в конструкторе, событий им
+# никто не подаёт, а места карточек и кораблей известны только изнутри.
+# Поэтому ведём их сценарием: кадр — двинуть мышь, следующий — снять холст.
+from data.python import custom_map, play  # noqa: E402
+
+
+def walk(title, module, spots_of, make):
+    """Провести мышь по местам живого экрана"""
+    holder, marks, plan, names = {}, [], [], []
+    frame = [0]
+
+    def events():
+        frame[0] += 1
+        page = holder.get("page")
+        if page is None:
+            frame[0] = 0  # экран ещё собирается — счёт кадрам не начинали
+            return []
+
+        # Первые кадры экран дособирается, и они отличаются друг от друга
+        # безо всякой мыши. Меряя их, проверка объявляла отклик там, где его
+        # нет: нарочно погашенная подсветка завершения так и не поймалась
+        if frame[0] <= SETTLE:
+            return []
+
+        if not plan:
+            for name, area, pair, want in spots_of(page):
+                names.append((name, want))
+
+                # Меряем не весь холст, а место вокруг элемента: эти экраны
+                # живут сами по себе — на завершении партии идут часы, — и
+                # посторонняя рябь сошла бы за отклик
+                room = area.inflate(20, 20).clip((0, 0, *SIZE))
+                plan.extend(((pair, room), (area.center, room)))
+
+        step = frame[0] - 1 - SETTLE
+        if step >= 2 * len(plan):
+            raise Done
+
+        spot, room = plan[step // 2]
+        if step % 2 == 0:
+            return [pygame.event.Event(pygame.MOUSEMOTION, pos=spot,
+                                       rel=(0, 0), buttons=(0, 0, 0))]
+
+        marks.append(digest(room))
+        return []
+
+    set_events(events, module)
+    try:
+        make(holder)
+    except (Done, SystemExit):
+        pass
+
+    print(f"\n=== {title} ===")
+    for index, (name, want) in enumerate(names):
+        if 2 * index + 1 >= len(marks):
+            problems.append(f"{title}, {name}: кадров не хватило")
+            print(f"  {name}: КАДРОВ НЕ ХВАТИЛО")
+            continue
+
+        lit = marks[2 * index] != marks[2 * index + 1]
+        print(f"  {name}: {'откликается' if lit else 'молчит'}")
+
+        if lit != want:
+            problems.append(f"{title}, {name}: "
+                            + ("молчит" if want else "откликается, а не должен"))
+
+
+def place_spots(page):
+    return [("корабль", next(iter(page.placement.ship_group)).rect, AWAY, True),
+            ("клетка поля", page.layout.cell_rect(9, 9), AWAY, True),
+            ("кнопка «Сброс»", page.reset.rect, AWAY, True),
+            ("кнопка «В бой»", page.go.rect, AWAY, True),
+            ("кубик перемешивания", page.shuffle_button, AWAY, True),
+            ("крестик", page.close_button.rect, AWAY, True)]
+
+
+def make_place(holder):
+    class Probe(custom_map.Customization):
+        def map_draw(self):
+            holder["page"] = self
+            super().map_draw()
+
+    Probe(canvas, 200, path, True)
+
+
+walk("расстановка", "custom_map", place_spots, make_place)
+
+
+def battle_spots(page):
+    return [("клетка чужого поля", page.layout_bot.cell_rect(4, 4), AWAY, True),
+            # Своё поле в бою не нажимается, и подсвечивать его незачем
+            ("своё поле", page.layout.cell_rect(4, 4), AWAY, False),
+            ("крестик", page.close_button.rect, AWAY, True)]
+
+
+def make_battle(holder):
+    class Probe(play.PlayWithBot):
+        def map_draw(self):
+            holder["page"] = self
+            super().map_draw()
+
+    Probe(canvas, 200, path, 300, 3, False, None, "Тест")
+
+
+# Бой сперва открывает расстановку — она крутится своим циклом и ждёт
+# событий, которых ей никто не шлёт. Подменяем её готовым полем
+random.seed(1)
+board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).result()
+
+
+class ReadyBoard:
+    """Расстановка, уже закончившая работу"""
+
+    left = False  # крестиком с неё не уходили — бой начинается
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def result(self):
+        return board, [list(ship) for ship in positions]
+
+
+play.Customization = ReadyBoard
+
+walk("бой", "play", battle_spots, make_battle)
+
+
+def over_spots(page):
+    # Кнопки экрана завершения держат курсор: он не гаснет, а переезжает,
+    # поэтому парой одной кнопке идёт другая
+    if page.again is None:
+        problems.append("завершение: второй кнопки нет — курсор проверить нечем")
+        return []
+
+    return [("курсор между кнопками", page.in_main_menu.rect,
+             page.again.rect.center, True)]
+
+
+def make_over(holder):
+    class Probe(play.GameOver):
+        def paint(self):
+            holder["page"] = self
+            super().paint()
+
+    # Задание указываем нарочно: без него второй кнопки — «Повторить попытку»
+    # — на экране нет, и курсору некуда переезжать
+    Probe(canvas, 200, path, True, 14, 300, 3, mission="5")
+
+
+walk("завершение партии", "play", over_spots, make_over)
 
 sys.exit(report("указатель на нажимаемом", problems))
