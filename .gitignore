@@ -12,3 +12,7 @@ __pycache__/
 
 build/
 output/
+
+# Рабочий кэш wrangler: номер и название аккаунта Cloudflare. Не секрет,
+# но и не часть игры — местная служебная папка.
+server/.wrangler/
