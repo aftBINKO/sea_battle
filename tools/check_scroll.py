@@ -13,7 +13,7 @@
 import os
 import sys
 
-from harness import Done, report, resize, set_events, start
+from harness import WIDTHS, Done, report, resize, set_events, start
 
 import pygame
 
@@ -665,5 +665,118 @@ for name, page in lists:
     print(f"  {name}: видно {bar.visible}, всего {bar.total}, последняя {bar.last()} — "
           f"{'; '.join(bad) if bad else 'все четыре клавиши на месте'}")
     problems.extend(f"{name}: {line}" for line in bad)
+
+# Вкладки списка: «Все», «Выполненные», «Невыполненные». Полоса встаёт в
+# пустое место между верхом подложки и первой карточкой — списку она не
+# должна стоить ни пикселя: на 1366x768 у него нет запаса, три карточки
+# держатся впритык.
+print()
+print("=== вкладки списка достижений ===")
+
+from data.python.achievements import TABS, TABS_EMPTY
+
+#: Наименьший зазор от полосы вкладок до краёв подложки и до первой карточки
+TABS_ROOM = 4
+
+# Часть достижений выполняем — иначе во «Выполненных» смотреть не на что
+with sqlite3.connect(os.path.join(path, "achievements.sqlite")) as con:
+    con.execute("UPDATE achievements SET progress = 1 WHERE id <= 8")
+
+tight, seen_cards = [], {}
+for width in WIDTHS:
+    for height in (720, 768, 1080, 1440):
+        resize(width, height)
+        page = Achievements(canvas, 200, path)
+        page.build()
+
+        gaps = ((page.tabs[0].top - page.panel.top, "до верха подложки"),
+                (page.list_top - page.tabs[0].bottom, "до первой карточки"),
+                (page.tabs[0].left - page.panel.left, "слева"),
+                (page.panel.right - page.tabs[-1].right, "справа"))
+
+        for gap, where in gaps:
+            if gap < TABS_ROOM:
+                tight.append(f"{width}x{height}: {where} {gap}")
+
+        seen_cards[(width, height)] = page.visible
+
+print(f"  полоса на {len(WIDTHS) * 4} размерах: "
+      f"{'везде помещается' if not tight else tight}")
+problems.extend(tight)
+
+# Списку вкладки не стоили ни одной карточки: сравниваем с тем, что
+# помещалось бы без полосы вовсе
+resize(1366, 768)
+page = Achievements(canvas, 200, path)
+page.build()
+print(f"  на 1366x768 карточек по-прежнему {page.visible}")
+if page.visible < 3:
+    problems.append(f"на 1366x768 осталось {page.visible} карточки")
+
+# Вкладка отбирает то, что обещает
+counts = {}
+for index, (title, _fits) in enumerate(TABS):
+    page.open_tab(index)
+    counts[title] = len(page.listed)
+
+whole = len(page.achievements)
+print(f"  отбор: {counts} из {whole}")
+if counts["Все"] != whole:
+    problems.append(f"«Все» показывает {counts['Все']} из {whole}")
+if counts["Выполненные"] + counts["Невыполненные"] != whole:
+    problems.append(f"вкладки не делят список: {counts}")
+if not counts["Выполненные"] or not counts["Невыполненные"]:
+    problems.append(f"вкладка пуста там, где не должна: {counts}")
+
+# Доля выполненных считается по всем достижениям, а не по видимым: она про
+# весь список, и от переключения вкладки меняться ей незачем
+with sqlite3.connect(os.path.join(path, "achievements.sqlite")) as con:
+    done, whole_db = con.execute(
+        "SELECT sum(progress = 1), count(*) FROM achievements").fetchone()
+
+truth = int(done / whole_db * 100)
+
+on_tab = {}
+for index, (title, _fits) in enumerate(TABS):
+    page.open_tab(index)
+    on_tab[title] = page.completed
+
+print(f"  доля выполненных: {on_tab}, по базе {truth}%")
+if set(on_tab.values()) != {truth}:
+    problems.append(f"доля выполненных {on_tab}, а по базе {truth}%")
+
+# Tab листает вкладки по кругу — как разделы настроек
+page.open_tab(0)
+walked = []
+for _ in range(len(TABS) + 1):
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_TAB))
+    walked.append(page.tab)
+
+print(f"  Tab по кругу: {walked}")
+if walked != [1, 2, 0, 1]:
+    problems.append(f"Tab водит по вкладкам как {walked}")
+
+# Пустая вкладка не роняет ни отрисовку, ни клавиши: список есть, а в нём
+# ничего, и курсору не на чем стоять
+with sqlite3.connect(os.path.join(path, "achievements.sqlite")) as con:
+    con.execute("UPDATE achievements SET progress = 0")
+
+page = Achievements(canvas, 200, path)
+page.build()
+page.open_tab(1)
+
+for key in (pygame.K_DOWN, pygame.K_UP, pygame.K_END, pygame.K_PAGEDOWN):
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=key))
+
+canvas.fill((0, 0, 0))
+page.paint()
+empty_drawn = TABS_EMPTY.upper() != "" and page.listed == []
+
+print(f"  пустая вкладка: достижений {len(page.listed)}, курсор {page.cursor}, "
+      f"строка {page.row}")
+if page.cursor != 0 or page.row != 0:
+    problems.append(f"в пустой вкладке курсор {page.cursor}, строка {page.row}")
+if not empty_drawn:
+    problems.append("пустая вкладка не сказала, что она пуста")
 
 sys.exit(report("экраны достижений", problems))

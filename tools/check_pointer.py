@@ -140,6 +140,7 @@ look("титры", page, [
 page = ready(Achievements(canvas, 200, path))
 look("достижения", page, [
     ("карточка", page.card_rects[0].center, page.card_rects[1].center, True),
+    ("вкладка списка", page.tabs[1].center, page.tabs[2].center, True),
     ("кнопка «Титульная»", page.title_page.rect.center, AWAY, True),
     ("крестик", page.close_button.rect.center, AWAY, True),
 ] + scroll_spots(page))

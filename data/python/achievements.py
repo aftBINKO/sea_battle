@@ -121,6 +121,28 @@ ROW_PROGRESS = 330
 ROW_REWARD = 170
 
 
+#: Вкладки списка: название и кто в неё попадает. Прогресс хранится долей —
+#: единица значит «выполнено».
+TABS = (("Все", lambda progress: True),
+        ("Выполненные", lambda progress: progress == 1),
+        ("Невыполненные", lambda progress: progress != 1))
+
+#: Полоса вкладок: где стоит, какой высоты, каким кеглем и с каким зазором
+#: между вкладками.
+#:
+#: Встаёт она в пустую полосу между верхом подложки и первой карточкой —
+#: пятьдесят пикселей, оставшихся от прежнего заголовка-картинки. Опускать
+#: ради неё список нельзя: на 1366x768 у него нет ни пикселя запаса, три
+#: карточки держатся впритык, и любая отнятая сверху высота стоила бы одной
+#: из них.
+TABS_TOP = 104
+TABS_HEIGHT = 40
+TABS_TEXT = 30
+TABS_GAP = 35
+
+#: Что написать, когда во вкладке пусто: пустая подложка выглядит поломкой
+TABS_EMPTY = "Здесь пока пусто"
+
 #: Пометка на достижении, которое площадка уже засчитала, а в игре его
 #: заработали заново. Стоит там, где у выполненного стоит дата: у
 #: невыполненного это место пустует. Зелёная — тем же цветом, что выполненная
@@ -228,6 +250,15 @@ class Achievements(Screen):
         # для каждого достижения на каждом кадре.
         self.title_names = storage.title_names(self.path_achievements)
 
+        #: Открытая вкладка и список, который она показывает. Сам
+        #: `self.achievements` остаётся полным: по нему считается доля
+        #: выполненных, и она про все достижения, а не про видимые.
+        self.tab = 0
+        self.listed = list(self.achievements)
+
+        #: Вкладка под мышью; открытая и без того белая с чертой
+        self.pointed_tab = None
+
         #: Доля выполненных, в процентах — считается один раз.
         #: Пустую таблицу проверяем: делить на неё нельзя, а экран этот
         #: заводится в главном цикле, и игра не запускалась бы вовсе.
@@ -253,13 +284,31 @@ class Achievements(Screen):
 
         super().__init__(screen, fps)
 
+    def open_tab(self, index):
+        """Открыть вкладку: список другой, значит и место в нём другое"""
+        if index == self.tab:
+            return
+
+        self.sound.play()
+        self.tab = index
+        self.refilter()
+
+    def refilter(self):
+        """Пересобрать список под открытую вкладку, встав на его начало"""
+        fits = TABS[self.tab][1]
+        self.listed = [row for row in self.achievements
+                       if fits(row[self.columns["progress"]])]
+
+        self.cursor = 0
+        self.show_row(0)
+
     def rows_below(self):
         """Докуда доходит прокрутка списка"""
-        return max(0, len(self.achievements) - self.visible)
+        return max(0, len(self.listed) - self.visible)
 
     def row_of(self, number):
         """Номер строки достижения — чтобы открыть список сразу на нём"""
-        for index, achievement in enumerate(self.achievements):
+        for index, achievement in enumerate(self.listed):
             if achievement[self.columns["id"]] == number:
                 return min(index, self.rows_below())
 
@@ -272,10 +321,10 @@ class Achievements(Screen):
         перечитывают заново, и номер строки к тому времени может означать
         уже другое достижение.
         """
-        if not self.achievements:
+        if not self.listed:
             return None
 
-        return self.achievements[min(self.row, len(self.achievements) - 1)][
+        return self.listed[min(self.row, len(self.listed) - 1)][
             self.columns["id"]]
 
     def menu(self, focus=None):
@@ -286,6 +335,10 @@ class Achievements(Screen):
         отматывался бы к началу.
         """
         if focus is not None:
+            # На вкладке «Все» свежее достижение точно найдётся: в открытой
+            # его могло и не быть
+            self.tab = 0
+            self.refilter()
             self.row = self.row_of(focus)
 
         return super().menu()
@@ -330,6 +383,18 @@ class Achievements(Screen):
         self.progress_line = pygame.Rect(self.content_x, self.footer_top,
                                          max(1, room - PROGRESS_LABEL),
                                          PROGRESS_HEIGHT)
+
+        # Полоса вкладок стоит по середине начинки, в пустой полосе между
+        # верхом подложки и первой карточкой
+        self.tabs = []
+        titles = [get_font(custom_font(1), TABS_TEXT).render(title, True, (255, 255, 255))
+                  for title, _fits in TABS]
+        strip = sum(title.get_width() for title in titles) + TABS_GAP * (len(titles) - 1)
+
+        left = self.content_x + (self.content_width - strip) // 2
+        for title in titles:
+            self.tabs.append(pygame.Rect(left, TABS_TOP, title.get_width(), TABS_HEIGHT))
+            left += title.get_width() + TABS_GAP
 
         self.place_rows()
 
@@ -385,7 +450,7 @@ class Achievements(Screen):
     def show_row(self, row):
         """Поставить это достижение первым в списке, не выходя за края"""
         self.row = min(max(row, 0), self.rows_below())
-        self.scrollbar.follow(self.row, len(self.achievements), self.visible)
+        self.scrollbar.follow(self.row, len(self.listed), self.visible)
 
     def scroll(self, step):
         """Прокрутить список на строку вверх или вниз"""
@@ -393,7 +458,10 @@ class Achievements(Screen):
 
     def point(self, index):
         """Поставить курсор на это достижение и довести список до него"""
-        index = min(max(index, 0), len(self.achievements) - 1)
+        if not self.listed:
+            return  # вкладка пуста — курсору не на чем стоять
+
+        index = min(max(index, 0), len(self.listed) - 1)
         if index == self.cursor:
             return
 
@@ -420,6 +488,9 @@ class Achievements(Screen):
             if event.button == 1 and self.title_page.hit(event.pos):
                 self.sound.play()
                 self.close("titles")
+            elif event.button == 1 and any(tab.collidepoint(event.pos) for tab in self.tabs):
+                self.open_tab(next(index for index, tab in enumerate(self.tabs)
+                                   if tab.collidepoint(event.pos)))
             elif event.button == 1:
                 row = self.scrollbar.press(event.pos)
                 if row is not None:
@@ -447,15 +518,24 @@ class Achievements(Screen):
 
             self.scrollbar.point(event.pos)
 
+            self.pointed_tab = next(
+                (index for index, tab in enumerate(self.tabs)
+                 if tab.collidepoint(event.pos)), None)
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)
 
         elif event.type == pygame.KEYDOWN:
+            # Tab листает вкладки — так же, как разделы настроек
+            if event.key == pygame.K_TAB:
+                self.open_tab((self.tab + 1) % len(TABS))
+                return
+
             # Клавиши водят курсор, а список идёт следом: прежде они гоняли
             # список, а стоять в нём было не на чем
             index = scrolled_row(event.key, self.cursor, self.scrollbar,
-                                 len(self.achievements) - 1)
+                                 len(self.listed) - 1)
             if index is not None:
                 self.point(index)
 
@@ -479,7 +559,7 @@ class Achievements(Screen):
         # Собираем только то, что видно. Раньше складывались все тридцать
         # строк на каждом кадре, а лишние потом закрывались полосами — и та,
         # что попадала на их край, оказывалась обрезана посередине.
-        shown = self.achievements[self.row:self.row + self.visible]
+        shown = self.listed[self.row:self.row + self.visible]
         for i, achievement in enumerate(shown, start=self.row + 1):
             progress = achievement[self.columns["progress"]]
             name = achievement[self.columns["name"]]
@@ -560,6 +640,25 @@ class Achievements(Screen):
                              fit_size(line, custom_font(2), inside(EARNED_TEXT), room), 2])
 
             y += self.row_step
+
+        # Полоса вкладок: открытая белая и подчёркнута, закрытая серая, а под
+        # мышью — жёлтая. Ровно так же устроены разделы настроек
+        for index, (rect, (title, _fits)) in enumerate(zip(self.tabs, TABS)):
+            colour = (255, 255, 255) if index == self.tab else (
+                HIGHLIGHT if index == self.pointed_tab else (128, 128, 128))
+            caption = get_font(custom_font(1), TABS_TEXT).render(title, True, colour)
+            self.screen.blit(caption, caption.get_rect(midleft=(rect.x, rect.centery)))
+
+            if index == self.tab:
+                pygame.draw.line(self.screen, colour, (rect.x, rect.bottom - 6),
+                                 (rect.right, rect.bottom - 6), 3)
+
+        # Пустая вкладка выглядела бы поломкой: список есть, а в нём ничего
+        if not self.listed:
+            empty = get_font(custom_font(1), 40).render(TABS_EMPTY, True, (128, 128, 128))
+            self.screen.blit(empty, empty.get_rect(
+                center=(self.content_x + self.content_width // 2,
+                        (self.list_top + self.list_bottom) // 2)))
 
         self.title_page.paint(self.screen)
 
