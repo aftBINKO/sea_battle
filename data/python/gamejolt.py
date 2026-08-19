@@ -153,9 +153,9 @@ class Client:
     def url(self, method, **values):
         """Адрес запроса.
 
-        Через прокси — свой ник, токен и что просим; номер игры и подпись
-        добавит он. Ключа у игры при этом нет вовсе, и подделать запрос из
-        неё нечем.
+        Через прокси — только сам метод: ник, токен и что просим уезжают
+        телом, а номер игры и подпись добавит он. Ключа у игры при этом нет
+        вовсе, и подделать запрос из неё нечем.
 
         Напрямую — как раньше: подпись это md5 от адреса вместе с приватным
         ключом, так GameJolt отличает запрос от игры от запроса от кого
@@ -163,10 +163,7 @@ class Client:
         сборку ключ не едет.
         """
         if self.proxy:
-            query = urllib.parse.urlencode({"username": self.username,
-                                            "user_token": self.token, **values})
-
-            return f"{self.proxy.rstrip('/')}{method}?{query}"
+            return f"{self.proxy.rstrip('/')}{method}"
 
         query = urllib.parse.urlencode({"format": "json", "game_id": self.game_id,
                                         "username": self.username, "user_token": self.token,
@@ -175,12 +172,29 @@ class Client:
 
         return f"{address}&signature={hashlib.md5((address + self.key).encode()).hexdigest()}"
 
+    def request(self, method, **values):
+        """Запрос целиком: куда, чем и с чем.
+
+        Через прокси ник и токен идут телом, а не в адресе: адреса попадают в
+        журналы — и Cloudflare, и `wrangler tail`, — а тела нет. Токен игрока
+        хоть и не пароль, но с ним можно выдавать трофеи от его имени.
+        """
+        address = self.url(method, **values)
+        headers = {"User-Agent": USER_AGENT}
+
+        if not self.proxy:
+            return urllib.request.Request(address, headers=headers)
+
+        body = urllib.parse.urlencode({"username": self.username,
+                                       "user_token": self.token, **values})
+
+        return urllib.request.Request(address, data=body.encode("utf-8"), headers=headers)
+
     def ask(self, method, **values):
         """Ответ API; None, если не дозвонились или ответ невнятный"""
-        request = urllib.request.Request(self.url(method, **values),
-                                         headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
+            with urllib.request.urlopen(self.request(method, **values),
+                                        timeout=TIMEOUT) as answer:
                 return json.loads(answer.read().decode("utf-8"))["response"]
         except Exception:
             return None  # сеть подвела — игра продолжается офлайн

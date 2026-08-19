@@ -66,10 +66,12 @@
 
 ## Проверить, что работает
 
-Со своим ником и токеном (токен — на GameJolt в настройках игрока, не пароль):
+Со своим ником и токеном (токен — на GameJolt в настройках игрока, не пароль).
+Именно POST и именно телом: в адресе токен попал бы в журналы, и воркер такой
+запрос не примет вовсе.
 
 ```bash
-curl "https://sea-battle-gj.<поддомен>.workers.dev/users/auth/?username=NICK&user_token=TOKEN"
+curl -X POST -d "username=NICK&user_token=TOKEN" https://sb-api.zerofantasy.ru/users/auth/
 ```
 
 Ответ `{"response":{"success":"true"}}` означает, что ключ на месте и подпись

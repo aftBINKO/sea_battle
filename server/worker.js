@@ -22,6 +22,12 @@ const ALLOWED = new Set(["/users/auth/", "/trophies/", "/trophies/add-achieved/"
 //: прокси нельзя было передать в API ничего своего
 const PASS = ["username", "user_token", "trophy_id"];
 
+//: Только POST. Токен игрока идёт телом, а не в адресе: адреса запросов
+//: попадают в журналы Cloudflare и в вывод `wrangler tail`, тела — нет.
+//: Разреши мы заодно и GET — токен снова оказался бы в адресе при первой же
+//: попытке что-нибудь проверить наспех.
+const METHOD = "POST";
+
 function reply(response, status = 200) {
   return new Response(JSON.stringify({ response }), {
     status,
@@ -44,8 +50,8 @@ export default {
     const url = new URL(request.url);
     const method = url.pathname.endsWith("/") ? url.pathname : `${url.pathname}/`;
 
-    if (request.method !== "GET") {
-      return reply({ success: "false", message: "только GET" }, 405);
+    if (request.method !== METHOD) {
+      return reply({ success: "false", message: `только ${METHOD}` }, 405);
     }
     if (!ALLOWED.has(method)) {
       return reply({ success: "false", message: "метод не открыт" }, 404);
@@ -76,8 +82,13 @@ export default {
       game_id: env.GJ_GAME_ID ?? "790394",
     });
 
+    // Ник и токен приходят телом. Разбираем сами, а не через formData: игра
+    // шлёт их обычной строкой запроса, и лишний разбор многочастного тела
+    // тут ни к чему
+    const sent = new URLSearchParams(await request.text());
+
     for (const name of PASS) {
-      const value = url.searchParams.get(name);
+      const value = sent.get(name);
       if (value === null) continue;
 
       // Номер трофея — только цифры: через него в адрес не должно попасть

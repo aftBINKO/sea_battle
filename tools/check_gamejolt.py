@@ -144,16 +144,36 @@ print("=== запрос через прокси ===")
 # через прокси он уходить не должен. Без ключа в клиенте эта проверка ничего
 # бы не значила: в адресе стояло бы «key=None», и утечка прошла бы мимо
 proxy = gamejolt.Client(USERNAME, TOKEN, KEY, proxy="https://example.workers.dev")
-address = proxy.url("/trophies/add-achieved/", trophy_id=7)
+sent = proxy.request("/trophies/add-achieved/", trophy_id=7)
+body = sent.data.decode() if sent.data else ""
 
-print(f"  {address}")
+print(f"  {sent.get_method()} {sent.full_url}")
+print(f"  телом: {body or 'ПУСТО'}")
+
+if not body:
+    problems.append("через прокси запрос уходит без тела")
+
 for must in ("username=", "user_token=", "trophy_id=7"):
-    if must not in address:
-        problems.append(f"в запросе через прокси нет {must}")
+    if must not in body:
+        problems.append(f"в теле запроса через прокси нет {must}")
 
 for must_not in ("signature=", "game_id=", KEY):
-    if must_not in address:
-        problems.append(f"в запросе через прокси есть лишнее: {must_not}")
+    if must_not in body:
+        problems.append(f"в теле запроса через прокси есть лишнее: {must_not}")
+
+# Ник и токен — только телом. В адресе они попали бы в журналы Cloudflare и
+# в вывод wrangler tail
+for secret in (USERNAME, TOKEN, KEY):
+    if secret in sent.full_url:
+        problems.append(f"в адресе запроса через прокси видно «{secret}»")
+
+if sent.get_method() != "POST":
+    problems.append(f"через прокси идёт {sent.get_method()}, а не POST")
+
+# А напрямую — по-прежнему GET с подписью в адресе: GameJolt иначе не умеет
+straight = gamejolt.Client(USERNAME, TOKEN, KEY).request("/users/auth/")
+if straight.get_method() != "GET" or straight.data is not None:
+    problems.append("прямой путь перестал быть GET")
 
 # Прокси открывает ровно то, чем игра пользуется. Список сверяем с воркером:
 # разойдись они — метод молча перестал бы работать, а лишний открыл бы
@@ -176,6 +196,14 @@ worker = Path("server/worker.js").read_text(encoding="utf-8")
 settings = Path("server/wrangler.toml").read_text(encoding="utf-8")
 
 limited = "LIMITER.limit(" in worker and "[[ratelimits]]" in settings
+
+# И принимает только POST: разреши он заодно GET — токен снова оказался бы в
+# адресе при первой же попытке что-нибудь проверить наспех
+posts = 'const METHOD = "POST";' in worker
+print(f"  воркер принимает: {'только POST' if posts else 'НЕ ТОЛЬКО POST'}")
+if not posts:
+    problems.append("воркер принимает не только POST — токен попадёт в адрес")
+
 print(f"  ограничение частоты: {'есть' if limited else 'НЕТ'}")
 if not limited:
     problems.append("воркер не считает частоту запросов")
