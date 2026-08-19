@@ -170,6 +170,9 @@ class Settings(Screen):
         #: Стрелка под мышью — «сторона_настройка» или None
         self.hover = None
 
+        #: Раздел под мышью; открытый и без того белый с чертой
+        self.pointed_tab = None
+
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
 
@@ -583,6 +586,10 @@ class Settings(Screen):
             self.hover = None if name is None \
                 else f"{'left' if direction < 0 else 'right'}_{name}"
 
+            self.pointed_tab = next(
+                (index for index, tab in enumerate(self.tabs)
+                 if tab.collidepoint(event.pos)), None)
+
             for button in self.buttons:
                 button.track(event.pos)
             return
@@ -744,9 +751,12 @@ class Settings(Screen):
             text.append([value, value_color, self.rows_x + self.VALUE_COLUMN,
                          self.row(index) + self.text_top[2], 50, 2])
 
-        # Полоса разделов: открытый белый и подчёркнут, закрытый серый
+        # Полоса разделов: открытый белый и подчёркнут, закрытый серый, а
+        # закрытый под указателем — жёлтый. Без этого по нему не видно, что
+        # он вообще нажимается: соседний раздел выглядел просто подписью
         for index, (rect, (title, _names)) in enumerate(zip(self.tabs, self.TABS)):
-            colour = white if index == self.tab else grey
+            colour = white if index == self.tab else (
+                HIGHLIGHT if index == self.pointed_tab else grey)
             caption = get_font(custom_font(1), 40).render(title, True, colour)
             self.screen.blit(caption, caption.get_rect(midleft=(rect.x, rect.centery)))
 
@@ -772,6 +782,14 @@ class About(Screen):
 
     #: Цвет кнопки «Сказать спасибо» — снят с картинки thank.png
     THANK_COLOR = (255, 0, 0)
+
+    #: Подложка под значком ссылки, когда на нём указатель: тот же жёлтый,
+    #: что и везде, но едва различимый — значок под ней должен остаться
+    #: читаемым, а не превратиться в жёлтое пятно. Поле и скругление такие,
+    #: чтобы подложка обнимала значок, а не подпирала его вплотную.
+    LINK_HOVER = (*HIGHLIGHT, 70)
+    LINK_PAD = 18
+    LINK_RADIUS = 12
 
     #: Кегль строки титров — тот же, каким набраны статистика и обучение, —
     #: и во сколько раз крупнее неё заголовок раздела. Постоянные, а не
@@ -908,6 +926,9 @@ class About(Screen):
         self.logo.rect = self.logo.image.get_rect()
         self.sprites.add(self.logo)
 
+        #: Значок под указателем; кнопка «Спасибо» светится сама
+        self.lit_link = None
+
         #: Иконка, куда она ведёт и за какое достижение. Порядок разбора
         #: клика тот же, каким он был ветками.
         self.links = (
@@ -917,6 +938,16 @@ class About(Screen):
             (self.pygame_sprite, "https://github.com/pygame-community/pygame-ce", 32),
             (self.thank, "https://www.donationalerts.com/r/binko", 31),
         )
+
+    def point_links(self, position):
+        """Значок под указателем — тот, на котором стоит мышь.
+
+        Кнопку «Сказать спасибо» сюда не берём: она и так светится, как
+        всякая кнопка, а подложка под подложкой ни к чему.
+        """
+        self.lit_link = next(
+            (sprite for sprite, _link, _achievement in self.links
+             if sprite is not self.thank and sprite.rect.collidepoint(position)), None)
 
     def on_close(self, event):
         """Крестик щёлкает, Esc выходит молча — так было и раньше"""
@@ -990,6 +1021,8 @@ class About(Screen):
 
         if event.type == pygame.MOUSEMOTION:
             self.thank.track(event.pos)  # подсвечивается, как всякая кнопка
+            self.scrollbar.point(event.pos)
+            self.point_links(event.pos)
 
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
@@ -1038,6 +1071,13 @@ class About(Screen):
         """Меню с информацией"""
         self.screen.blit(self.fon, (0, 0))
         draw_panel(self.screen, self.panel)
+
+        # Значок под указателем — на подложке. Сами по себе они картинки, и
+        # по ним никак не видно, что они нажимаются и ведут на сайты
+        if self.lit_link is not None:
+            draw_panel(self.screen, self.lit_link.rect.inflate(self.LINK_PAD, self.LINK_PAD),
+                       self.LINK_HOVER, radius=self.LINK_RADIUS)
+
         self.sprites.draw(self.screen)
         self.thank.paint(self.screen)
 

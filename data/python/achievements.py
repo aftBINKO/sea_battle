@@ -424,6 +424,8 @@ class Achievements(Screen):
                     self.cursor = index
                     break
 
+            self.scrollbar.point(event.pos)
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)

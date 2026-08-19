@@ -9,11 +9,16 @@ import os
 
 import pygame
 
-from .window import design_size, set_overlay
+from .window import design_size, mouse_spot, set_overlay
 from .assets import custom_font, fit_size, get_font, load_image, play_sound
 
 SIZE = (440, 100)
 COLOR = (0, 85, 0)  # тот же зелёный, что у выполненного достижения
+
+#: Плашка под указателем. Светлее того же зелёного, а не жёлтая: жёлтым в
+#: игре отмечено нажимаемое размером с кнопку, а плашка в четыреста сорок
+#: пикселей поперёк экрана кричала бы им громче всего остального.
+LIT_COLOR = (0, 130, 0)
 RADIUS = 20  # скруглены только нижние углы: плашка висит на верхнем краю
 SPEED = 300  # пикселей в секунду
 HOLD = 3000  # сколько висит на экране, мс
@@ -180,7 +185,15 @@ def draw(surface, size):
 
     plate = pygame.Rect(0, 0, *SIZE)
     plate.midtop = (size[0] // 2, round(_push["offset"]))
-    pygame.draw.rect(surface, COLOR, plate,
+
+    # Под указателем плашка светлеет: она нажимается и открывает список на
+    # свежей награде, а по виду это обычная всплывающая надпись. Событий
+    # мыши сюда не приходит — плашка рисуется поверх любого экрана, своего
+    # разбора событий у неё нет, — поэтому спрашиваем указатель сами.
+    # Пока список открыт, клик по ней ничего не делает: и не светим.
+    lit = not _inside_achievements and plate.collidepoint(mouse_spot())
+
+    pygame.draw.rect(surface, LIT_COLOR if lit else COLOR, plate,
                      border_bottom_left_radius=RADIUS, border_bottom_right_radius=RADIUS)
 
     text_left = plate.x + PAD

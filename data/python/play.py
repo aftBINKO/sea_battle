@@ -1125,6 +1125,8 @@ class Play(Screen):
                 if button is not None:
                     button.track(event.pos)
 
+            self.scrollbar.point(event.pos)
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)

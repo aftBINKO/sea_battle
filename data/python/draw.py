@@ -65,6 +65,11 @@ SCROLL_WIDTH = (18, 25)
 #: Цвета полосы: жёлоб, ползунок, стрелка и стрелка, которой некуда вести
 SCROLL_TRACK = (0, 0, 0, 200)
 SCROLL_THUMB = (150, 150, 150, 255)
+
+#: Ползунок под указателем: светлее, но не жёлтый. Жёлтым в игре отмечено
+#: то, что нажимают, а ползунок тянут — и жёлтая колодка длиной в треть
+#: списка на экране кричала бы громче всего остального.
+SCROLL_THUMB_LIT = (215, 215, 215, 255)
 SCROLL_ARROW = (220, 220, 220)
 SCROLL_ARROW_DIM = (90, 90, 90)
 
@@ -627,6 +632,10 @@ class Scrollbar:
     def __init__(self):
         #: За какое место взяли ползунок; None — не тянут
         self.dragging = None
+
+        #: Что под указателем: "up", "down", "thumb" или None
+        self.pointed = None
+
         self.total = self.visible = self.row = 0
         self.bar = self.up = self.down = self.track = pygame.Rect(0, 0, 0, 0)
 
@@ -701,19 +710,44 @@ class Scrollbar:
         """Мышь отпустили — ползунок больше не тянут"""
         self.dragging = None
 
+    def point(self, position):
+        """Запомнить, на чём стоит мышь: на галочке или на ползунке.
+
+        Говорит только, где мышь; светить ли это место, решает отрисовка.
+        Иначе «погашенное не подсвечиваем» стояло бы в двух местах сразу, и
+        сломать его можно было бы так, что проверка не заметит.
+
+        Пока ползунок тянут, он и остаётся подсвеченным: мышь при быстром
+        движении уходит с него в сторону, а отпускать его никто не думал.
+        """
+        if not self.needed():
+            self.pointed = None
+        elif self.dragging is not None:
+            self.pointed = "thumb"
+        elif self.up.collidepoint(position):
+            self.pointed = "up"
+        elif self.down.collidepoint(position):
+            self.pointed = "down"
+        elif self.thumb().collidepoint(position):
+            self.pointed = "thumb"
+        else:
+            self.pointed = None
+
     def paint(self, surface):
         """Жёлоб, ползунок и две стрелки"""
         radius = self.bar.width // 3
 
         draw_panel(surface, self.bar, SCROLL_TRACK, radius=radius)
-        draw_panel(surface, self.thumb().inflate(-4, -4), SCROLL_THUMB,
+        draw_panel(surface, self.thumb().inflate(-4, -4),
+                   SCROLL_THUMB_LIT if self.pointed == "thumb" else SCROLL_THUMB,
                    radius=radius)
 
-        self.paint_arrow(surface, self.up, -1, self.row > 0)
-        self.paint_arrow(surface, self.down, 1, self.row < self.last())
+        self.paint_arrow(surface, self.up, -1, self.row > 0, self.pointed == "up")
+        self.paint_arrow(surface, self.down, 1, self.row < self.last(),
+                         self.pointed == "down")
 
     @staticmethod
-    def paint_arrow(surface, rect, step, able):
+    def paint_arrow(surface, rect, step, able, lit=False):
         """Галочка в квадрате; тусклая, если в эту сторону уже некуда.
 
         Та же, что переключает настройки и листает карусель, но со своими
@@ -724,8 +758,14 @@ class Scrollbar:
         Обводка ей здесь ни к чему: жёлоб под ней чёрный, тонуть не в чем, а
         под тусклой она вышла бы светлой — то есть свечением вокруг того,
         что нарочно погашено.
+
+        Под указателем желтеет — как стрелки настроек и карусели. Погашенная
+        не желтеет никогда: подсвечивать то, что не нажимается, значит врать.
         """
-        draw_arrow(surface, rect, step, SCROLL_ARROW if able else SCROLL_ARROW_DIM,
+        colour = SCROLL_ARROW_DIM if not able else (
+            HIGHLIGHT if lit else SCROLL_ARROW)
+
+        draw_arrow(surface, rect, step, colour,
                    vertical=True, edge=0, shape=SCROLL_ARROW_SHAPE)
 
 

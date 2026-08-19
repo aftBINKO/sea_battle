@@ -60,6 +60,12 @@ CAROUSEL_STEP = 300
 
 #: Рамка вокруг выбранной кнопки — вместо картинки frame_6.png: жёлтый
 #: прямоугольник в пиксель толщиной, ровно по вырезу полосы
+#: Подложка под значком титула, когда на нём указатель: тот же жёлтый, что
+#: везде, но едва различимый — значок под ней должен остаться читаемым
+TITLE_HOVER = (*HIGHLIGHT, 70)
+TITLE_PAD = 18
+TITLE_RADIUS = 12
+
 CAROUSEL_FRAME = (255, 255, 0)
 CAROUSEL_BORDER = 1
 
@@ -122,6 +128,9 @@ class Menu(Screen):
         #: Сторона, на стрелку которой наведена мышь: -1, 1 или None.
         #: Подсвечивается она тем же жёлтым, что строка настроек и крестик.
         self.pointed = None
+
+        #: Стоит ли мышь на значке надетого титула
+        self.title_lit = False
 
         super().__init__(screen, fps)
         # Ролик снят под 768 и 1080; для высоты, под которую его не снимали,
@@ -338,6 +347,9 @@ class Menu(Screen):
                     (step for step, cell in ((-1, self.left_arrow), (1, self.right_arrow))
                      if self.able(step) and cell.collidepoint(event.pos)), None)
 
+                self.title_lit = self.title_sprite is not None and bool(
+                    self.title_sprite.rect.collidepoint(event.pos))
+
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_LEFT:
                     if self.able(-1):
@@ -366,6 +378,12 @@ class Menu(Screen):
         # рисуется до неё; рамка выреза — поверх всего
         for button in self.buttons:
             button.paint(self.screen)
+
+        # Значок надетого титула нажимается и ведёт на экран титулов, но по
+        # самой картинке это никак не читается — под указателем даём подложку
+        if self.title_lit and self.title_sprite is not None:
+            draw_panel(self.screen, self.title_sprite.rect.inflate(TITLE_PAD, TITLE_PAD),
+                       TITLE_HOVER, radius=TITLE_RADIUS)
 
         self.sprites.draw(self.screen)
         pygame.draw.rect(self.screen, CAROUSEL_FRAME, self.frame, CAROUSEL_BORDER)
@@ -574,6 +592,8 @@ class Instruction(Screen):
             self.scrollbar.release()
 
         elif event.type == pygame.MOUSEMOTION:
+            self.scrollbar.point(event.pos)
+
             row = self.scrollbar.drag(event.pos[1])
             if row is not None:
                 self.show_row(row)
