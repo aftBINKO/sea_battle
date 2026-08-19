@@ -7,12 +7,17 @@ import os
 from datetime import datetime
 from functools import partial
 from sys import exit
-from threading import Thread
+from threading import Event, Thread
+import time
 
 #: Сколько ещё ждать входа в GameJolt после заставки. У самого запроса время
 #: ожидания своё; это на случай, если он застрял раньше — в разборе имени,
 #: например. Не дождались — играем офлайн.
 SIGN_IN_WAIT = 6
+
+#: Как часто пробовать войти снова, если не вышло. Сети могло не быть
+#: при запуске, а появиться через минуту.
+SIGN_IN_RETRY = 60
 
 from data.python import storage
 from data.python.window import (available_sizes, create_window, current_canvas,
@@ -90,6 +95,10 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
 
     `make_menu` берёт окно с частотой: после «Применить» настройки
     пересоздают окно, и меню надо строить уже на новом.
+
+    `nickname` — не строка, а вопрос: вход в GameJolt может состояться и
+    посреди игры, если сети при запуске не было. Спроси мы имя один раз, в
+    бою так и осталось бы «Игрок», пока игру не перезапустят.
     """
     path_config = os.path.join(path, "config.json")
     path_statistic = os.path.join(path, "statistic.json")
@@ -152,7 +161,7 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
                         theme_value == "day" or (
                             theme_value == "by_time_of_day" and 8 <= int(
                                 datetime.now().time().strftime("%H")) <= 18),
-                        name=nickname or "Игрок", trophy=36)
+                        name=nickname() or "Игрок", trophy=36)
 
         elif result == "Farm":
             d = ["easiest", "easy", "normal", "hard", "impossible"].index(
@@ -162,7 +171,7 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
                         theme_value == "day" or (
                             theme_value == "by_time_of_day" and 8 <= int(
                                 datetime.now().time().strftime("%H")) <= 18),
-                        name=nickname or "Игрок", trophy=37)
+                        name=nickname() or "Игрок", trophy=37)
 
         elif result == "Play":
             # Экран задания держим одним объектом на весь заход в сюжет:
@@ -254,22 +263,57 @@ def run():
     # Теперь вход идёт своим потоком, а игра тем временем крутит заставку.
     # Она длиннее ожидания, так что обычно ждать нечего вовсе.
     entered = {}
-    signing = None
-    if gamejolt:
-        signing = Thread(target=lambda: entered.update(player=gamejolt.sign_in()),
-                         daemon=True)
-        signing.start()
+
+    def signed_in():
+        """Игрок, если вход состоялся. Может появиться и посреди игры"""
+        return entered.get("player")
 
     # В сборке для GameJolt ник в меню есть всегда: пока не вошли — «Игрок»,
     # и заставка идёт именно с ним. В сборке для GitHub игрок игре по имени
     # не известен, и угла с ником нет.
-    player = None
-    nickname = "Игрок" if gamejolt else None
+    def nickname():
+        player = signed_in()
+
+        return player.username if player else ("Игрок" if gamejolt else None)
+
+    def enter_gamejolt():
+        """Войти и подтянуть всё, что копилось. Пробуем, пока не выйдет.
+
+        Сети могло не быть при запуске, а появиться через минуту — раньше
+        игра оставалась офлайн до конца сеанса, и ни ник, ни сессия в этот
+        раз уже не появлялись. Достижения при этом не терялись: они копятся
+        с отметкой sync = 0 и уезжают при следующем запуске.
+
+        Входить не с чем — не повторяем: это не про сеть, а про то, что
+        учётных данных рядом с игрой просто нет.
+        """
+        while True:
+            player = gamejolt.sign_in()
+            if player:
+                entered["player"] = player
+                signed.set()  # ник можно показывать, дальше уже не к спеху
+
+                gamejolt.sync(path_achievements, player)
+                gamejolt.Session(player).open()
+                return
+
+            if not gamejolt.read_credentials()[0]:
+                return
+
+            time.sleep(SIGN_IN_RETRY)
+
+    #: Взведётся, как только вход состоялся. Ждём именно его, а не весь
+    #: поток: за входом идут сверка достижений и сессия, и они уже не к
+    #: спеху — держать ими открытие меню незачем.
+    signed = Event()
+
+    if gamejolt:
+        Thread(target=enter_gamejolt, daemon=True).start()
 
     def main_menu(screen, fps):
         """Метку offline показываем, только если этой сборке есть куда входить"""
-        return Menu(screen, fps, path, nickname,
-                    offline=gamejolt is not None and player is None)
+        return Menu(screen, fps, path, nickname(),
+                    offline=gamejolt is not None and signed_in() is None)
 
     # Достижения главный цикл заводит себе заново на каждом круге; этот
     # объект живёт при `award` и нужен ему только путями до сохранений —
@@ -280,36 +324,18 @@ def run():
 
     menu.screensaver()  # заставка
 
-    # Заставка кончилась — забираем, чем кончился вход. Ждём с запасом: своё
-    # время ожидания у запроса уже есть, а это на случай, если он застрял
-    # где-то раньше — скажем, в разборе имени. Не дождались — играем офлайн,
-    # поток демонский и уйдёт вместе с игрой.
-    if signing:
-        signing.join(SIGN_IN_WAIT)
-        player = entered.get("player")
-
-        if player:
-            nickname = player.username
-
-    # Свести достижения с трофеями и открыть сессию — тоже в сеть, тоже
-    # небыстро. Отпускаем в фон: меню открывается сразу, а недоставленное
-    # доедет, когда доедет.
-    #
-    # Сессия — это отметка «в игру играют»; по ней GameJolt считает время на
-    # странице игры. Дальше она отмечается сама, своим потоком, и закрывается
-    # на выходе.
-    if player:
-        def catch_up():
-            gamejolt.sync(path_achievements, player)
-            gamejolt.Session(player).open()
-
-        Thread(target=catch_up, daemon=True).start()
+    # Заставка кончилась — даём входу немного времени доехать, чтобы ник
+    # появился сразу. Ждём с запасом: своё время ожидания у запроса уже есть,
+    # а это на случай, если он застрял где-то раньше — скажем, в разборе
+    # имени. Не дождались — играем офлайн, а поток продолжает пробовать.
+    if gamejolt:
+        signed.wait(SIGN_IN_WAIT)
 
     pygame.mouse.set_visible(True)  # показываем мышь
 
     def award(number, i, add=False):
         """Выдать достижение; экраны зовут это в момент события"""
-        return achievements.set_progress(number, i, add, user=player)
+        return achievements.set_progress(number, i, add, user=signed_in())
 
     recount = partial(count_progress, path, award)
     on_recount(recount)

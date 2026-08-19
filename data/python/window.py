@@ -264,6 +264,7 @@ _view = None  # часть холста, которая сейчас испол�
 _screenmode = None  # режим прошлого окна, чтобы не сбрасывать растянутое
 _path_config = None  # куда записать размер окна, когда игра закрывается
 _maximized = False  # развёрнуто ли окно во весь экран кнопкой системы
+_focused = True  # смотрит ли игрок в окно, или оно свёрнуто и забыто
 
 #: Сглаживать ли при масштабировании. Стоит денег: замер на 2560x1440 —
 #: smoothscale 8.2 мс на кадр против 5.6 мс у обычного scale, а весь
@@ -554,6 +555,16 @@ def to_canvas(position):
     return int(x), int(y)
 
 
+def focused():
+    """Смотрит ли игрок в окно.
+
+    Спрашивают из чужого потока: отметка сессии на GameJolt говорит площадке,
+    играют сейчас или отвлеклись. Своё значение мы держим сами, а не спрашиваем
+    SDL: события разбирает главный поток, и лезть туда со стороны незачем.
+    """
+    return _focused
+
+
 def mouse_spot():
     """Где сейчас указатель — в координатах холста.
 
@@ -569,7 +580,7 @@ def get_events():
     Без перевода все collidepoint промахивались бы ровно на величину
     масштабирования: кнопки реагировали бы не там, где нарисованы.
     """
-    global _window, _maximized
+    global _window, _maximized, _focused
 
     events = []
     for event in pygame.event.get():
@@ -579,6 +590,15 @@ def get_events():
             _maximized = True
         elif event.type in (pygame.WINDOWRESTORED, pygame.WINDOWMINIMIZED):
             _maximized = False
+
+        # Смотрит ли игрок в окно. Спрашивают это из чужого потока — отметка
+        # сессии на GameJolt, — а события разбирает главный, поэтому здесь и
+        # запоминаем. Свёрнутое окно считаем забытым наравне с потерявшим
+        # фокус: играть в него всё равно нельзя.
+        if event.type in (pygame.WINDOWFOCUSGAINED, pygame.WINDOWRESTORED):
+            _focused = True
+        elif event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
+            _focused = False
 
         if event.type == pygame.VIDEORESIZE:
             width, height = fit_window_size(event.w, event.h)

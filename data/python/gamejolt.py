@@ -21,6 +21,7 @@ import urllib.request
 
 from . import storage
 from .saves import foreign_achievements, package, remember_earned, use_package
+from .window import focused
 
 #: Игра на GameJolt
 GAME_ID = 790394
@@ -333,7 +334,11 @@ class Session:
     def keep(self):
         """Отмечаться, пока игра идёт"""
         while not self.stop.wait(PING):
-            self.client.ask("/sessions/ping/", status="active")
+            # Свёрнутую и забытую игру площадка не должна считать игрой: у
+            # отметки для того и есть «отвлёкся». Иначе оставленное на ночь
+            # окно накрутило бы восемь часов игрового времени.
+            self.client.ask("/sessions/ping/",
+                            status="active" if focused() else "idle")
 
     def close(self):
         """Закрыть сессию. Ждём мало: игрок уже закрыл окно"""

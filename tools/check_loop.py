@@ -194,7 +194,7 @@ def walk(plan, place=0):
     built.clear()
 
     try:
-        run.main_loop(canvas, FPS, path, menu, make, award, recount, "Игрок")
+        run.main_loop(canvas, FPS, path, menu, make, award, recount, lambda: "Игрок")
     except (Done, Quit):
         pass
 
@@ -469,5 +469,74 @@ if marks.get("заставка", 0) >= marks.get("вход кончился", 0)
 # И синхронизация не задерживает меню: она уходит в фон
 if reached_menu > 2 * SlowGameJolt.DELAY:
     problems.append(f"до меню {reached_menu:.2f} с — сеть держит запуск")
+
+# Вход, который не удался с первого раза, повторяется: сети могло не быть при
+# запуске, а появиться через минуту. Раньше игра оставалась офлайн до конца
+# сеанса — без ника и без сессии.
+print()
+print("=== вход повторяется, если не вышел сразу ===")
+
+tries = []
+
+
+class Offline(SlowGameJolt):
+    """Площадка, до которой дозвонились только с третьего раза"""
+
+    @staticmethod
+    def sign_in():
+        tries.append(time.perf_counter())
+
+        return types.SimpleNamespace(username="BINKO") if len(tries) >= 3 else None
+
+    @staticmethod
+    def read_credentials(filename=None):
+        return "BINKO", "токен"
+
+
+run.gamejolt = Offline
+run.SIGN_IN_RETRY = 0.05
+run.SIGN_IN_WAIT = 0.02  # ждать входа не будем: он ещё не удался
+
+names = []
+
+
+class NamedMenu(FakeMenu):
+    """Меню, которое запоминает, с каким ником его собрали.
+
+    Отвечает не мгновенно: без этого цикл пролетает весь сценарий за доли
+    миллисекунды, и повторам входа просто некогда случиться — а проверять
+    надо именно то, что ник появляется по ходу игры.
+    """
+
+    def __init__(self, *args, **kwargs):
+        names.append(args[3] if len(args) > 3 else None)
+        super().__init__(*args, **kwargs)
+
+    def ask(self):
+        time.sleep(run.SIGN_IN_RETRY * 1.5)
+
+        return super().ask()
+
+
+run.Menu = NamedMenu
+
+seen.clear()
+menus.clear()
+answers.clear()
+answers.update({"меню": ["Statistic"] * 5, "статистика": [None] * 5})
+
+try:
+    run.run()
+except (Done, Quit):
+    pass
+
+print(f"  попыток входа: {len(tries)}; ники меню по порядку: {names}")
+
+if len(tries) < 3:
+    problems.append(f"вход не повторялся: попыток {len(tries)}")
+if "BINKO" not in names:
+    problems.append(f"ник так и не появился: {names}")
+if names and names[0] != "Игрок":
+    problems.append(f"до входа меню звало игрока «{names[0]}», а не «Игрок»")
 
 sys.exit(report("главный цикл", problems))

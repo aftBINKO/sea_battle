@@ -17,7 +17,7 @@ from harness import report
 
 import build
 
-from data.python import gamejolt
+from data.python import gamejolt, window
 
 #: Чего через прокси быть не должно ни при каких обстоятельствах: ради этого
 #: он и заведён — хранилище данных игры и таблицы рекордов
@@ -290,6 +290,7 @@ print()
 print("=== сессия ===")
 
 pinged = []
+marked = []
 
 
 class Fake:
@@ -299,6 +300,8 @@ class Fake:
 
     def ask(self, method, timeout=None, **values):
         pinged.append(method)
+        if values.get("status"):
+            marked.append(values["status"])
 
         return {"success": "true"}
 
@@ -306,7 +309,15 @@ class Fake:
 was, gamejolt.PING = gamejolt.PING, 0.05
 session = gamejolt.Session(Fake())
 opened = session.open()
-time.sleep(0.25)
+time.sleep(0.15)
+
+# Свёрнутую и забытую игру площадка не должна считать игрой: у отметки для
+# того и есть «отвлёкся». Иначе оставленное на ночь окно накрутило бы восемь
+# часов игрового времени.
+window._focused = False
+time.sleep(0.15)
+window._focused = True
+
 session.close()
 after = len(pinged)
 time.sleep(0.15)
@@ -319,6 +330,12 @@ if pinged.count("/sessions/ping/") < 2:
     problems.append(f"отметок всего {pinged.count('/sessions/ping/')} — сессия не отмечается")
 if "/sessions/close/" not in pinged:
     problems.append("сессия не закрылась")
+
+print(f"  отметки по ходу: {marked}")
+if "active" not in marked:
+    problems.append("сессия не отмечается как «играют»")
+if "idle" not in marked:
+    problems.append("отвлёкшийся игрок всё равно считается играющим")
 if len(pinged) != after:
     problems.append("после закрытия сессия всё равно отмечается")
 

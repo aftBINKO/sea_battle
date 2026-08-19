@@ -258,6 +258,21 @@ if (kept_size, kept_spot) != ("1700x1000", "120,60"):
     problems.append(f"развёрнутое окно затёрло свой прежний размер: "
                     f"{kept_size} и {kept_spot}")
 
+# Отвлёкся ли игрок от окна. Спрашивают это из чужого потока — отметка сессии
+# на GameJolt, — а разбирает событие главный, поэтому флаг живёт в окне.
+# Свёрнутое считаем забытым наравне с потерявшим фокус.
+for event, expected in ((pygame.WINDOWFOCUSLOST, False),
+                        (pygame.WINDOWFOCUSGAINED, True),
+                        (pygame.WINDOWMINIMIZED, False),
+                        (pygame.WINDOWRESTORED, True)):
+    pygame.event.post(pygame.event.Event(event))
+    window.get_events()
+
+    got = window.focused()
+    print(f"  {pygame.event.event_name(event)}: смотрят в окно — {got}")
+    if got != expected:
+        problems.append(f"после {pygame.event.event_name(event)} фокус {got}")
+
 # Свернули обратно — записывается снова размер, и флаг гаснет
 pygame.event.post(pygame.event.Event(pygame.WINDOWRESTORED))
 window.get_events()
