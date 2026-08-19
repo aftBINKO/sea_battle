@@ -36,11 +36,20 @@ KEY_ENV = "SEA_BATTLE_GJ_KEY"
 #: Пустая строка — прокси не настроен; тогда игра подписывает сама, если ключ
 #: лежит рядом (так удобно проверять правки на своей машине), а без ключа
 #: сидит офлайн. Как поднять — server/README.md.
-PROXY = ""
+#:
+#: Не секрет: адрес всё равно виден в исходнике сборки. Секрет — ключ, и он
+#: лежит в секретах Cloudflare, куда игре ходу нет.
+PROXY = "https://sea-battle-gj.seabattle.workers.dev"
 
 #: Сколько ждём ответа. Без явного таймаута urllib ждёт ответа операционной
 #: системы — около 21 секунды, причём с уже открытым окном игры.
 TIMEOUT = 5
+
+#: Чем представляемся. Обязательно своим именем: за прокси стоит Cloudflare, а
+#: он отклоняет запросы с подписью известных ботов. `urllib` по умолчанию шлёт
+#: «Python-urllib/3.14», и на него приходил 403 с кодом 1010 — то есть игра
+#: молча сидела бы офлайн, и по ней это не отличить от «нет сети».
+USER_AGENT = "SeaBattle"
 
 #: Схема именно http: подпись считается по всему адресу целиком, и какой
 #: адрес восстанавливает у себя сервер — не проверить, не имея ключа. Здесь
@@ -166,8 +175,10 @@ class Client:
 
     def ask(self, method, **values):
         """Ответ API; None, если не дозвонились или ответ невнятный"""
+        request = urllib.request.Request(self.url(method, **values),
+                                         headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(self.url(method, **values), timeout=TIMEOUT) as answer:
+            with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:
                 return json.loads(answer.read().decode("utf-8"))["response"]
         except Exception:
             return None  # сеть подвела — игра продолжается офлайн

@@ -163,6 +163,31 @@ if opened != needed:
 if not PROXY_SAFE.isdisjoint(opened):
     problems.append(f"через прокси открыто лишнее: {sorted(PROXY_SAFE & opened)}")
 
+# Представляемся своим именем. За прокси стоит Cloudflare, и подпись
+# известного бота он отклоняет: на «Python-urllib/3.14», который urllib шлёт
+# по умолчанию, приходил 403 с кодом 1010. Игра при этом молча сидела бы
+# офлайн, и по ней это не отличить от «нет сети».
+print()
+print("=== чем игра представляется ===")
+
+asked = {}
+
+
+def catch(request, timeout=None):
+    asked["headers"] = dict(request.headers)
+    raise OSError("дальше не ходим")
+
+
+real_urlopen = gamejolt.urllib.request.urlopen
+gamejolt.urllib.request.urlopen = catch
+gamejolt.Client(USERNAME, TOKEN, proxy="https://example.workers.dev").ask("/users/auth/")
+gamejolt.urllib.request.urlopen = real_urlopen
+
+agent = asked.get("headers", {}).get("User-agent", "")
+print(f"  User-Agent: {agent or 'НЕ ЗАДАН'}")
+if not agent or "urllib" in agent.lower() or "python" in agent.lower():
+    problems.append(f"User-Agent «{agent}» — Cloudflare отклонит его как бота")
+
 # Без учётных данных в сеть не ходим вовсе
 gamejolt.read_credentials = lambda *a: (None, None)
 gamejolt.read_key = lambda: None
