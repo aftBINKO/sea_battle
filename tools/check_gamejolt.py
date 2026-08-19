@@ -163,6 +163,27 @@ if opened != needed:
 if not PROXY_SAFE.isdisjoint(opened):
     problems.append(f"через прокси открыто лишнее: {sorted(PROXY_SAFE & opened)}")
 
+# Полученный трофей API отмечает не «да», а когда он получен: «3 years ago»,
+# «1 hour ago». С «false» сравнивать можно, с «true» — нет: игра считала, что
+# на сервере у игрока нет ни одного трофея, и каждый раз слала все выполненные
+# заново вместо «уже совпадает».
+print()
+print("=== разбор списка трофеев ===")
+
+ANSWER = {"success": "true", "trophies": [
+    {"id": "187687", "title": "Первый раз...", "achieved": "3 years ago"},
+    {"id": "187688", "title": "Пролог", "achieved": "1 hour ago"},
+    {"id": "187689", "title": "Идеальный побег", "achieved": "false"},
+]}
+
+listing = gamejolt.Client(USERNAME, TOKEN, KEY)
+listing.ask = lambda *a, **k: ANSWER
+got = listing.trophies()
+
+print(f"  {got}")
+if got != {187687: True, 187688: True, 187689: False}:
+    problems.append(f"список трофеев разобран как {got}")
+
 # Представляемся своим именем. За прокси стоит Cloudflare, и подпись
 # известного бота он отклоняет: на «Python-urllib/3.14», который urllib шлёт
 # по умолчанию, приходил 403 с кодом 1010. Игра при этом молча сидела бы

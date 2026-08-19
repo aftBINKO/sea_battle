@@ -197,12 +197,18 @@ class Client:
         return self.succeeded(self.ask("/trophies/add-achieved/", trophy_id=trophy_id))
 
     def trophies(self):
-        """Какие трофеи у игрока уже есть: id -> получен ли"""
+        """Какие трофеи у игрока уже есть: id -> получен ли.
+
+        `achieved` — не «да/нет», а либо строка «false», либо когда получен:
+        «3 years ago», «1 hour ago». Сравнение с «true» не совпадало никогда,
+        и игра считала, что на сервере у игрока нет ни одного трофея: вместо
+        «уже совпадает» она каждый раз отправляла все выполненные заново.
+        """
         response = self.ask("/trophies/")
         if not self.succeeded(response):
             return None
 
-        return {int(trophy["id"]): trophy["achieved"] == "true"
+        return {int(trophy["id"]): str(trophy["achieved"]) != "false"
                 for trophy in response["trophies"]}
 
 
