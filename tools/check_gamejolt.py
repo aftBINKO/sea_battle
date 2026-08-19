@@ -169,6 +169,17 @@ if opened != needed:
 if not PROXY_SAFE.isdisjoint(opened):
     problems.append(f"через прокси открыто лишнее: {sorted(PROXY_SAFE & opened)}")
 
+# И считает частоту. Адрес воркера виден в исходнике сборки: без счёта любой
+# мог бы выбрать суточный лимит бесплатного тарифа, и синхронизация легла бы у
+# всех до следующих суток
+worker = Path("server/worker.js").read_text(encoding="utf-8")
+settings = Path("server/wrangler.toml").read_text(encoding="utf-8")
+
+limited = "LIMITER.limit(" in worker and "[[ratelimits]]" in settings
+print(f"  ограничение частоты: {'есть' if limited else 'НЕТ'}")
+if not limited:
+    problems.append("воркер не считает частоту запросов")
+
 # Полученный трофей API отмечает не «да», а когда он получен: «3 years ago»,
 # «1 hour ago». С «false» сравнивать можно, с «true» — нет: игра считала, что
 # на сервере у игрока нет ни одного трофея, и каждый раз слала все выполненные

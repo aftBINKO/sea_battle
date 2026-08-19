@@ -56,6 +56,21 @@ export default {
       return reply({ success: "false", message: "ключ не настроен" }, 500);
     }
 
+    // Считаем по адресу игрока. Без этого любой, кто прочитал адрес воркера в
+    // исходнике сборки, мог бы выбрать суточный лимит бесплатного тарифа, и
+    // синхронизация легла бы у всех до следующих суток.
+    //
+    // Игра переживает отказ спокойно: недоставленное лежит с отметкой sync = 0
+    // и уедет при следующем запуске.
+    if (env.LIMITER) {
+      const who = request.headers.get("CF-Connecting-IP") ?? "неизвестно";
+      const { success } = await env.LIMITER.limit({ key: who });
+
+      if (!success) {
+        return reply({ success: "false", message: "слишком часто" }, 429);
+      }
+    }
+
     const values = new URLSearchParams({
       format: "json",
       game_id: env.GJ_GAME_ID ?? "790394",
