@@ -269,6 +269,22 @@ _maximized = False  # развёрнуто ли окно во весь экра�
 #: smoothscale 8.2 мс на кадр против 5.6 мс у обычного scale, а весь
 #: бюджет кадра при 120 кадрах в секунду 8.3 мс. Поэтому настройка.
 _smooth = True
+_fps = 60  # частота нынешнего окна; её же вернул последний create_window
+
+
+def current_canvas():
+    """Холст, на котором рисуют сейчас.
+
+    Экраны обычно получают его при создании и живут меньше окна. Но тот, кого
+    зовут из плашки с наградой, заведён один раз на весь запуск игры, а окно
+    после «Применить» создаётся заново — и держать холст при себе ему нельзя.
+    """
+    return _canvas
+
+
+def current_fps():
+    """Частота кадров нынешнего окна — по той же причине"""
+    return _fps
 
 
 def design_size(path_config=None):
@@ -354,7 +370,7 @@ def centre_window():
 
 def create_window(path):
     """Функция создаёт окно pygame"""
-    global _window, _canvas, _smooth, _screenmode, _path_config, _maximized
+    global _window, _canvas, _smooth, _screenmode, _path_config, _maximized, _fps
 
     path_config = os.path.join(path, "config.json")
 
@@ -459,9 +475,10 @@ def create_window(path):
                  *(design_height(desktop[1]) for desktop in desktops or [(0, 0)]))
     _canvas = pygame.Surface((round(height * MAX_ASPECT), height))
     _smooth = get_setting(path_config, "smoothing", True)
+    _fps = int(fps)
     _fit_view()
 
-    return _canvas, int(fps)
+    return _canvas, _fps
 
 
 def window_size():

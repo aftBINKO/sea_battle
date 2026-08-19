@@ -18,6 +18,9 @@ path, canvas = start({"mission": "5"})
 
 import run
 
+import pygame
+
+from data.python import notify, window
 from data.python.saves import set_values
 
 FPS = 200
@@ -145,8 +148,14 @@ def recount(trophy=None):
 
 
 def new_window(_path):
-    """«Применить» пересоздаёт окно — отдаём другой холст, чтобы это было видно"""
+    """«Применить» пересоздаёт окно — отдаём другой холст, чтобы это было видно.
+
+    Подменяем и холст самого модуля окна: тот, кто спросит его позже,
+    должен получить новый, а не тот, что был при запуске.
+    """
     seen.append("новое окно")
+    window._canvas = windows[-1]
+
     return windows[-1], FPS
 
 
@@ -371,5 +380,26 @@ shown = sum(1 for screen in menus if screen.saw_screensaver)
 print(f"  заставку показали {shown} раз на {len(menus)} меню")
 if shown != 1 or not menus[0].saw_screensaver:
     problems.append(f"заставку показали {shown} раз")
+
+# Список, который открывает плашка с наградой, заведён один раз на весь
+# запуск игры, а окно после «Применить» создаётся заново. Замкнись он на
+# прежний холст — список рисовался бы на поверхности, которой никто не
+# показывает: картинка замирает, а игра живёт и ест нажатия.
+window._canvas = pygame.Surface((320, 240))  # «Применить» после запуска
+
+answers.clear()
+answers.update({"достижения": [None]})  # список закрылся крестиком
+built.clear()
+seen.clear()
+
+notify._open_achievements(1)  # так плашка зовёт список
+
+opened = [args for name, args, _ in built if name == "достижения"]
+print(f"  список из плашки строится на нынешнем окне: "
+      f"{'да' if opened and opened[-1][0] is window._canvas else 'НЕТ'}")
+if not opened:
+    problems.append("плашка не открыла список достижений")
+elif opened[-1][0] is not window._canvas:
+    problems.append("список из плашки открылся на прежнем окне")
 
 sys.exit(report("главный цикл", problems))

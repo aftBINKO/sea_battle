@@ -9,8 +9,8 @@ from functools import partial
 from sys import exit
 
 from data.python import storage
-from data.python.window import (available_sizes, create_window, match_desktop,
-                                set_volume, terminate)
+from data.python.window import (available_sizes, create_window, current_canvas,
+                                current_fps, match_desktop, set_volume, terminate)
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_setting, get_values, \
     set_statistic, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
@@ -277,8 +277,16 @@ def run():
 
         Список читается заново: свежее достижение уже выполнено, и в старом
         объекте оно висело бы невыполненным да и не наверху списка.
+
+        Окно спрашиваем у модуля, а не держим при себе: эта воронка заведена
+        один раз на весь запуск игры, а после «Применить» окно и холст
+        создаются заново. Замкнувшись на прежний холст, список рисовался бы
+        на поверхности, которой никто уже не показывает: картинка замирала, а
+        игра при этом жила и ела нажатия — на вид намертво зависала.
         """
         while True:
+            screen, fps = current_canvas(), current_fps()
+
             page = Achievements(screen, fps, path)
             if page.menu(focus=number) != "titles":
                 break
