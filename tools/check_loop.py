@@ -10,6 +10,7 @@
 import os
 import sys
 import tempfile
+import time
 import types
 
 from harness import Done, Quit, report, start
@@ -401,5 +402,72 @@ if not opened:
     problems.append("плашка не открыла список достижений")
 elif opened[-1][0] is not window._canvas:
     problems.append("список из плашки открылся на прежнем окне")
+
+# Вход в GameJolt идёт своим потоком, параллельно заставке. Пока он висел в
+# главном, окно было открыто и не отвечало: без сети запрос ждёт своих пяти
+# секунд, и столько же потом ждала синхронизация — десять секунд немого окна.
+print("\n=== вход в GameJolt не держит запуск ===")
+
+marks = {}
+
+
+class SlowGameJolt:
+    """Сборка GameJolt, у которой сеть отвечает не сразу"""
+
+    DELAY = 0.4
+
+    @staticmethod
+    def sign_in():
+        marks["вход начался"] = time.perf_counter()
+        time.sleep(SlowGameJolt.DELAY)
+        marks["вход кончился"] = time.perf_counter()
+
+        return types.SimpleNamespace(username="BINKO")
+
+    @staticmethod
+    def sync(_path, _player):
+        marks["синхронизация"] = time.perf_counter()
+        time.sleep(SlowGameJolt.DELAY)
+
+    @staticmethod
+    def save_directory(shared):
+        return shared
+
+
+class TimedMenu(FakeMenu):
+    """Меню, которое отмечает, когда пошла заставка"""
+
+    def screensaver(self):
+        marks["заставка"] = time.perf_counter()
+        super().screensaver()
+
+
+run.gamejolt, run.Menu = SlowGameJolt, TimedMenu
+run.Achievements = FakeAchievements
+
+seen.clear()
+menus.clear()
+answers.clear()
+
+started = time.perf_counter()
+try:
+    run.run()
+except (Done, Quit):
+    pass
+
+reached_menu = time.perf_counter() - started
+
+print(f"  до меню {reached_menu:.2f} с при задержке сети {SlowGameJolt.DELAY} с")
+print(f"  заставка пошла через {marks.get('заставка', 0) - started:.2f} с, "
+      f"вход кончился через {marks.get('вход кончился', 0) - started:.2f} с")
+
+# Заставка обязана начаться раньше, чем кончится вход, — иначе они идут по
+# очереди, а не разом
+if marks.get("заставка", 0) >= marks.get("вход кончился", 0):
+    problems.append("заставка ждёт входа — они идут по очереди")
+
+# И синхронизация не задерживает меню: она уходит в фон
+if reached_menu > 2 * SlowGameJolt.DELAY:
+    problems.append(f"до меню {reached_menu:.2f} с — сеть держит запуск")
 
 sys.exit(report("главный цикл", problems))

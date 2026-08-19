@@ -7,6 +7,12 @@ import os
 from datetime import datetime
 from functools import partial
 from sys import exit
+from threading import Thread
+
+#: Сколько ещё ждать входа в GameJolt после заставки. У самого запроса время
+#: ожидания своё; это на случай, если он застрял раньше — в разборе имени,
+#: например. Не дождались — играем офлайн.
+SIGN_IN_WAIT = 6
 
 from data.python import storage
 from data.python.window import (available_sizes, create_window, current_canvas,
@@ -240,11 +246,25 @@ def run():
 
     screen, fps = create_window(path)  # создаём окно
 
-    player = gamejolt.sign_in() if gamejolt else None
+    # Вход ходит в сеть, а сеть умеет молчать: без неё запрос висит до пяти
+    # секунд, пока не выйдет время ожидания. Пока он висел в главном потоке,
+    # окно было уже открыто и не отвечало — Windows успевала пометить его
+    # зависшим, и так десять секунд на пару с синхронизацией.
+    #
+    # Теперь вход идёт своим потоком, а игра тем временем крутит заставку.
+    # Она длиннее ожидания, так что обычно ждать нечего вовсе.
+    entered = {}
+    signing = None
+    if gamejolt:
+        signing = Thread(target=lambda: entered.update(player=gamejolt.sign_in()),
+                         daemon=True)
+        signing.start()
 
-    # В сборке для GameJolt ник в меню есть всегда: пока не вошли — «Игрок».
-    # В сборке для GitHub игрок игре по имени не известен, и угла с ником нет.
-    nickname = player.username if player else ("Игрок" if gamejolt else None)
+    # В сборке для GameJolt ник в меню есть всегда: пока не вошли — «Игрок»,
+    # и заставка идёт именно с ним. В сборке для GitHub игрок игре по имени
+    # не известен, и угла с ником нет.
+    player = None
+    nickname = "Игрок" if gamejolt else None
 
     def main_menu(screen, fps):
         """Метку offline показываем, только если этой сборке есть куда входить"""
@@ -260,8 +280,22 @@ def run():
 
     menu.screensaver()  # заставка
 
+    # Заставка кончилась — забираем, чем кончился вход. Ждём с запасом: своё
+    # время ожидания у запроса уже есть, а это на случай, если он застрял
+    # где-то раньше — скажем, в разборе имени. Не дождались — играем офлайн,
+    # поток демонский и уйдёт вместе с игрой.
+    if signing:
+        signing.join(SIGN_IN_WAIT)
+        player = entered.get("player")
+
+        if player:
+            nickname = player.username
+
+    # Свести достижения с трофеями — тоже в сеть, тоже небыстро. Отпускаем в
+    # фон: меню открывается сразу, а недоставленное доедет, когда доедет.
     if player:
-        gamejolt.sync(path_achievements, player)
+        Thread(target=gamejolt.sync, args=(path_achievements, player),
+               daemon=True).start()
 
     pygame.mouse.set_visible(True)  # показываем мышь
 
