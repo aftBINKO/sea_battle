@@ -78,13 +78,17 @@ path, canvas = start()
 problems = []
 
 for width in WIDTHS:
-    for height in (768, 1080, 1440):
+    # 720 — самый низкий холст, какой бывает: полноэкранное 1280x720. На нём
+    # строкам и опасной зоне теснее всего, и шаг между строками там убавлен
+    for height in (720, 768, 1080, 1440):
         resize(width, height)
         page = Settings(canvas, 200, path)
+        rhythm = set()
 
         for tab, (title, _names) in enumerate(Settings.TABS):
             page.tab = tab
             page.build()
+            rhythm.add((page.top, page.step))
 
             panel, danger = page.panel, page.danger
             buttons = (page.developers.rect, page.apply_button.rect)
@@ -142,6 +146,13 @@ for width in WIDTHS:
                   f"{danger.top}..{danger.bottom} шириной {danger.width}, подложка до "
                   f"{panel.bottom}{' — ' + '; '.join(bad) if bad else ''}")
             problems.extend(bad)
+
+        # Оба раздела идут одним ритмом. Шаг на низком холсте считается по
+        # длинному разделу как раз затем: посчитай его по открытому — и
+        # «Геймплей» с двумя строками шёл бы шире, чем «Видео и звук» с
+        # шестью, а строки прыгали бы при перелистывании
+        if len(rhythm) > 1:
+            problems.append(f"{width}x{height}: разделы идут разным шагом {sorted(rhythm)}")
 
 
 # --- управление ------------------------------------------------------------

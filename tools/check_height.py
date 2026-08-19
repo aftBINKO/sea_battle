@@ -1,10 +1,13 @@
-"""Экраны собираются на высоте холста, под которую их не верстали.
+"""Экраны собираются на высотах холста, под которые их не верстали.
 
 Вёрстку подбирали руками под 768 и 1080, а подложки под них и нарисованы.
-Третья высота, 1440, даёт нативные 2K вместо растянутого Full HD: подложки
-берутся от 1080 и тянутся, вёрстка считается по двум подобранным точкам.
-Проверяем, что на ней ничего не падает и кадр не остаётся пустым — точные
-координаты там иные, и это нормально.
+Остальное считается: 1440 даёт нативные 2K вместо растянутого Full HD, 720 —
+нативное 1280x720. Берём обе крайние высоты, выше нарисованных и ниже: низкая
+опаснее, на ней содержимое, заданное числами, занимает больше места, чем на
+той, под которую его подбирали. Подложки берутся от ближайшей нарисованной и
+тянутся, вёрстка считается по двум подобранным точкам. Проверяем, что ничего
+не падает и кадр не остаётся пустым — точные координаты там иные, и это
+нормально.
 """
 import os
 import sys
@@ -16,17 +19,11 @@ import pygame
 from data.python import window
 from data.python.saves import set_values
 
-#: Высота, под которую не верстали: подложки берутся от 1080 и тянутся
-HEIGHT = 1440
+#: Высоты, под которые не верстали, и разрешения, которые их дают
+HEIGHTS = ((1440, "2560x1440"), (720, "1280x720"))
 
 path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
                       "mission": "5"})
-set_values(os.path.join(path, "config.json"),
-           {"theme": "day", "screensize": f"2560x{HEIGHT}", "screenmode": "fullscreen"})
-
-# Подменять design_height больше не нужно: 1440 — обычная высота холста,
-# окно 2560x1440 само её и получает.
-canvas, _ = window.create_window(path)
 
 frame = [0]
 
@@ -56,38 +53,47 @@ SCREENS = (
     ("завершение", lambda: GameOver(canvas, 200, path, True, 14, 300, 3)),
 )
 
-size = window.design_size()
 problems = []
-print(f"  холст {size[0]}x{size[1]}")
 
-if size[1] != HEIGHT:
-    problems.append(f"холст {size[1]}, а не {HEIGHT}")
+for HEIGHT, screensize in HEIGHTS:
+    # Подменять design_height не нужно: обе высоты обычные, окно такого
+    # разрешения само их и получает
+    set_values(os.path.join(path, "config.json"),
+               {"theme": "day", "screensize": screensize, "screenmode": "fullscreen"})
+    canvas, _ = window.create_window(path)
 
-for name, make in SCREENS:
-    frame[0] = 0
-    canvas.fill((0, 0, 0))
+    size = window.design_size()
+    print(f"\n=== холст {size[0]}x{size[1]} ===")
 
-    try:
-        make()
-    except (Done, SystemExit):
-        pass
-    except Exception as error:
-        problems.append(f"{name}: {type(error).__name__}: {error}")
-        print(f"  {name}: ПАДЕНИЕ {type(error).__name__}: {error}")
-        continue
+    if size[1] != HEIGHT:
+        problems.append(f"холст {size[1]}, а не {HEIGHT}")
 
-    # Экран должен занять холст, а не оставить его чёрным: пустой кадр
-    # означает, что вёрстка уехала за край.
-    view = canvas.subsurface((0, 0, *size))
-    filled = pygame.transform.average_color(view)[:3]
-    if sum(filled) == 0:
-        problems.append(f"{name}: пустой кадр")
-        print(f"  {name}: ПУСТОЙ КАДР")
-    else:
-        print(f"  {name}: рисуется")
+    for name, make in SCREENS:
+        frame[0] = 0
+        canvas.fill((0, 0, 0))
 
-    if os.environ.get("SHOT_DIR"):
-        pygame.image.save(view, os.path.join(os.environ["SHOT_DIR"], f"{name}.png"))
+        try:
+            make()
+        except (Done, SystemExit):
+            pass
+        except Exception as error:
+            problems.append(f"{HEIGHT}, {name}: {type(error).__name__}: {error}")
+            print(f"  {name}: ПАДЕНИЕ {type(error).__name__}: {error}")
+            continue
+
+        # Экран должен занять холст, а не оставить его чёрным: пустой кадр
+        # означает, что вёрстка уехала за край.
+        view = canvas.subsurface((0, 0, *size))
+        filled = pygame.transform.average_color(view)[:3]
+        if sum(filled) == 0:
+            problems.append(f"{HEIGHT}, {name}: пустой кадр")
+            print(f"  {name}: ПУСТОЙ КАДР")
+        else:
+            print(f"  {name}: рисуется")
+
+        if os.environ.get("SHOT_DIR"):
+            pygame.image.save(view, os.path.join(os.environ["SHOT_DIR"],
+                                                 f"{name}-{HEIGHT}.png"))
 
 # Ресурсы, которые подбираются по высоте холста, должны находиться на каждой
 # высоте. Заставку на 1440 как раз потеряли: имя файла складывалось из высоты,
@@ -115,4 +121,4 @@ for height in sorted({window.design_height(int(s.split('x')[1])) for s in SCREEN
             problems.append(f"высота {height}: подложка {name} — {error}")
             print(f"  {height}: подложка {name} — НЕ НАЙДЕНА")
 
-sys.exit(report(f"высота холста {HEIGHT}", problems))
+sys.exit(report("высоты холста " + " и ".join(str(h) for h, _ in HEIGHTS), problems))
