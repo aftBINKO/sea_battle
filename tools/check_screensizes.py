@@ -12,6 +12,9 @@ import sys
 
 from harness import report, start
 
+import pygame
+
+from data.python import window
 from data.python.window import (MAX_ASPECT, MIN_ASPECT, MIN_DESIGN_HEIGHT,
                                 closest_size, design_height)
 from data.python.assets import custom_font, get_font
@@ -55,6 +58,39 @@ allowed, default = SETTING_VALUES["screensize"]
 if default not in allowed:
     problems.append(f"исходное разрешение {default} не из списка")
 print(f"\n  разрешений {len(allowed)}, исходное {default}")
+
+# Какие разрешения игра рисует один к одному. Холст она заводит по самому
+# высокому рабочему столу, а используемую часть подгоняет под окно; драйвер
+# без окна сообщает рабочий стол 1024x768, поэтому холст подставляем сами.
+#
+#: Единственное разрешение, которое масштабируется: 720 ниже MIN_DESIGN_HEIGHT,
+#: и картинка сжимается на 6%. Опустить границу до 720 мешает экран настроек —
+#: строки там стоят на месте, а опасная зона привязана к низу холста, и на
+#: 720 они наезжают друг на друга (запас на 768 всего 29 пикселей). Если
+#: вёрстку настроек переделают, это разрешение уйдёт отсюда.
+SCALED = {"1280x720"}
+
+print()
+print("=== какие разрешения идут один к одному ===")
+tallest = max(int(size.split("x")[1]) for size in SCREEN_SIZES)
+window._canvas = pygame.Surface((round(tallest * MAX_ASPECT), tallest))
+
+for size in SCREEN_SIZES:
+    width, height = (int(part) for part in size.split("x"))
+    window._window = pygame.display.set_mode((width, height))
+    window._view = None
+    window._fit_view()
+
+    view = window._view
+    one_to_one = view == (width, height)
+    print(f"  {size:>9}: холст {view[0]}x{view[1]}"
+          f"{'' if one_to_one else f' — масштаб {width / view[0]:.3f}'}")
+
+    if one_to_one and size in SCALED:
+        problems.append(f"{size} больше не масштабируется — убрать его из SCALED")
+    elif not one_to_one and size not in SCALED:
+        problems.append(f"{size} рисуется холстом {view[0]}x{view[1]}, "
+                        f"а масштабироваться не должно")
 
 # Первый запуск открывается во весь экран под нынешний монитор: берём самое
 # большое из разрешений, какое в него влезает. Прежде игра начиналась окном
