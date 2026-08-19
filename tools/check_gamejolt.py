@@ -5,6 +5,7 @@
 отвергает все трофеи.
 """
 import hashlib
+import re
 import sys
 import tempfile
 import urllib.parse
@@ -15,6 +16,11 @@ from harness import report
 import build
 
 from data.python import gamejolt
+
+#: Чего через прокси быть не должно ни при каких обстоятельствах: ради этого
+#: он и заведён — хранилище данных игры и таблицы рекордов
+PROXY_SAFE = {"/data-store/", "/data-store/set/", "/data-store/remove/",
+              "/scores/", "/scores/add/"}
 
 #: Ник латиницей — только такие py_gjapi и умел, поэтому сверяемся на нём
 USERNAME, TOKEN, KEY, GAME = "binko", "token123", "key456", 790394
@@ -110,20 +116,52 @@ print(f"  разбор файла: {gamejolt.read_credentials(str(sample))}")
 if gamejolt.read_credentials(str(sample)) != ("Бинко", "токен"):
     problems.append("учётные данные разобраны не так")
 
-# Сборка обязана нести ключ — и только эксклюзивная. В открытой он означал бы,
-# что трофеи и очки может выдавать кто угодно
+# Ключ не едет ни в одну сборку: его прочитал бы всякий, кто её скачает, и мог
+# бы писать в хранилище данных игры и в таблицы рекордов. Подписывает прокси
 print()
-print("=== ключ в сборках ===")
-for platform, wanted in (("gamejolt", True), ("github", False)):
-    got = build.takes(build.KEY, platform)
-    print(f"  {platform}: {'берёт ключ' if got else 'без ключа'}")
-    if got != wanted:
-        problems.append(f"сборка {platform} {'берёт' if got else 'не берёт'} ключ")
+print("=== что не уезжает в сборку ===")
+for platform in ("gamejolt", "github"):
+    for name, what in ((build.KEY, "ключ игры"),
+                       (build.CREDENTIALS, "учётные данные игрока"),
+                       (Path("server/worker.js"), "прокси")):
+        if build.takes(name, platform):
+            problems.append(f"сборка {platform} тянет {what} ({name})")
 
-    if build.takes(build.CREDENTIALS, platform):
-        problems.append(f"сборка {platform} тянет учётные данные игрока")
+print("  ключ игры, учётные данные и прокси: не берёт ни одна сборка")
 
-print(f"  учётные данные игрока: не берёт ни одна")
+# Через прокси игра ходит без ключа, а номер игры и подпись добавляет он.
+# Просить у прокси можно только то, что он открывает, — хранилище данных и
+# рекорды через него не позвать
+print()
+print("=== запрос через прокси ===")
+# Ключ клиенту даём нарочно: даже когда он есть — а на своей машине он есть, —
+# через прокси он уходить не должен. Без ключа в клиенте эта проверка ничего
+# бы не значила: в адресе стояло бы «key=None», и утечка прошла бы мимо
+proxy = gamejolt.Client(USERNAME, TOKEN, KEY, proxy="https://example.workers.dev")
+address = proxy.url("/trophies/add-achieved/", trophy_id=7)
+
+print(f"  {address}")
+for must in ("username=", "user_token=", "trophy_id=7"):
+    if must not in address:
+        problems.append(f"в запросе через прокси нет {must}")
+
+for must_not in ("signature=", "game_id=", KEY):
+    if must_not in address:
+        problems.append(f"в запросе через прокси есть лишнее: {must_not}")
+
+# Прокси открывает ровно то, чем игра пользуется. Список сверяем с воркером:
+# разойдись они — метод молча перестал бы работать, а лишний открыл бы
+# хранилище данных
+opened = set(re.findall(r'"(/[a-z-]+/(?:[a-z-]+/)?)"',
+                        Path("server/worker.js").read_text(encoding="utf-8")))
+needed = {"/users/auth/", "/trophies/", "/trophies/add-achieved/"}
+
+print(f"  воркер открывает: {', '.join(sorted(opened))}")
+if opened != needed:
+    problems.append(f"воркер открывает {sorted(opened)}, а игре нужны {sorted(needed)}")
+
+if not PROXY_SAFE.isdisjoint(opened):
+    problems.append(f"через прокси открыто лишнее: {sorted(PROXY_SAFE & opened)}")
 
 # Без учётных данных в сеть не ходим вовсе
 gamejolt.read_credentials = lambda *a: (None, None)

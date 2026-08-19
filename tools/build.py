@@ -12,24 +12,24 @@ import shutil
 import sys
 from pathlib import Path
 
-#: Приватный ключ игры. Он подписывает запросы к GameJolt от её имени, и без
-#: него эксклюзивная версия всегда сидит офлайн: `sign_in` без ключа в сеть не
-#: ходит вовсе. В сборку для GitHub он попасть не должен ни при каких
-#: обстоятельствах — там его увидит кто угодно.
+#: Приватный ключ игры. В сборку не едет ни при каких обстоятельствах: там его
+#: прочитал бы всякий, кто её скачал, и мог бы писать в хранилище данных игры
+#: и в таблицы рекордов. Подписывает запросы прокси — server/README.md.
+#: Рядом с игрой ключ нужен только на своей машине, когда проверяешь правки.
 KEY = Path(".gj-key")
 
 #: Учётные данные игрока. Их кладёт рядом с игрой лаунчер GameJolt, у каждого
 #: игрока свои — в сборку они не идут никогда.
 CREDENTIALS = Path(".gj-credentials")
 
-#: Что не нужно ни в одной сборке
-SKIP = {".git", ".idea", ".venv", "output", "tools", "__pycache__",
-        str(CREDENTIALS)}
+#: Что не нужно ни в одной сборке. `server` — это прокси, он живёт в облаке,
+#: а не в игре
+SKIP = {".git", ".idea", ".venv", "output", "tools", "server", "__pycache__",
+        str(CREDENTIALS), str(KEY)}
 
-#: Что берёт только сборка для GameJolt: модуль, свой пакет сохранений,
-#: приватный ключ и картинки достижений, которых нет в наборе для GitHub
-GAMEJOLT_ONLY = {Path("data/python/gamejolt.py"), Path("data/packages/files_gamejolt.zip"),
-                 KEY} | {
+#: Что берёт только сборка для GameJolt: модуль, свой пакет сохранений и
+#: картинки достижений, которых нет в наборе для GitHub
+GAMEJOLT_ONLY = {Path("data/python/gamejolt.py"), Path("data/packages/files_gamejolt.zip")} | {
     Path(f"data/img/achievement_{number}.png") for number in range(31, 38)}
 
 #: А это — только сборка для GitHub
@@ -79,18 +79,43 @@ def main():
     for name in sorted(GAMEJOLT_ONLY | GITHUB_ONLY):
         print(f"  {name}: {'взят' if (destination / name).exists() else 'не взят'}")
 
-    # Без ключа эксклюзивная сборка молча сидит офлайн, и по игре этого не
-    # отличить от «нет сети»: скажем прямо здесь
-    if platform == "gamejolt" and not (destination / KEY).exists():
-        print(f"\n  ВНИМАНИЕ: {KEY} в проекте нет, и сборка уйдёт без него.")
-        print("  Такая игра всегда будет офлайн: без ключа запрос к GameJolt")
-        print("  не подписать. Положите ключ в корень проекта — он в .gitignore.")
+    # Ключ в сборке — это утечка: его прочитает всякий, кто её скачает
+    for name in (KEY, CREDENTIALS):
+        if (destination / name).exists():
+            print(f"\n  ОШИБКА: {name} попал в сборку — удалите её и почините build.py")
+            return 1
 
-    if platform == "github" and (destination / KEY).exists():
-        print(f"\n  ОШИБКА: {KEY} попал в открытую сборку — удалите её и почините build.py")
-        return 1
+    # Без прокси эксклюзивная сборка молча сидит офлайн, и по игре этого не
+    # отличить от «нет сети»: скажем прямо здесь
+    if platform == "gamejolt":
+        if not gamejolt_proxy():
+            print("\n  ВНИМАНИЕ: прокси не настроен — PROXY в data/python/gamejolt.py пуст.")
+            print("  Такая сборка всегда будет офлайн: подписать запрос ей нечем,")
+            print("  а ключ в игру не кладётся нарочно. Как поднять — server/README.md.")
+
+        # Папка пересоздаётся с нуля, и всё, что положили в неё руками, при
+        # пересборке пропадает
+        print(f"\n  Для проверки входа положите {CREDENTIALS} обратно в {destination}:")
+        print("  пересборка стёрла папку целиком.")
 
     return 0
+
+
+def gamejolt_proxy():
+    """Адрес прокси, прописанный в игре; пустая строка — не настроен.
+
+    Читаем файл, а не импортируем модуль: он при подключении объявляет пакет
+    сохранений и колонки базы на всю программу, а сборщику это ни к чему.
+    """
+    source = Path("data/python/gamejolt.py")
+    if not source.is_file():
+        return ""
+
+    for line in source.read_text(encoding="utf-8").splitlines():
+        if line.startswith("PROXY = "):
+            return line.split("=", 1)[1].strip().strip('"\'')
+
+    return ""
 
 
 if __name__ == "__main__":

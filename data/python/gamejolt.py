@@ -28,9 +28,15 @@ CREDENTIALS_FILE = ".gj-credentials"
 
 #: Приватный ключ игры. В коде его держать нельзя: он подписывает запросы от
 #: имени игры, и всякий, кто его увидит, сможет выдавать трофеи и очки любому
-#: игроку.
+#: игроку. В сборку он не едет — там его прочитал бы любой скачавший.
 KEY_FILE = ".gj-key"
 KEY_ENV = "SEA_BATTLE_GJ_KEY"
+
+#: Прокси, который держит ключ у себя и подписывает запросы вместо игры.
+#: Пустая строка — прокси не настроен; тогда игра подписывает сама, если ключ
+#: лежит рядом (так удобно проверять правки на своей машине), а без ключа
+#: сидит офлайн. Как поднять — server/README.md.
+PROXY = ""
 
 #: Сколько ждём ответа. Без явного таймаута urllib ждёт ответа операционной
 #: системы — около 21 секунды, причём с уже открытым окном игры.
@@ -124,20 +130,33 @@ def read_key():
 
 
 class Client:
-    """Запросы к GameJolt от имени игры"""
+    """Запросы к GameJolt: напрямую с ключом или через прокси без него"""
 
-    def __init__(self, username, token, key, game_id=GAME_ID):
+    def __init__(self, username, token, key=None, game_id=GAME_ID, proxy=""):
         self.username = username
         self.token = token
         self.key = key
         self.game_id = game_id
+        self.proxy = proxy
 
     def url(self, method, **values):
-        """Адрес запроса с подписью.
+        """Адрес запроса.
 
-        Подпись — md5 от адреса вместе с приватным ключом; так GameJolt
-        отличает запрос от игры от запроса от кого угодно.
+        Через прокси — свой ник, токен и что просим; номер игры и подпись
+        добавит он. Ключа у игры при этом нет вовсе, и подделать запрос из
+        неё нечем.
+
+        Напрямую — как раньше: подпись это md5 от адреса вместе с приватным
+        ключом, так GameJolt отличает запрос от игры от запроса от кого
+        угодно. Этот путь остался для проверки правок на своей машине; в
+        сборку ключ не едет.
         """
+        if self.proxy:
+            query = urllib.parse.urlencode({"username": self.username,
+                                            "user_token": self.token, **values})
+
+            return f"{self.proxy.rstrip('/')}{method}?{query}"
+
         query = urllib.parse.urlencode({"format": "json", "game_id": self.game_id,
                                         "username": self.username, "user_token": self.token,
                                         **values})
@@ -179,14 +198,18 @@ class Client:
 def sign_in():
     """Войти на GameJolt; None, если не с чем или не вышло.
 
-    Без ника, токена или ключа в сеть не ходим вовсе.
+    Без ника и токена в сеть не ходим вовсе. Подписать запрос нужно чем-то
+    одним: либо прокси делает это за нас, либо ключ лежит рядом.
     """
     username, token = read_credentials()
-    key = read_key()
-    if not (username and token and key):
+    if not (username and token):
         return None
 
-    client = Client(username, token, key)
+    key = None if PROXY else read_key()
+    if not (PROXY or key):
+        return None
+
+    client = Client(username, token, key, proxy=PROXY)
 
     return client if client.authenticate() else None
 
