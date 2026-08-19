@@ -341,12 +341,57 @@ for index in LOCKED:
 
 menu_module.play_sound = _play
 
-# С пройденным прологом гаснуть нечему
+# Закрытые режимы карусель перешагивает: вставать на них незачем — нажать
+# нельзя, а видно их и на ходу. «Играть» листается прямо в «Настройки»
+FIRST, AFTER = 0, 3  # «Играть» и первая открытая за закрытыми
+
+WAYS = (("стрелкой на экране", FIRST, lambda p: pygame.event.Event(
+    pygame.MOUSEBUTTONDOWN, button=1, pos=p.right_arrow.center), AFTER),
+        ("стрелкой обратно", AFTER, lambda p: pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=1, pos=p.left_arrow.center), FIRST),
+        ("колесом вниз", FIRST, lambda p: pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=5, pos=p.frame.center), AFTER),
+        ("колесом вверх", AFTER, lambda p: pygame.event.Event(
+            pygame.MOUSEBUTTONDOWN, button=4, pos=p.frame.center), FIRST),
+        ("клавишей вправо", FIRST, lambda _p: pygame.event.Event(
+            pygame.KEYDOWN, key=pygame.K_RIGHT), AFTER),
+        ("клавишей влево", AFTER, lambda _p: pygame.event.Event(
+            pygame.KEYDOWN, key=pygame.K_LEFT), FIRST))
+
+for note, start_at, make_event, wanted in WAYS:
+    page = show(start_at)
+    page.handle(make_event(page))
+
+    print(f"  {note}: {page.CAROUSEL[start_at][1]} -> {page.CAROUSEL[page.n][1]}")
+    if page.n != wanted:
+        problems.append(f"{note}: встали на {page.CAROUSEL[page.n][1]}, "
+                        f"ждали {page.CAROUSEL[wanted][1]}")
+
+# «Выход» стоит за концом списка действий, и его легко принять за закрытый:
+# тогда правая стрелка пропадала бы на «Обучении», а выйти из игры мышью
+# стало бы нельзя
+page = show(0)
+last_mode = len(page.actions) - 1
+
+page = show(last_mode)
+page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT))
+print(f"  за последним режимом: {page.CAROUSEL[last_mode][1]} -> "
+      f"{page.CAROUSEL[page.n][1]}")
+if page.n != last_mode + 1:
+    problems.append(f"«Выход» недостижим: с {last_mode} ушли на {page.n}")
+
+# С пройденным прологом гаснуть нечему и перешагивать некого
 set_values(os.path.join(path, "statistic.json"), {"mission": "5"})
 page = show(0)
 lit = [button.active for button in page.buttons]
 print(f"  пролог пройден: горят все {sum(lit)} из {len(lit)}")
 if not all(lit):
     problems.append("после пролога кнопки всё ещё погашены")
+
+page = show(FIRST)
+page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT))
+print(f"  и листается по одной: {page.CAROUSEL[FIRST][1]} -> {page.CAROUSEL[page.n][1]}")
+if page.n != FIRST + 1:
+    problems.append(f"после пролога карусель перешагнула на {page.n}")
 
 sys.exit(report("карусель меню", problems))

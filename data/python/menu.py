@@ -293,9 +293,29 @@ class Menu(Screen):
         self.left_arrow.topleft = (self.size[0] / 2 - 175, band_y)
         self.right_arrow.topleft = (self.size[0] / 2 + 125, band_y)
 
+    def next_stop(self, step):
+        """Ближайшая кнопка в эту сторону, на которой можно встать.
+
+        Закрытые режимы перешагиваем: вставать на них незачем — нажать
+        нельзя, а разглядеть можно и на ходу, они проезжают мимо выреза.
+        Так «Играть» листается сразу в «Настройки», пока «Пролог» не пройден.
+
+        «Выход» стоит за концом списка действий и закрытым не бывает.
+        """
+        way = 1 if step > 0 else -1
+
+        index = self.n + way
+        while 0 <= index <= len(self.actions):
+            if index >= len(self.actions) or self.actions[index] is not None:
+                return index
+
+            index += way
+
+        return None
+
     def able(self, step):
         """Есть ли куда листать карусель в эту сторону"""
-        return self.n - 1 >= 0 if step < 0 else self.n + 1 <= len(self.actions)
+        return self.next_stop(step) is not None
 
     def turn(self, step):
         """Пролистнуть карусель на кнопку влево или вправо.
@@ -303,8 +323,9 @@ class Menu(Screen):
         Двигать саму карусель не надо: update довезёт её до выбранной
         кнопки, откуда бы она ни начала — хоть с середины прошлого хода.
         """
-        if self.able(step):
-            self.n += 1 if step > 0 else -1
+        stop = self.next_stop(step)
+        if stop is not None:
+            self.n = stop
 
     def choose(self):
         """Нажали на кнопку в вырезе: уходим в выбранный режим"""
