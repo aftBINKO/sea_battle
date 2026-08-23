@@ -673,7 +673,7 @@ for name, page in lists:
 print()
 print("=== вкладки списка достижений ===")
 
-from data.python.achievements import TABS, TABS_EMPTY
+from data.python.achievements import MIN_ROWS, TABS, TABS_EMPTY
 
 #: Наименьший зазор от полосы вкладок до краёв подложки и до первой карточки
 TABS_ROOM = 4
@@ -704,14 +704,20 @@ print(f"  полоса на {len(WIDTHS) * 4} размерах: "
       f"{'везде помещается' if not tight else tight}")
 problems.extend(tight)
 
-# Списку вкладки не стоили ни одной карточки: сравниваем с тем, что
-# помещалось бы без полосы вовсе
+# Карточек всюду не меньше обещанных трёх — и вкладки их не отняли: полоса
+# встала в пустое место над списком, а не подвинула его вниз. Меряем на всех
+# размерах, а не на одном: на низком холсте три карточки держатся тем, что
+# строка ужимается, и стоит порогу ужатия чуть подрасти — они молча станут
+# двумя. Ровно так и вышло на 1280x720, когда он стал нативным.
+short = [f"{width}x{height}: карточек {cards}"
+         for (width, height), cards in seen_cards.items() if cards < MIN_ROWS]
+print(f"  карточек не меньше {MIN_ROWS} на {len(seen_cards)} размерах: "
+      f"{'да' if not short else short}")
+problems.extend(short)
+
 resize(1366, 768)
 page = Achievements(canvas, 200, path)
 page.build()
-print(f"  на 1366x768 карточек по-прежнему {page.visible}")
-if page.visible < 3:
-    problems.append(f"на 1366x768 осталось {page.visible} карточки")
 
 # Вкладка отбирает то, что обещает
 counts = {}
