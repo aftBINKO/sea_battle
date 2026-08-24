@@ -216,14 +216,30 @@ class Settings(Screen):
         """Настройки открытого раздела"""
         return self.TABS[self.tab][1]
 
-    @property
-    def resizable_window(self):
-        """Можно ли выбирать разрешение.
+    #: Чем подписана строка разрешения в режимах, где его не выбирают. Пустое
+    #: место там читалось бы как поломка, а выбранное значение обещало бы то,
+    #: чего игрок не получит.
+    SIZE_INSTEAD = {"window": "тянется за край окна",
+                    "noframe": "во весь экран"}
 
-        В оконном режиме размер задаётся перетаскиванием края окна, и
-        отдельная настройка только спорила бы с ним.
+    @property
+    def chooses_size(self):
+        """Спрашивают ли разрешение в выбранном режиме.
+
+        Только в полноэкранном: там его и правда выбирают — игра переключает
+        монитор. В двух остальных размер берётся не из настройки, и строка
+        разрешения спорила бы с тем, что видит игрок: в окне его задают
+        мышью, без рамки он равен монитору.
         """
-        return self.values_screenmode[self.value_screenmode] != "window"
+        return self.values_screenmode[self.value_screenmode] == "fullscreen"
+
+    @property
+    def size_instead(self):
+        """Чем подписано разрешение там, где его не выбирают, — или ничего.
+
+        В полноэкранном режиме подписи нет: там показывают само разрешение.
+        """
+        return self.SIZE_INSTEAD.get(self.values_screenmode[self.value_screenmode])
 
     def label(self, value):
         """Русская подпись значения; незнакомое показываем как есть"""
@@ -450,8 +466,8 @@ class Settings(Screen):
                 (getattr(self, f"value_{name}") + direction) % len(values))
 
     def adjustable(self, name):
-        """Крутится ли строка. В оконном режиме разрешение задают мышью"""
-        return name != "screensize" or self.resizable_window
+        """Крутится ли строка. Разрешение спрашивают только в полноэкранном"""
+        return name != "screensize" or self.chooses_size
 
     def row_rect(self, index):
         """Место строки: по нему её и подсвечивают, и наводятся колесом"""
@@ -653,13 +669,13 @@ class Settings(Screen):
         блок настроек.
         """
         white, grey = (255, 255, 255), (128, 128, 128)
-        screen_color = white if self.resizable_window else grey
+        screen_color = white if self.chooses_size else grey
         difficulty_name, difficulty_color = self.difficulty
 
         return {
             "screensize": ("Размер экрана: ",
                            self.label(self.values_screensize[self.value_screensize])
-                           if self.resizable_window else "тянется за край окна",
+                           if self.chooses_size else self.size_instead,
                            screen_color, screen_color),
             "screenmode": ("Режим экрана: ",
                            self.label(self.values_screenmode[self.value_screenmode]),

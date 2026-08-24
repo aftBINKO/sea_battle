@@ -245,6 +245,42 @@ if window.MIN_WINDOW_SIZE[1] != MIN_DESIGN_HEIGHT:
     problems.append(f"окно ужимается до {window.MIN_WINDOW_SIZE[1]}, "
                     f"а холст до {MIN_DESIGN_HEIGHT}")
 
+# Без рамки размер берётся у монитора, а не из настройки. Иначе выбранное
+# разрешение меньше монитора оставляло по краям полосы рабочего стола, а
+# строка разрешения обещала бы то, чего в этом режиме не бывает.
+print()
+print("=== без рамки — во весь монитор ===")
+
+desktop = window.desktop_size()
+biggest = max(SCREEN_SIZES, key=lambda size: int(size.split("x")[0]))
+smallest_size = min(SCREEN_SIZES, key=lambda size: int(size.split("x")[0]))
+
+for size in (smallest_size, biggest):
+    set_values(config, {"screenmode": "noframe", "screensize": size})
+    got = restart()
+
+    print(f"  в настройках {size} — окно {got[0]}x{got[1]}")
+    if got != desktop:
+        problems.append(f"без рамки при {size} окно {got}, а монитор {desktop}")
+
+# Разрешение спрашивают только там, где его правда выбирают
+from data.python.settings import Settings  # noqa: E402
+
+for mode, spins in (("window", False), ("noframe", False), ("fullscreen", True)):
+    set_values(config, {"screenmode": mode, "screensize": biggest})
+    page = Settings(canvas, 200, path)
+    _caption, value, *_colors = page.texts()["screensize"]
+
+    print(f"  {mode}: разрешение показано как {value!r}, крутится "
+          f"{page.adjustable('screensize')}")
+    if page.adjustable("screensize") != spins:
+        problems.append(f"в режиме {mode} разрешение крутится "
+                        f"{page.adjustable('screensize')}, ждали {spins}")
+    if spins and value in Settings.SIZE_INSTEAD.values():
+        problems.append(f"в режиме {mode} вместо разрешения подпись {value!r}")
+    if not spins and value != page.size_instead:
+        problems.append(f"в режиме {mode} разрешение подписано {value!r}")
+
 # Окно, развёрнутое кнопкой системы, — это не размер: система помнит, каким
 # оно было до разворота, и возвращает туда по щелчку. Поэтому у него свой
 # ключ, а размер и место при этом не перезаписываются: иначе прежнее окно

@@ -188,8 +188,9 @@ def closest_size(sizes, desktop):
     """Разрешение из списка, ближе всего к нынешнему разрешению монитора.
 
     Берём самое большое из тех, что в него влезают: оно и есть ближайшее
-    снизу, а вылезать за экран безрамочному окну нельзя. Если не влезает
-    ни одно — самое маленькое, какое есть.
+    снизу, а просить у монитора больше, чем он умеет, незачем — систему это
+    не остановит, она молча подставит своё. Если не влезает ни одно — самое
+    маленькое, какое есть.
     """
     options = [tuple(map(int, size.split("x"))) for size in sizes]
     fitting = [size for size in options
@@ -201,19 +202,30 @@ def closest_size(sizes, desktop):
     return f"{chosen[0]}x{chosen[1]}"
 
 
+def desktop_size():
+    """Размер монитора, на котором открыта игра, — или ничего.
+
+    Драйвер без окна размера не знает, и звать это в обход проверки нельзя:
+    ответ бывает пустым.
+    """
+    desktops = pygame.display.get_desktop_sizes()
+
+    return desktops[0] if desktops else None
+
+
 def match_desktop(path_config, sizes):
     """Подобрать полноэкранный режим под монитор — при самом первом запуске.
 
     Прежде игра открывалась в окне 1366x768 независимо от монитора, и на
     большом экране первое, что видел игрок, — маленькое окно посередине.
-    Полноэкранный, а не безрамочный: безрамочное окно ниже монитора оставляет
-    по краям полосы рабочего стола.
+    Полноэкранный, а не безрамочный: он переключает сам монитор, и игра
+    получает экран целиком, не деля его с рабочим столом.
     """
-    desktops = pygame.display.get_desktop_sizes()
-    if not desktops:
+    desktop = desktop_size()
+    if desktop is None:
         return  # драйвер не сказал размера — оставляем как в эталоне
 
-    set_values(path_config, {"screensize": closest_size(sizes, desktops[0]),
+    set_values(path_config, {"screensize": closest_size(sizes, desktop),
                              "screenmode": "fullscreen"})
 
 
@@ -364,11 +376,11 @@ def centre_window():
 
     Звать только после set_mode: до него позиция достаётся прежнему окну.
     """
-    desktops = pygame.display.get_desktop_sizes()
-    if not desktops:
+    desktop = desktop_size()
+    if desktop is None:
         return
 
-    desktop_width, desktop_height = desktops[0]
+    desktop_width, desktop_height = desktop
     width, height = _window.get_size()
     pygame.display.set_window_position((max(0, (desktop_width - width) // 2),
                                         max(0, (desktop_height - height) // 2)))
@@ -400,6 +412,14 @@ def create_window(path):
 
     if screenmode == "noframe":
         flags = pygame.NOFRAME
+
+        # Без рамки — всегда во весь монитор, разрешение тут не спрашивают.
+        # Прежде окно открывалось выбранным разрешением, и всё, что меньше
+        # монитора, оставляло по краям полосы рабочего стола: режим, который
+        # затевался ради «полный экран, но без переключения монитора»,
+        # показывал окно посреди чужих окон. Своего размера у него нет — есть
+        # размер монитора.
+        size = desktop_size() or size
 
     elif screenmode == "fullscreen":
         flags = pygame.FULLSCREEN
