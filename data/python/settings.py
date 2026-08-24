@@ -1,6 +1,6 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
-from .draw import create_sprite, draw_panel, panel_band, panel_rect, \
+from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, shadowed, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
     put_sprite, scroll_width, scrolled_row, Scrollbar, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
@@ -781,8 +781,7 @@ class Settings(Screen):
                                  (rect.right, rect.bottom - 8), 3)
 
         for i in text:
-            self.screen.blit(
-                get_font(custom_font(i[5]), i[4]).render(i[0], True, i[1]), (i[2], i[3]))
+            put_text(self.screen, i, self.panel)
 
 
 class About(Screen):
@@ -1114,6 +1113,6 @@ class About(Screen):
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)
 
+        # Заголовок стоит выше подложки, прямо на фотографии — с тенью
         self.screen.blit(
-            get_font(self.font_1, 50).render(
-                "Разработчики", True, (255, 255, 255)), (50, 50))
+            shadowed(get_font(self.font_1, 50), "Разработчики"), (50, 50))

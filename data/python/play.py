@@ -1,5 +1,6 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
-from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect, panel_rect,
+from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
+                   panel_rect, put_text,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -1183,8 +1184,7 @@ class Play(Screen):
             draw_panel(self.screen, self.info_rect, INFO_COLOR, radius=12)
 
             for j in self.info:
-                self.screen.blit(
-                    get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+                put_text(self.screen, j, self.info_rect)
 
         self.screen.blit(
             self.title_font.render(self.name, True, (255, 255, 255)),

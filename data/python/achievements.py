@@ -7,9 +7,9 @@ from threading import Thread
 from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
-from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, scroll_width,
-                   scrolled_row, Button, BUTTON_HEIGHT, BUTTON_WIDTH, Scrollbar,
-                   ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
+from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, put_text,
+                   scroll_width, scrolled_row, Button, BUTTON_HEIGHT, BUTTON_WIDTH,
+                   Scrollbar, ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
                    ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
@@ -697,9 +697,7 @@ class Achievements(Screen):
             self.paint_bar(rect, share)
 
         for j in text_achievements:
-            self.screen.blit(
-                get_font(custom_font(j[5]), j[4]).render(
-                    j[0], True, j[1]), (j[2], j[3]))
+            put_text(self.screen, j, self.panel)
 
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)
@@ -707,9 +705,7 @@ class Achievements(Screen):
         self.sprites.draw(self.screen)
 
         for j in text:
-            self.screen.blit(
-                get_font(custom_font(j[5]), j[4]).render(
-                    j[0], True, j[1]), (j[2], j[3]))
+            put_text(self.screen, j, self.panel)
 
     def inside(self, value):
         """Высота или кегль внутри строки в её нынешней доле"""
@@ -1015,5 +1011,4 @@ class Titles(Screen):
             button.paint(self.screen)
 
         for j in self.text:
-            self.screen.blit(
-                get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+            put_text(self.screen, j, self.panel)

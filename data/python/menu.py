@@ -509,7 +509,7 @@ class Statistic(Screen):
         # они на широком экране жались в угол, а справа зияла пустая подложка
         left = text_left(self.size[0], max(font.size(row)[0] for row in rows))
 
-        self.screen.blit(get_font(custom_font(1), 50).render("Статистика", True, white),
+        self.screen.blit(shadowed(get_font(custom_font(1), 50), "Статистика", white),
                          (50, 50))
 
         for index, row in enumerate(rows):
@@ -645,7 +645,7 @@ class Instruction(Screen):
         self.sprites.draw(self.screen)
 
         white = (255, 255, 255)
-        self.screen.blit(get_font(custom_font(1), 50).render("Обучение", True, white),
+        self.screen.blit(shadowed(get_font(custom_font(1), 50), "Обучение", white),
                          (50, 50))
 
         for index, line in enumerate(self.text.shown()):

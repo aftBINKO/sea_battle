@@ -847,6 +847,31 @@ def shadowed(font, text, color=(255, 255, 255)):
     return sheet
 
 
+def put_text(surface, entry, panel=None):
+    """Надпись экрана: `[текст, цвет, x, y, кегль, шрифт]`.
+
+    Тень даётся не всякой, а той, что лежит мимо подложки: на подложке фон
+    под буквами ровный и тёмный, и тень там только замылила бы их. За
+    подложкой буквы лежат прямо на фотографии — там без тени белое по
+    светлому пропадает.
+
+    Решает геометрия, а не список имён: надпись, вынесенную за подложку
+    завтра, никто не вспомнит внести в такой список. Название экрана стоит
+    выше подложки на всех экранах, где она есть.
+    """
+    caption, colour, x, y, size, face = entry
+    font = get_font(custom_font(face), size)
+
+    # У достижения без титула подпись приходит пустой: `render` зовут
+    # и с None, он рисует пустоту, а `size` от None падает
+    caption = caption or ""
+
+    spot = pygame.Rect((x, y), font.size(caption))
+    picture = font.render(caption, True, colour) if panel is not None         and panel.contains(spot) else shadowed(font, caption, colour)
+
+    surface.blit(picture, (x, y))
+
+
 #: Высоты холста, под которые вёрстку подбирали руками
 TUNED_HEIGHTS = (768, 1080)
 
