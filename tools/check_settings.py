@@ -13,7 +13,7 @@
 import os
 import sys
 
-from harness import WIDTHS, report, resize, start
+from harness import HEIGHTS, WIDTHS, report, resize, start
 
 import pygame
 
@@ -80,7 +80,7 @@ problems = []
 for width in WIDTHS:
     # 720 — самый низкий холст, какой бывает: полноэкранное 1280x720. На нём
     # строкам и опасной зоне теснее всего, и шаг между строками там убавлен
-    for height in (720, 768, 1080, 1440):
+    for height in HEIGHTS:
         resize(width, height)
         page = Settings(canvas, 200, path)
         rhythm = set()

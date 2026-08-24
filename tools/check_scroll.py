@@ -13,7 +13,7 @@
 import os
 import sys
 
-from harness import WIDTHS, Done, report, resize, set_events, start
+from harness import HEIGHTS, WIDTHS, Done, report, resize, set_events, start
 
 import pygame
 
@@ -684,7 +684,7 @@ with sqlite3.connect(os.path.join(path, "achievements.sqlite")) as con:
 
 tight, seen_cards = [], {}
 for width in WIDTHS:
-    for height in (720, 768, 1080, 1440):
+    for height in HEIGHTS:
         resize(width, height)
         page = Achievements(canvas, 200, path)
         page.build()

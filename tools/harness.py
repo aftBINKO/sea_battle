@@ -17,7 +17,8 @@ import pygame
 sys.path.insert(0, os.getcwd())
 
 from data.python import window
-from data.python.saves import extract_files, package, set_values, version as saves_version
+from data.python.saves import (extract_files, package, set_values,
+                               version as saves_version, SCREEN_SIZES)
 
 #: Ширины холста, на которых проверяем вёрстку: от 4:3 до 32:9.
 #:
@@ -28,11 +29,22 @@ from data.python.saves import extract_files, package, set_values, version as sav
 #: незамеченным.
 WIDTHS = (1024, 1200, 1280, 1366, 1700, 2048, 2400, 2731)
 
-#: Модули с циклом кадра — в них подменяется источник событий. screen тут
-#: потому, что общий каркас экрана крутит цикл у себя, а не в модуле экрана.
+#: Высоты холста, на которых проверяем вёрстку. Считаются по списку
+#: разрешений, а не перечисляются: холст равен высоте экрана, так что каждое
+#: разрешение приносит свою.
+#:
+#: Перечислены руками они и были — 720, 768, 1080 и 1440, — и остальные пять
+#: (800, 900, 1024, 1050, 1200) не мерил никто. Заметно это стало, когда в
+#: список добавили 1280x1024: высота 1024 появилась сама, а в свод бы не
+#: попала. Поломок на них не нашлось, но узнали мы это по случаю.
+HEIGHTS = tuple(sorted({window.design_height(int(size.split("x")[1]))
+                        for size in SCREEN_SIZES}))
+
 #: Самая высокая проверяемая высота холста
 TALLEST = 1440
 
+#: Модули с циклом кадра — в них подменяется источник событий. screen тут
+#: потому, что общий каркас экрана крутит цикл у себя, а не в модуле экрана.
 SCREENS = ("menu", "settings", "achievements", "play", "custom_map", "screen")
 
 
