@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
-                   panel_rect, put_text, blit_text, justified,
+                   panel_rect, put_text, blit_text, laid_out, line_fits,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -1039,7 +1039,7 @@ class Play(Screen):
         words, i, running = mission.split(), 0, True
         while running:
             self.starts.append(i)
-            text, tail = "", False
+            taken, tail = [], False
             while True:
                 try:
                     if "\\n" in words[i]:
@@ -1047,16 +1047,19 @@ class Play(Screen):
                         tail = True
                         break
 
-                    if text and self.font.size(text + words[i])[0] > limit:
+                    # Слово, которое почти помещается, забираем и поджимаем
+                    # пробелы: дыра в конце строки растянулась бы выключкой
+                    # на все её пробелы
+                    if taken and not line_fits(self.font, taken, words[i], limit):
                         break
 
-                    text, i = text + words[i] + " ", i + 1
+                    taken, i = taken + [words[i]], i + 1
                 except IndexError:
                     running = False
                     tail = True
                     break
 
-            self.wrapped.append(text)
+            self.wrapped.append(" ".join(taken) + " ")
             self.tails.append(tail)
 
         # Сколько строк помещается в окно — от этого зависит прокрутка
@@ -1179,8 +1182,7 @@ class Play(Screen):
         # осталось, иначе хвост из пары слов растянулся бы во всю колонку.
         for line, tail in zip(self.wrapped, self.tails):
             if y >= self.top and y + self.size_text <= bottom:
-                picture = self.font.render(line, True, STORY_TEXT) if tail \
-                    else justified(self.font, line, self.column, STORY_TEXT)
+                picture = laid_out(self.font, line, self.column, STORY_TEXT, tail)
                 self.screen.blit(picture,
                                  (self.window.x + self.side, y))
             y += self.size_text
@@ -1211,5 +1213,6 @@ class Play(Screen):
         # читался началом первой строки. Тень ему не нужна — под окном лежит
         # тёмная накладка приборной панели.
         blit_text(self.screen, self.title_font, self.name,
-                  (self.window.centerx, self.window.y + self.pad),
+                  (self.window.x + self.side + self.column // 2,
+                   self.window.y + self.pad),
                   anchor="midtop", shadow=False)

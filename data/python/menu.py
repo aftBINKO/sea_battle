@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, scrolled_row, blit_text, justified, ARROW_SIZE, Button, CONTENT_WIDTH, \
+    draw_arrow, scrolled_row, blit_text, laid_out, ARROW_SIZE, Button, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
@@ -655,8 +655,7 @@ class Instruction(Screen):
         # осталось, иначе хвост из трёх слов растянулся бы во всю колонку.
         for index, (line, tail) in enumerate(zip(self.text.shown(),
                                                  self.text.shown_tails())):
-            picture = self.font.render(line, True, white) if tail \
-                else justified(self.font, line, self.column, white)
+            picture = laid_out(self.font, line, self.column, white, tail)
             self.screen.blit(picture, (self.left, TEXT_TOP + TEXT_SIZE * index))
 
         if self.scrollbar.needed():

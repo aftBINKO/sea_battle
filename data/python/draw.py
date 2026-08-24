@@ -521,6 +521,30 @@ class Button:
 #: порознь, а рисуется она каждый кадр: в задании их два десятка по восемь
 #: слов. Кэш тот же по устройству, что у теней, и ключ такой же полный —
 #: шрифт, строка, ширина и цвет.
+#: До какой доли своей ширины позволено сжать пробел, чтобы забрать в строку
+#: ещё одно слово. Перенос без этого набивает строку жадно: не влезло —
+#: переносим, — и когда следующее слово длинное, в конце остаётся дыра, а
+#: выключка растягивает её на все пробелы строки. На узкой колонке задания
+#: пробел раздувался впятеро.
+#:
+#: Шесть десятых: сжатый до них пробел ещё читается пробелом, а строка
+#: забирает слово вместо того, чтобы гнать его на следующую.
+TIGHT_SPACE = 0.6
+
+
+def line_fits(font, words, word, limit):
+    """Влезет ли ещё одно слово в строку, если поджать пробелы.
+
+    Меряем не по натуральной ширине строки, а по тому, останется ли на
+    каждый пробел хотя бы TIGHT_SPACE его собственной ширины.
+    """
+    ink = sum(font.size(item)[0] for item in words) + font.size(word)[0]
+    if not words:
+        return ink <= limit
+
+    return (limit - ink) / len(words) >= font.size(" ")[0] * TIGHT_SPACE
+
+
 _justified = {}
 JUSTIFY_CACHE = 400
 
@@ -562,6 +586,22 @@ def justified(font, line, limit, color):
     return sheet
 
 
+def laid_out(font, line, limit, color, tail):
+    """Строка так, как она ложится в колонку.
+
+    Последнюю строку абзаца по ширине не разгоняют — но и вылезать за
+    колонку ей нельзя, а вылезти она может: перенос забирает слово, которое
+    помещается лишь на поджатых пробелах, и последней строке это достаётся
+    наравне с прочими. Такую всё же прогоняем через выключку: там, где
+    пробелы поджимаются, она не растягивается, а именно сжимается до
+    колонки.
+    """
+    if tail and font.size(line)[0] <= limit:
+        return font.render(line, True, color)
+
+    return justified(font, line, limit, color)
+
+
 class TextScroll:
     """Текст, разложенный по строкам, и место, на котором стоит читатель.
 
@@ -599,17 +639,20 @@ class TextScroll:
                 self.tails.append(True)
                 continue
 
-            line, start = "", index
+            taken, start = [], index
             for word in words:
-                if line and font.size(line + word)[0] > limit:
-                    self.lines.append(line)
+                # Слово, которое почти помещается, забираем в строку и
+                # поджимаем пробелы: иначе в конце остаётся дыра, а выключка
+                # растягивает её на все пробелы строки
+                if taken and not line_fits(font, taken, word, limit):
+                    self.lines.append(" ".join(taken) + " ")
                     self.starts.append(start)
                     self.tails.append(False)
-                    line, start = "", index
+                    taken, start = [], index
 
-                line, index = line + word + " ", index + 1
+                taken, index = taken + [word], index + 1
 
-            self.lines.append(line)
+            self.lines.append(" ".join(taken) + " ")
             self.starts.append(start)
             self.tails.append(True)
 

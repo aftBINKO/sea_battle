@@ -14,6 +14,11 @@ import sys
 
 from harness import WIDTHS, report, resize, start
 
+from data.python.draw import laid_out
+
+#: Цвет, которым обучение рисует текст
+WHITE = (255, 255, 255)
+
 import pygame
 
 from data.python import menu as menu_module
@@ -58,10 +63,19 @@ for width in WIDTHS:
         if left + block > stat.panel.right:
             bad.append(f"статистика до {left + block}, подложка до {stat.panel.right}")
 
-        # Строки обучения переносятся по ширине колонки, а не по числу букв
-        longest = max(help_page.font.size(line)[0] for line in help_page.text.lines)
-        if longest > help_page.block:
-            bad.append(f"строка обучения {longest} px шире колонки {help_page.block}")
+        # Строки обучения переносятся по ширине колонки, а не по числу букв.
+        #
+        # Меряем нарисованное, а не натуральную ширину строки: текст выключен
+        # по ширине, и перенос нарочно забирает слово, которое почти
+        # помещается, — такая строка шире колонки на своих пробелах и ровно
+        # по колонке на поджатых. По натуральной ширине проверка ругалась бы
+        # на исправную вёрстку.
+        drawn = [laid_out(help_page.font, line, help_page.column, WHITE, tail).get_width()
+                 for line, tail in zip(help_page.text.lines, help_page.text.tails)]
+
+        longest = max(drawn)
+        if longest > help_page.column:
+            bad.append(f"строка обучения {longest} px шире колонки {help_page.column}")
         if help_page.block > menu_module.CONTENT_WIDTH - 200:
             bad.append(f"колонка обучения {help_page.block} шире полосы "
                        f"{menu_module.CONTENT_WIDTH - 200}")
