@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, scrolled_row, blit_text, ARROW_SIZE, Button, CONTENT_WIDTH, \
+    draw_arrow, scrolled_row, blit_text, justified, ARROW_SIZE, Button, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
@@ -581,7 +581,9 @@ class Instruction(Screen):
         # перенос зависел бы от того, нужна ли полоса, а нужна она — от
         # переноса. Полторы ширины: сама полоса и зазор до текста.
         width = scroll_width(self.size[1])
-        self.text.wrap(self.paragraphs(), self.font, self.block - round(width * 1.5))
+        #: Ширина колонки: по ней же строки и разгоняются по ширине
+        self.column = self.block - round(width * 1.5)
+        self.text.wrap(self.paragraphs(), self.font, self.column)
         self.text.fit((self.bottom - TEXT_TOP) // TEXT_SIZE)
 
         self.scrollbar.place(self.left + self.block - width, TEXT_TOP, self.bottom, width)
@@ -648,9 +650,14 @@ class Instruction(Screen):
         blit_text(self.screen, get_font(custom_font(1), 50), "Обучение",
                   (50, 50), white)
 
-        for index, line in enumerate(self.text.shown()):
-            self.screen.blit(self.font.render(line, True, white),
-                             (self.left, TEXT_TOP + TEXT_SIZE * index))
+        # Строки выключены по ширине: правый край ровный, как левый.
+        # Последнюю строку абзаца не разгоняют — в ней остаётся сколько
+        # осталось, иначе хвост из трёх слов растянулся бы во всю колонку.
+        for index, (line, tail) in enumerate(zip(self.text.shown(),
+                                                 self.text.shown_tails())):
+            picture = self.font.render(line, True, white) if tail \
+                else justified(self.font, line, self.column, white)
+            self.screen.blit(picture, (self.left, TEXT_TOP + TEXT_SIZE * index))
 
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)

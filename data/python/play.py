@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
-                   panel_rect, put_text, blit_text,
+                   panel_rect, put_text, blit_text, justified,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -848,6 +848,10 @@ MISSION_TITLE = 50
 #: Цвета кнопок задания и ширина каждой, когда их две: сняты с картинок,
 #: которые они заменили
 PLAY_COLOR = (255, 255, 255)
+
+#: Цвет рассказа задания: серый, чтобы название над ним читалось
+#: заголовком, а не первой строкой
+STORY_TEXT = (192, 192, 192)
 SURRENDER_COLOR = (255, 0, 0)
 CHOICE_WIDTH = 150
 
@@ -1020,21 +1024,27 @@ class Play(Screen):
         # Отводим их всегда, даже когда полосы нет: иначе на грани, где текст
         # почти помещается, её появление сужало бы строку, от чего строк
         # становилось больше — и полоса оказывалась нужна ещё сильнее.
-        limit = (self.window.width - 2 * self.side
-                 - round(scroll_width(self.size[1]) * 1.5))
+        # Ширина колонки: по ней текст переносится, по ней же строки
+        # разгоняются по ширине
+        self.column = (self.window.width - 2 * self.side
+                       - round(scroll_width(self.size[1]) * 1.5))
+        limit = self.column
 
         # Вместе со строками запоминаем, с какого слова каждая начинается:
         # по нему прокрутка находит своё место, когда окно другой ширины
         # разложило текст иначе
-        self.wrapped, self.starts = [], []
+        # Вместе со строкой запоминаем, кончился ли на ней абзац:
+        # такую строку не разгоняют по ширине
+        self.wrapped, self.starts, self.tails = [], [], []
         words, i, running = mission.split(), 0, True
         while running:
             self.starts.append(i)
-            text = ""
+            text, tail = "", False
             while True:
                 try:
                     if "\\n" in words[i]:
                         words[i] = words[i].strip("\\n")
+                        tail = True
                         break
 
                     if text and self.font.size(text + words[i])[0] > limit:
@@ -1043,9 +1053,11 @@ class Play(Screen):
                     text, i = text + words[i] + " ", i + 1
                 except IndexError:
                     running = False
+                    tail = True
                     break
 
             self.wrapped.append(text)
+            self.tails.append(tail)
 
         # Сколько строк помещается в окно — от этого зависит прокрутка
         self.lines = max(
@@ -1162,9 +1174,14 @@ class Play(Screen):
         bottom = self.window.bottom - self.pad
 
         y = self.offset
-        for line in self.wrapped:
+        # Строки выключены по ширине: правый край ровный, как левый.
+        # Последнюю строку абзаца не разгоняют — в ней остаётся сколько
+        # осталось, иначе хвост из пары слов растянулся бы во всю колонку.
+        for line, tail in zip(self.wrapped, self.tails):
             if y >= self.top and y + self.size_text <= bottom:
-                self.screen.blit(self.font.render(line, True, (192, 192, 192)),
+                picture = self.font.render(line, True, STORY_TEXT) if tail \
+                    else justified(self.font, line, self.column, STORY_TEXT)
+                self.screen.blit(picture,
                                  (self.window.x + self.side, y))
             y += self.size_text
 

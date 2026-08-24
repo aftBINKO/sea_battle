@@ -517,6 +517,51 @@ class Button:
         surface.blit(face, self.rect)
 
 
+#: Готовые строки, разогнанные по ширине. Слова в такой строке рисуются
+#: порознь, а рисуется она каждый кадр: в задании их два десятка по восемь
+#: слов. Кэш тот же по устройству, что у теней, и ключ такой же полный —
+#: шрифт, строка, ширина и цвет.
+_justified = {}
+JUSTIFY_CACHE = 400
+
+
+def justified(font, line, limit, color):
+    """Строка, разогнанная пробелами на всю ширину, — одной поверхностью.
+
+    Слова ставятся так, чтобы последнее кончилось ровно на `limit`. Остаток
+    от деления раздаём по пикселю первым зазорам: без этого строка
+    недотягивала бы до края на пару пикселей, и правый край снова оказался бы
+    рваным — только чуть менее заметно.
+
+    Строку из одного слова и строку, которая и так шире отведённого, отдаём
+    как есть: разгонять там нечего, а во втором случае зазор вышел бы
+    отрицательным и слова наехали бы друг на друга.
+    """
+    key = (font, line, limit, color)
+    if key in _justified:
+        return _justified[key]
+
+    words = line.split()
+    ink = sum(font.size(word)[0] for word in words)
+
+    if len(words) < 2 or ink >= limit:
+        sheet = font.render(line, True, color)
+    else:
+        sheet = pygame.Surface((limit, font.get_height()), pygame.SRCALPHA)
+        space, extra = divmod(limit - ink, len(words) - 1)
+
+        x = 0
+        for index, word in enumerate(words):
+            sheet.blit(font.render(word, True, color), (x, 0))
+            x += font.size(word)[0] + space + (1 if index < extra else 0)
+
+    if len(_justified) >= JUSTIFY_CACHE:
+        _justified.clear()
+    _justified[key] = sheet
+
+    return sheet
+
+
 class TextScroll:
     """Текст, разложенный по строкам, и место, на котором стоит читатель.
 
@@ -528,6 +573,11 @@ class TextScroll:
         #: Строки и номер слова, с которого каждая начинается
         self.lines, self.starts = [], []
 
+        #: Для каждой строки: последняя ли она в своём абзаце. Такую не
+        #: разгоняют по ширине — в ней остаётся сколько осталось, и
+        #: растянутый хвост из трёх слов во всю колонку выглядел бы поломкой.
+        self.tails = []
+
         #: Первая видимая строка, слово, по которому её ищут, и сколько
         #: строк помещается на экране
         self.row = self.anchor = 0
@@ -538,7 +588,7 @@ class TextScroll:
 
         Пустой абзац даёт пустую строку: ею и разделяются остальные.
         """
-        self.lines, self.starts = [], []
+        self.lines, self.starts, self.tails = [], [], []
         index = 0
 
         for paragraph in paragraphs:
@@ -546,6 +596,7 @@ class TextScroll:
             if not words:
                 self.lines.append("")
                 self.starts.append(index)
+                self.tails.append(True)
                 continue
 
             line, start = "", index
@@ -553,12 +604,14 @@ class TextScroll:
                 if line and font.size(line + word)[0] > limit:
                     self.lines.append(line)
                     self.starts.append(start)
+                    self.tails.append(False)
                     line, start = "", index
 
                 line, index = line + word + " ", index + 1
 
             self.lines.append(line)
             self.starts.append(start)
+            self.tails.append(True)
 
     def fit(self, visible):
         """Сколько строк помещается на экране — от этого зависит прокрутка"""
@@ -590,6 +643,10 @@ class TextScroll:
     def shown(self):
         """Видимые строки — их и рисуют"""
         return self.lines[self.row:self.row + self.visible]
+
+    def shown_tails(self):
+        """Для каждой видимой строки: последняя ли она в абзаце"""
+        return self.tails[self.row:self.row + self.visible]
 
 
 #: Клавиши прокрутки, общие для всех списков игры: обучения, титров, списка
