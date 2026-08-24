@@ -1026,8 +1026,15 @@ class Play(Screen):
         # становилось больше — и полоса оказывалась нужна ещё сильнее.
         # Ширина колонки: по ней текст переносится, по ней же строки
         # разгоняются по ширине
-        self.column = (self.window.width - 2 * self.side
-                       - round(scroll_width(self.size[1]) * 1.5))
+        # Место под полосу прокрутки отводим с обеих сторон, а не только
+        # справа. Отведённое с одной стороны, оно делало поля от рамки до
+        # текста разными: слева 21 пиксель, справа 48 — и колонка сидела в
+        # доске не по центру, хотя сама доска стоит ровно посередине.
+        reserve = round(scroll_width(self.size[1]) * 1.5)
+        self.column = self.window.width - 2 * self.side - 2 * reserve
+
+        #: Левый край текста: от него же считается и середина колонки
+        self.text_left = self.window.x + self.side + reserve
         limit = self.column
 
         # Вместе со строками запоминаем, с какого слова каждая начинается:
@@ -1183,8 +1190,7 @@ class Play(Screen):
         for line, tail in zip(self.wrapped, self.tails):
             if y >= self.top and y + self.size_text <= bottom:
                 picture = laid_out(self.font, line, self.column, STORY_TEXT, tail)
-                self.screen.blit(picture,
-                                 (self.window.x + self.side, y))
+                self.screen.blit(picture, (self.text_left, y))
             y += self.size_text
 
         if self.scrollbar.needed():
@@ -1213,6 +1219,6 @@ class Play(Screen):
         # читался началом первой строки. Тень ему не нужна — под окном лежит
         # тёмная накладка приборной панели.
         blit_text(self.screen, self.title_font, self.name,
-                  (self.window.x + self.side + self.column // 2,
+                  (self.text_left + self.column // 2,
                    self.window.y + self.pad),
                   anchor="midtop", shadow=False)

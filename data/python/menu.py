@@ -582,7 +582,13 @@ class Instruction(Screen):
         # переноса. Полторы ширины: сама полоса и зазор до текста.
         width = scroll_width(self.size[1])
         #: Ширина колонки: по ней же строки и разгоняются по ширине
-        self.column = self.block - round(width * 1.5)
+        # Место под полосу отводим с обеих сторон: отведённое с одной, оно
+        # делало поля от подложки до текста разными — слева 50, справа 77
+        reserve = round(width * 1.5)
+        self.column = self.block - 2 * reserve
+
+        #: Левый край текста внутри колонки
+        self.text_left = self.left + reserve
         self.text.wrap(self.paragraphs(), self.font, self.column)
         self.text.fit((self.bottom - TEXT_TOP) // TEXT_SIZE)
 
@@ -656,7 +662,7 @@ class Instruction(Screen):
         for index, (line, tail) in enumerate(zip(self.text.shown(),
                                                  self.text.shown_tails())):
             picture = laid_out(self.font, line, self.column, white, tail)
-            self.screen.blit(picture, (self.left, TEXT_TOP + TEXT_SIZE * index))
+            self.screen.blit(picture, (self.text_left, TEXT_TOP + TEXT_SIZE * index))
 
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)
