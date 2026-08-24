@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, scrolled_row, shadowed, ARROW_SIZE, Button, CONTENT_WIDTH, \
+    draw_arrow, scrolled_row, blit_text, ARROW_SIZE, Button, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
@@ -432,16 +432,16 @@ class Menu(Screen):
         # на светлом кадре — закат, облака — белые буквы иначе пропадают
         y = 0
         for line in self.experience:
-            self.screen.blit(shadowed(get_font(self.font_1, 50), line), (0, y))
+            blit_text(self.screen, get_font(self.font_1, 50), line, (0, y))
             y += 50
 
         for j in self.text_menu:
-            self.screen.blit(
-                shadowed(get_font(custom_font(j[5]), j[4]), j[0], j[1]), (j[2], j[3]))
+            blit_text(self.screen, get_font(custom_font(j[5]), j[4]), j[0],
+                      (j[2], j[3]), j[1])
 
         if self.nickname:
-            text = shadowed(get_font(self.font_1, 50), self.nickname)
-            self.screen.blit(text, text.get_rect(topright=(self.size[0], 0)))
+            blit_text(self.screen, get_font(self.font_1, 50), self.nickname,
+                      (self.size[0], 0), anchor="topright")
 
     def set_n(self, n):
         """Поставить элемент"""
@@ -509,8 +509,8 @@ class Statistic(Screen):
         # они на широком экране жались в угол, а справа зияла пустая подложка
         left = text_left(self.size[0], max(font.size(row)[0] for row in rows))
 
-        self.screen.blit(shadowed(get_font(custom_font(1), 50), "Статистика", white),
-                         (50, 50))
+        blit_text(self.screen, get_font(custom_font(1), 50), "Статистика",
+                  (50, 50), white)
 
         for index, row in enumerate(rows):
             self.screen.blit(font.render(row, True, white),
@@ -645,8 +645,8 @@ class Instruction(Screen):
         self.sprites.draw(self.screen)
 
         white = (255, 255, 255)
-        self.screen.blit(shadowed(get_font(custom_font(1), 50), "Обучение", white),
-                         (50, 50))
+        blit_text(self.screen, get_font(custom_font(1), 50), "Обучение",
+                  (50, 50), white)
 
         for index, line in enumerate(self.text.shown()):
             self.screen.blit(self.font.render(line, True, white),

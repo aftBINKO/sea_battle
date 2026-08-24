@@ -502,15 +502,14 @@ class Button:
         spot = pygame.Rect((0, 0), self.font.size(self.caption))
         spot.center = face.get_rect().center
 
-        caption = shadowed(self.font, self.caption, self.text) if self.shadow             else self.font.render(self.caption, True, self.text)
-
         # Значок и подпись стоят рядом, а по середине кнопки — вместе
         if self.icon is not None:
             spot.x += (self.icon.get_width() + BUTTON_GAP) // 2
             face.blit(self.icon, self.icon.get_rect(
                 midright=(spot.x - BUTTON_GAP, face.get_rect().centery)))
 
-        face.blit(caption, spot)
+        blit_text(face, self.font, self.caption, spot.topleft, self.text,
+                  shadow=self.shadow)
 
         if not self.active:
             face.set_alpha(BUTTON_DIM)
@@ -821,30 +820,89 @@ DIFFICULTIES = (
 #: Прозрачность даётся поверхности, а не цвету: `render` альфу в цвете
 #: игнорирует — считает только покрытие буквы. Сплошная чёрная тень выходит
 #: тяжёлой, эта на белом доходит до 85 из 255.
+#: Тень размыта, а не просто сдвинута: жёсткая копия под буквами читалась
+#: вторым, смазанным текстом. Смещение при этом почти не нужно — от
+#: подложки надпись отделяет само размытие, — поэтому оно втрое меньше
+#: прежнего, а радиус размытия вдвое больше него же.
+#:
+#: Обе величины считаются от кегля: под надписью в двадцать пять пикселей
+#: тень в пять была бы кляксой.
 SHADOW_COLOR = (0, 0, 0)
-SHADOW_ALPHA = 170
-SHADOW_SHIFT = 0.06
+SHADOW_ALPHA = 255
+SHADOW_SHIFT = 0.03
+SHADOW_BLUR = 0.10
+
+#: Готовые надписи с тенью: ключ — шрифт, текст и цвет.
+#:
+#: Размыть тень стоит около миллисекунды на надпись, а рисуются они каждый
+#: кадр — в одном меню тринадцать. Без кэша это съело бы полтора кадра из
+#: восьми миллисекунд, отведённых на кадр при 120 в секунду. Меняются надписи
+#: редко: опыт — между партиями, остальные не меняются вовсе.
+#:
+#: Переполнившийся кэш сбрасываем целиком: вытеснять по одной незачем, надписей
+#: в игре меньше сотни, а разрастись словарь может только от чего-то
+#: неожиданного — например, от счётчика, который меняется каждый кадр.
+_shadowed = {}
+SHADOW_CACHE = 200
 
 
 def shadowed(font, text, color=(255, 255, 255)):
-    """Надпись с тенью — одной поверхностью.
+    """Надпись с мягкой тенью: картинка и отступ текста внутри неё.
 
-    Тень уходит вправо и вниз, поэтому поверхность на смещение больше самой
-    надписи. Сам текст стоит в её левом верхнем углу: там же, где стоял бы
-    без тени, и вёрстку это не двигает.
+    Размытая тень расходится во все стороны, поэтому текст стоит не в углу
+    картинки, а в `(отступ, отступ)`. Класть её надо на столько же левее и
+    выше того места, где стояла бы надпись без тени, — этим занимается
+    `blit_text`, а звать `shadowed` напрямую незачем.
     """
-    shift = max(1, round(font.get_height() * SHADOW_SHIFT))
+    key = (font, text, color)
+    if key in _shadowed:
+        return _shadowed[key]
+
+    size = font.get_height()
+    shift = max(1, round(size * SHADOW_SHIFT))
+    radius = max(1, round(size * SHADOW_BLUR))
+
+    # Размытию нужно место по краям, иначе оно обрежется о край поверхности
+    pad = radius * 2
     body = font.render(text, True, color)
 
-    shadow = font.render(text, True, SHADOW_COLOR)
+    room = pygame.Surface((body.get_width() + pad * 2, body.get_height() + pad * 2),
+                          pygame.SRCALPHA)
+    room.blit(font.render(text, True, SHADOW_COLOR), (pad, pad))
+
+    shadow = pygame.transform.gaussian_blur(room, radius)
     shadow.set_alpha(SHADOW_ALPHA)
 
-    sheet = pygame.Surface((body.get_width() + shift, body.get_height() + shift),
+    sheet = pygame.Surface((room.get_width() + shift, room.get_height() + shift),
                            pygame.SRCALPHA)
     sheet.blit(shadow, (shift, shift))
-    sheet.blit(body, (0, 0))
+    sheet.blit(body, (pad, pad))
 
-    return sheet
+    if len(_shadowed) >= SHADOW_CACHE:
+        _shadowed.clear()
+    _shadowed[key] = (sheet, pad)
+
+    return sheet, pad
+
+
+def blit_text(surface, font, text, spot, color=(255, 255, 255),
+              anchor="topleft", shadow=True):
+    """Положить надпись, встав указанным углом в `spot`; вернуть её место.
+
+    Место считается по самой надписи, без тени: та расходится вокруг и в
+    вёрстку не входит. Иначе надпись, поставленная правым краем к краю
+    холста, отъехала бы внутрь на ширину тени.
+    """
+    place = pygame.Rect((0, 0), font.size(text))
+    setattr(place, anchor, spot)
+
+    if shadow:
+        picture, pad = shadowed(font, text, color)
+        surface.blit(picture, (place.x - pad, place.y - pad))
+    else:
+        surface.blit(font.render(text, True, color), place)
+
+    return place
 
 
 def put_text(surface, entry, panel=None):
@@ -867,9 +925,8 @@ def put_text(surface, entry, panel=None):
     caption = caption or ""
 
     spot = pygame.Rect((x, y), font.size(caption))
-    picture = font.render(caption, True, colour) if panel is not None         and panel.contains(spot) else shadowed(font, caption, colour)
-
-    surface.blit(picture, (x, y))
+    blit_text(surface, font, caption, (x, y), colour,
+              shadow=panel is None or not panel.contains(spot))
 
 
 #: Высоты холста, под которые вёрстку подбирали руками

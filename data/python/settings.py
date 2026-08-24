@@ -1,6 +1,6 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
                      match_desktop, set_volume)
-from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, shadowed, \
+from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
     put_sprite, scroll_width, scrolled_row, Scrollbar, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
@@ -1114,5 +1114,4 @@ class About(Screen):
             self.scrollbar.paint(self.screen)
 
         # Заголовок стоит выше подложки, прямо на фотографии — с тенью
-        self.screen.blit(
-            shadowed(get_font(self.font_1, 50), "Разработчики"), (50, 50))
+        blit_text(self.screen, get_font(self.font_1, 50), "Разработчики", (50, 50))
