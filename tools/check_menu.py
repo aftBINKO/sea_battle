@@ -394,4 +394,43 @@ print(f"  и листается по одной: {page.CAROUSEL[FIRST][1]} -> {p
 if page.n != FIRST + 1:
     problems.append(f"после пролога карусель перешагнула на {page.n}")
 
+# Надписи меню лежат прямо на фотографии, а не на подложке, и написаны белым.
+# Фон подменяем сплошь белым — хуже для белого текста не бывает — и смотрим,
+# осталось ли от надписи хоть что-то тёмное. Без тени там ноль пикселей:
+# белое на белом. Мерить контраст на самой фотографии бесполезно — она пёстрая,
+# и тёмные пиксели найдутся под любой надписью, даже неразличимой.
+print()
+print("=== надписи меню читаются на самом светлом фоне ===")
+
+#: Темнее этого пиксель уже не «белое на белом»
+DARK = 128
+
+SIZE = (1024, 768)
+resize(*SIZE)
+
+page = make_menu(canvas, 200, path)
+page.build()
+page.fon = pygame.Surface(SIZE)
+page.fon.fill((255, 255, 255))
+
+canvas.fill((255, 255, 255))
+page.paint()
+
+places = {
+    "уровень": pygame.Rect(0, 0, 300, 50),
+    "опыт": pygame.Rect(0, 50, 300, 50),
+    "ник": pygame.Rect(SIZE[0] - 300, 0, 300, 50),
+    "название игры": pygame.Rect(50, page.text_menu[0][3], 400, 60),
+    "метка offline": pygame.Rect(0, SIZE[1] - 25, 200, 25),
+}
+
+for name, area in places.items():
+    view = canvas.subsurface(area.clip(pygame.Rect(0, 0, *SIZE)))
+    raw = pygame.image.tobytes(view, "RGB")
+    dark = sum(1 for i in range(0, len(raw), 3) if raw[i] < DARK)
+
+    print(f"  {name}: тёмных пикселей {dark}")
+    if not dark:
+        problems.append(f"надпись «{name}» на белом фоне не читается вовсе")
+
 sys.exit(report("карусель меню", problems))

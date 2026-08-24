@@ -6,8 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, scrolled_row, ARROW_SIZE, Button, CONTENT_WIDTH, HIGHLIGHT, \
-    TEXT_SIZE, \
+    draw_arrow, scrolled_row, shadowed, ARROW_SIZE, Button, CONTENT_WIDTH, \
+    HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
@@ -425,18 +425,19 @@ class Menu(Screen):
                 draw_arrow(self.screen, cell, step,
                            HIGHLIGHT if step == self.pointed else (255, 255, 255))
 
+        # Всё, что ниже, лежит прямо на фотографии, поэтому идёт с тенью:
+        # на светлом кадре — закат, облака — белые буквы иначе пропадают
         y = 0
         for line in self.experience:
-            self.screen.blit(
-                get_font(self.font_1, 50).render(line, True, (255, 255, 255)), (0, y))
+            self.screen.blit(shadowed(get_font(self.font_1, 50), line), (0, y))
             y += 50
 
         for j in self.text_menu:
             self.screen.blit(
-                get_font(custom_font(j[5]), j[4]).render(j[0], True, j[1]), (j[2], j[3]))
+                shadowed(get_font(custom_font(j[5]), j[4]), j[0], j[1]), (j[2], j[3]))
 
         if self.nickname:
-            text = get_font(self.font_1, 50).render(self.nickname, True, (255, 255, 255))
+            text = shadowed(get_font(self.font_1, 50), self.nickname)
             self.screen.blit(text, text.get_rect(topright=(self.size[0], 0)))
 
     def set_n(self, n):
