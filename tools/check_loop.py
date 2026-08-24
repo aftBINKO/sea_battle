@@ -539,4 +539,47 @@ if "BINKO" not in names:
 if names and names[0] != "Игрок":
     problems.append(f"до входа меню звало игрока «{names[0]}», а не «Игрок»")
 
+# Входить не с чем — ждать нечего. Меню ждёт события «вход решился», а поток
+# взводил его только на удачном входе: без учётных данных он молча уходил, и
+# ожидание выбирало все свои секунды. Игрок видел их как зависший последний
+# кадр заставки — она кончилась, а мышь ещё не показана.
+print()
+print("=== без учётных данных запуск не ждёт входа ===")
+
+
+class NoCredentials(SlowGameJolt):
+    """Сборка для GameJolt, рядом с которой нет файла учётки"""
+
+    @staticmethod
+    def sign_in():
+        return None
+
+    @staticmethod
+    def read_credentials(filename=None):
+        return None, None, None
+
+
+#: Столько ждёт меню. Берём заметную величину: с нулём проверка прошла бы и
+#: на сломанном коде
+WAIT = 1.5
+
+run.gamejolt, run.Menu = NoCredentials, FakeMenu
+run.SIGN_IN_WAIT = WAIT
+
+seen.clear()
+menus.clear()
+answers.clear()
+
+started = time.perf_counter()
+try:
+    run.run()
+except (Done, Quit):
+    pass
+
+waited = time.perf_counter() - started
+print(f"  запуск без учётки занял {waited:.2f} с при ожидании входа {WAIT} с")
+
+if waited >= WAIT:
+    problems.append(f"без учётных данных запуск ждал {waited:.2f} с — ожидание входа не снято")
+
 sys.exit(report("главный цикл", problems))

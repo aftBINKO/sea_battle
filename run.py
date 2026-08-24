@@ -287,22 +287,31 @@ def run():
         Входить не с чем — не повторяем: это не про сеть, а про то, что
         учётных данных рядом с игрой просто нет.
         """
-        while True:
-            player = gamejolt.sign_in()
-            if player:
-                entered["player"] = player
-                signed.set()  # ник можно показывать, дальше уже не к спеху
+        try:
+            while True:
+                player = gamejolt.sign_in()
+                if player:
+                    entered["player"] = player
+                    signed.set()  # ник можно показывать, дальше уже не к спеху
 
-                gamejolt.sync(path_achievements, player)
-                gamejolt.Session(player).open()
-                return
+                    gamejolt.sync(path_achievements, player)
+                    gamejolt.Session(player).open()
+                    return
 
-            if not gamejolt.read_credentials()[0]:
-                return
+                if not gamejolt.read_credentials()[0]:
+                    return
 
-            time.sleep(SIGN_IN_RETRY)
+                time.sleep(SIGN_IN_RETRY)
+        finally:
+            # Взводим на любом исходе, а не только на удачном входе: пока
+            # событие не взведено, меню ждёт своё SIGN_IN_WAIT — и без
+            # учётных данных, когда ждать заведомо нечего, эти секунды
+            # уходили в никуда. Игрок видел их как зависший последний кадр
+            # заставки: заставка кончилась, а мышь ещё не показана.
+            signed.set()
 
-    #: Взведётся, как только вход состоялся. Ждём именно его, а не весь
+    #: Взведётся, когда ждать входа больше нечего: он либо состоялся, либо
+    #: заведомо не состоится — входить не с чем. Ждём именно его, а не весь
     #: поток: за входом идут сверка достижений и сессия, и они уже не к
     #: спеху — держать ими открытие меню незачем.
     signed = Event()
