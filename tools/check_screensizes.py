@@ -222,6 +222,29 @@ for value, want in (("400x300", window.MIN_WINDOW_SIZE), ("мусор", window.D
     if got != tuple(want):
         problems.append(f"из {value!r} вышло {got}, ждали {tuple(want)}")
 
+# Самое малое окно рисуется один к одному. Ужать его ниже холста значило бы
+# показывать картинку, ужатую системой, — то самое мыло, ради которого высоту
+# холста и опускали до 720. Ужать его выше холста тоже незачем: игрок не смог
+# бы дотянуть окно до размера, который рисуется правильно.
+print()
+print("=== самое малое окно ===")
+
+smallest = window.fit_window_size(1, 1)
+window._window = pygame.display.set_mode(smallest, pygame.RESIZABLE)
+window._fit_view()
+view = window.design_size()
+
+print(f"  меньше {smallest[0]}x{smallest[1]} не ужать, холст при этом "
+      f"{view[0]}x{view[1]}")
+if smallest != tuple(window.MIN_WINDOW_SIZE):
+    problems.append(f"тянули в единицу, вышло {smallest}, "
+                    f"ждали {tuple(window.MIN_WINDOW_SIZE)}")
+if view != smallest:
+    problems.append(f"на окне {smallest} холст {view} — картинка масштабируется")
+if window.MIN_WINDOW_SIZE[1] != MIN_DESIGN_HEIGHT:
+    problems.append(f"окно ужимается до {window.MIN_WINDOW_SIZE[1]}, "
+                    f"а холст до {MIN_DESIGN_HEIGHT}")
+
 # Окно, развёрнутое кнопкой системы, — это не размер: система помнит, каким
 # оно было до разворота, и возвращает туда по щелчку. Поэтому у него свой
 # ключ, а размер и место при этом не перезаписываются: иначе прежнее окно
