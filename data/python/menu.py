@@ -238,7 +238,10 @@ class Menu(Screen):
 
     def add_sprites(self):
         """Что стоит в меню: карусель кнопок, полоса с вырезом и рамка выреза"""
-        self.buttons = [Button(caption, width=CAROUSEL_WIDTH, height=CAROUSEL_HEIGHT)
+        # С тенью: выбранная кнопка стоит в вырезе полосы, то есть прямо на
+        # фотографии — приглушает фон только полоса, а её там и нет
+        self.buttons = [Button(caption, width=CAROUSEL_WIDTH, height=CAROUSEL_HEIGHT,
+                               shadow=True)
                         for _action, caption in self.CAROUSEL]
 
         self.band = pygame.sprite.Sprite()

@@ -411,9 +411,14 @@ class Button:
 
     def __init__(self, caption, colour=(255, 255, 255), width=BUTTON_WIDTH,
                  height=BUTTON_HEIGHT, size=BUTTON_TEXT, face=1, icon=None,
-                 text=None):
+                 text=None, shadow=False):
         self.caption = caption
         self.colour = colour
+
+        #: Класть ли под подпись тень. По требованию, а не всегда: почти все
+        #: кнопки игры стоят на подложке, и там тень ни к чему. Просит её
+        #: карусель меню — её кнопки лежат прямо на фотографии.
+        self.shadow = shadow
 
         #: Цвет подписи, если он не тот же, что у рамки. Такая кнопка в игре
         #: одна — «Сказать спасибо»: рамка и сердце красные, подпись белая.
@@ -491,8 +496,13 @@ class Button:
 
         pygame.draw.rect(face, self.colour, face.get_rect(), BUTTON_BORDER)
 
-        caption = self.font.render(self.caption, True, self.text)
-        spot = caption.get_rect(center=face.get_rect().center)
+        # Место считаем по самой подписи, а не по готовой картинке: с тенью
+        # та шире и выше на смещение, и по её середине подпись съехала бы
+        # вверх и влево
+        spot = pygame.Rect((0, 0), self.font.size(self.caption))
+        spot.center = face.get_rect().center
+
+        caption = shadowed(self.font, self.caption, self.text) if self.shadow             else self.font.render(self.caption, True, self.text)
 
         # Значок и подпись стоят рядом, а по середине кнопки — вместе
         if self.icon is not None:
