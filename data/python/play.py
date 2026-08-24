@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
-                   panel_rect, put_text,
+                   panel_rect, put_text, blit_text,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -991,14 +991,17 @@ class Play(Screen):
         """
         self.play = self.surrender = None
 
+        # С тенью: кнопки лежат на приборной панели — та пёстрая, и своей
+        # тёмной подложки под кнопкой хватает не везде
         if self.mode == "normal":
-            self.play = Button("Играть", PLAY_COLOR)
+            self.play = Button("Играть", PLAY_COLOR, shadow=True)
 
         elif self.mode == "choice":
             # Вдвоём во всю ширину они не встали бы: миссия с выбором даёт
             # обеим по узкой кнопке
-            self.surrender = Button("Сдаться", SURRENDER_COLOR, width=CHOICE_WIDTH)
-            self.play = Button("Играть", PLAY_COLOR, width=CHOICE_WIDTH)
+            self.surrender = Button("Сдаться", SURRENDER_COLOR, width=CHOICE_WIDTH,
+                                    shadow=True)
+            self.play = Button("Играть", PLAY_COLOR, width=CHOICE_WIDTH, shadow=True)
 
     def wrap(self):
         """Разбить текст задания на строки по ширине окна.
@@ -1186,6 +1189,10 @@ class Play(Screen):
             for j in self.info:
                 put_text(self.screen, j, self.info_rect)
 
-        self.screen.blit(
-            self.title_font.render(self.name, True, (255, 255, 255)),
-            (self.window.x + self.side, self.window.y + self.pad))
+        # Название миссии стоит по середине окна, а не жмётся к левому краю:
+        # сам текст под ним выключен по левому краю, и заголовок над ним
+        # читался началом первой строки. Тень ему не нужна — под окном лежит
+        # тёмная накладка приборной панели.
+        blit_text(self.screen, self.title_font, self.name,
+                  (self.window.centerx, self.window.y + self.pad),
+                  anchor="midtop", shadow=False)

@@ -275,7 +275,10 @@ class Achievements(Screen):
                                self.achievements)))
         self.completed = int(done / len(self.achievements) * 100) if self.achievements else 0
 
-        self.title_page = Button("Титульная")
+        # С тенью: подложка достижений полупрозрачная, и кнопка попадает на
+        # светлый бок золотого кубка с фотографии — единственная из кнопок
+        # на подложке, которой это грозит
+        self.title_page = Button("Титульная", shadow=True)
 
         self.scrollbar = Scrollbar()
 
