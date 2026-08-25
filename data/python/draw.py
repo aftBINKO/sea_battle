@@ -586,6 +586,47 @@ def justified(font, line, limit, color):
     return sheet
 
 
+def wrap_paragraphs(paragraphs, font, limit, index=0):
+    """Абзацы — в строки по ширине: сами строки, номера первых слов и
+    отметки «на этой строке абзац кончился».
+
+    Номер слова нужен прокрутке: другая ширина разложит текст иначе, и
+    строка с тем же номером окажется совсем в другом месте рассказа, а
+    слово — там же. Отметка нужна выключке: последнюю строку абзаца по
+    ширине не разгоняют.
+
+    Пустой абзац даёт пустую строку — ею абзацы и разделяются.
+    """
+    rows, starts, tails = [], [], []
+
+    for paragraph in paragraphs:
+        words = paragraph.split()
+        if not words:
+            rows.append("")
+            starts.append(index)
+            tails.append(True)
+            continue
+
+        taken, start = [], index
+        for word in words:
+            # Слово, которое почти помещается, забираем в строку и поджимаем
+            # пробелы: иначе в конце остаётся дыра, а выключка растягивает
+            # её на все пробелы строки
+            if taken and not line_fits(font, taken, word, limit):
+                rows.append(" ".join(taken) + " ")
+                starts.append(start)
+                tails.append(False)
+                taken, start = [], index
+
+            taken, index = taken + [word], index + 1
+
+        rows.append(" ".join(taken) + " ")
+        starts.append(start)
+        tails.append(True)
+
+    return rows, starts, tails
+
+
 def laid_out(font, line, limit, color, tail):
     """Строка так, как она ложится в колонку.
 
@@ -628,33 +669,7 @@ class TextScroll:
 
         Пустой абзац даёт пустую строку: ею и разделяются остальные.
         """
-        self.lines, self.starts, self.tails = [], [], []
-        index = 0
-
-        for paragraph in paragraphs:
-            words = paragraph.split()
-            if not words:
-                self.lines.append("")
-                self.starts.append(index)
-                self.tails.append(True)
-                continue
-
-            taken, start = [], index
-            for word in words:
-                # Слово, которое почти помещается, забираем в строку и
-                # поджимаем пробелы: иначе в конце остаётся дыра, а выключка
-                # растягивает её на все пробелы строки
-                if taken and not line_fits(font, taken, word, limit):
-                    self.lines.append(" ".join(taken) + " ")
-                    self.starts.append(start)
-                    self.tails.append(False)
-                    taken, start = [], index
-
-                taken, index = taken + [word], index + 1
-
-            self.lines.append(" ".join(taken) + " ")
-            self.starts.append(start)
-            self.tails.append(True)
+        self.lines, self.starts, self.tails = wrap_paragraphs(paragraphs, font, limit)
 
     def fit(self, visible):
         """Сколько строк помещается на экране — от этого зависит прокрутка"""

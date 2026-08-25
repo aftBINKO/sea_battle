@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
-                   panel_rect, put_text, blit_text, laid_out, line_fits,
+                   panel_rect, put_text, blit_text, laid_out, wrap_paragraphs,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -1037,37 +1037,16 @@ class Play(Screen):
         self.text_left = self.window.x + self.side + reserve
         limit = self.column
 
-        # Вместе со строками запоминаем, с какого слова каждая начинается:
-        # по нему прокрутка находит своё место, когда окно другой ширины
-        # разложило текст иначе
-        # Вместе со строкой запоминаем, кончился ли на ней абзац:
-        # такую строку не разгоняют по ширине
-        self.wrapped, self.starts, self.tails = [], [], []
-        words, i, running = mission.split(), 0, True
-        while running:
-            self.starts.append(i)
-            taken, tail = [], False
-            while True:
-                try:
-                    if "\\n" in words[i]:
-                        words[i] = words[i].strip("\\n")
-                        tail = True
-                        break
-
-                    # Слово, которое почти помещается, забираем и поджимаем
-                    # пробелы: дыра в конце строки растянулась бы выключкой
-                    # на все её пробелы
-                    if taken and not line_fits(self.font, taken, words[i], limit):
-                        break
-
-                    taken, i = taken + [words[i]], i + 1
-                except IndexError:
-                    running = False
-                    tail = True
-                    break
-
-            self.wrapped.append(" ".join(taken) + " ")
-            self.tails.append(tail)
+        # Абзацы разделены переводом строки прямо в файле миссии. Прежде
+        # текст рвался на слова целиком — `split()` съедает любые пробелы, и
+        # перевод строки среди них, — а разрыв искали как буквальное \\n
+        # внутри слова: так писали текст когда-то, сейчас там настоящий
+        # перевод. Разрыва не находилось никогда, и задание вроде
+        # «Научитесь играть в морской бой» шло сплошняком за последней
+        # фразой рассказа. Разбираем по строкам файла, как это делает
+        # обучение.
+        self.wrapped, self.starts, self.tails = wrap_paragraphs(
+            mission.split("\n"), self.font, limit)
 
         # Сколько строк помещается в окно — от этого зависит прокрутка
         self.lines = max(

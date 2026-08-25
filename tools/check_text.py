@@ -376,4 +376,39 @@ if body < 250:
 if steps:
     problems.append(f"на контуре сердца ступенька: строки {steps} шире соседних сверху")
 
+# Абзацы миссий не слипаются. В файле рассказ и само задание разделены
+# пустой строкой, но экран рвал текст на слова целиком, и перевод строки
+# пропадал вместе с прочими пробелами: «Научитесь играть в морской бой» шло
+# сплошняком за последней фразой рассказа.
+#
+# Спрашиваем сам экран, а не помощника, которым он пользуется: первая
+# редакция этой проверки звала разбор абзацев напрямую и потому проходила
+# даже с поломанным экраном.
+print()
+print("=== абзацы миссий доживают до экрана ===")
+
+import json
+import glob
+
+from data.python.play import Play
+from data.python.saves import set_values
+
+resize(1366, 768)
+
+for name in sorted(glob.glob(os.path.join("data", "missions", "*.json"))):
+    number = os.path.basename(name)[len("mission_"):-len(".json")]
+    set_values(os.path.join(path, "statistic.json"), {"mission": number})
+
+    task = Play(canvas, 200, path)
+    task.build()
+
+    with open(name, encoding="utf-8") as source:
+        written = json.load(source)["mission"].split(chr(10))
+
+    print(f"  {os.path.basename(name):>18}: абзацев в файле {len(written)}, "
+          f"концов абзацев на экране {sum(task.tails)}")
+    if sum(task.tails) != len(written):
+        problems.append(f"{os.path.basename(name)}: абзацев {len(written)}, "
+                        f"а концов {sum(task.tails)} — разрывы потерялись")
+
 sys.exit(report("текстовые экраны", problems))
