@@ -281,6 +281,19 @@ class Cell(pg.sprite.Sprite):
 #: надпись в неё не влезала.
 AGAIN_GAP = 30
 
+#: Экран завершения: кегль заголовка, кегль строк итога, шаг между ними и
+#: место заголовка сверху — под холст 768 и 1080, остальное считается по ним.
+#:
+#: Прежде все четыре были числами, и на любом холсте выходили одинаковыми:
+#: заголовок в сто пикселей, счёт в двадцать пять. На 720 счёт занимал три
+#: сотых высоты, на 1440 — полторы, то есть вдвое мельче относительно экрана,
+#: посреди пустой подложки. Остальные экраны игры так не делают: кегли там
+#: ведутся по высоте холста.
+OVER_TITLE = (100, 140)
+OVER_TEXT = (25, 35)
+OVER_STEP = (25, 35)
+OVER_TOP = (100, 140)
+
 #: Что предлагаем после сюжетной партии: победа ведёт к следующему заданию,
 #: поражение — к тому же самому
 AGAIN_WIN = "Продолжить"
@@ -352,11 +365,16 @@ class GameOver(Screen):
     def result_texts(self):
         """Итог партии — надписи по центру экрана"""
         texts = []
+        title = tuned(self.size[1], *OVER_TITLE)
+        body = tuned(self.size[1], *OVER_TEXT)
+        step = tuned(self.size[1], *OVER_STEP)
+
         for line in [
-            [("Победа" if self.win else ("Игра завершена" if self.win is None else "Поражение")),
-             100, 100, 1],
-            ["Счёт:", self.size[1] // 2 - 25, 25, 2],
-            [f"Награда: {self.xp} XP", self.size[1] // 2 + 25, 25, 2]]:
+            [("Победа" if self.win else
+              ("Игра завершена" if self.win is None else "Поражение")),
+             tuned(self.size[1], *OVER_TOP), title, 1],
+            ["Счёт:", self.size[1] // 2 - step, body, 2],
+            [f"Награда: {self.xp} XP", self.size[1] // 2 + step, body, 2]]:
             text = get_font(custom_font(line[3]), line[2]).render(line[0], True, (255, 255, 255))
             texts.append([text, text.get_rect(center=(self.size[0] // 2, line[1]))])
 
@@ -451,7 +469,7 @@ class GameOver(Screen):
         # Счёт набегает по единице за кадр, пока не дойдёт до итогового
         if self.shown < self.score * 5:
             self.shown += 1
-        line = [str(self.shown), self.size[1] // 2, 25, 2]
+        line = [str(self.shown), self.size[1] // 2, tuned(self.size[1], *OVER_TEXT), 2]
         text = get_font(custom_font(line[3]), line[2]).render(
             line[0], True, (255, 255, 255))
         self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[1])))
