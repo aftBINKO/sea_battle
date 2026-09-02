@@ -476,20 +476,31 @@ class Settings(Screen):
         self.buttons = (self.apply_button, self.developers,
                         self.recovery_settings, self.new_game)
 
-    def cycle(self, name, direction):
-        """Переключить настройку по кругу.
+    def cycle(self, name, direction, wrap=True):
+        """Переключить настройку; сказать, изменилось ли что-нибудь.
 
         Имя не step: так уже назван шаг между строками настроек.
         """
         values = getattr(self, f"values_{name}")
-        leaving = self.texts()[name][1]
+        was = getattr(self, f"value_{name}")
 
-        setattr(self, f"value_{name}",
-                (getattr(self, f"value_{name}") + direction) % len(values))
+        # По кругу — только на отдельное нажатие. Зажатая стрелка доводит до
+        # края и там останавливается: иначе, поднимая громкость с нуля,
+        # проскакиваешь сотню и оказываешься снова на нуле.
+        index = ((was + direction) % len(values) if wrap
+                 else min(max(was + direction, 0), len(values) - 1))
+
+        if index == was:
+            return False
+
+        leaving = self.texts()[name][1]
+        setattr(self, f"value_{name}", index)
 
         # Новое значение выезжает с той стороны, куда листаем, старое уходит
         # в противоположную. Доля пути — от единицы к нулю.
         self.sliding[name] = (Glide(1), direction, leaving)
+
+        return True
 
     def update(self):
         """Подвинуть переезжающие значения — раз в кадр"""
@@ -565,7 +576,7 @@ class Settings(Screen):
 
         return self.cursor  # не крутится ни одна — остаёмся где были
 
-    def turn(self, index, direction, sound=True):
+    def turn(self, index, direction, sound=True, wrap=True):
         """Покрутить строку по её номеру — колесом или с клавиатуры.
 
         Колесо крутит молча: щелчок на каждый зубец накладывался сам на себя
@@ -576,10 +587,10 @@ class Settings(Screen):
         if not self.adjustable(name):
             return
 
-        if sound:
+        # Щёлкаем только если правда покрутилось: на упоре щелчок означал бы,
+        # что что-то произошло, — а не произошло ничего
+        if self.cycle(name, direction, wrap) and sound:
             play_sound(self.click)
-
-        self.cycle(name, direction)
 
     def open_tab(self, index):
         """Открыть раздел; строки в нём другие, поэтому экран собирается заново"""
@@ -608,14 +619,19 @@ class Settings(Screen):
         if outcome != "applied":
             self.close(outcome)
 
-    def on_key(self, key):
-        """Клавиатура: строка вверх-вниз, значение влево-вправо, Tab — раздел"""
+    def on_key(self, key, repeat=False):
+        """Клавиатура: строка вверх-вниз, значение влево-вправо, Tab — раздел.
+
+        `repeat` — пришло ли это от зажатой стрелки. По кругу значения
+        листаются только на отдельное нажатие.
+        """
         if key in (pygame.K_UP, pygame.K_DOWN):
             play_sound(self.click)
             self.cursor = self.next_row(1 if key == pygame.K_DOWN else -1)
 
         elif key in (pygame.K_LEFT, pygame.K_RIGHT):
-            self.turn(self.cursor, 1 if key == pygame.K_RIGHT else -1)
+            self.turn(self.cursor, 1 if key == pygame.K_RIGHT else -1,
+                      wrap=not repeat)
 
         elif key == pygame.K_TAB:
             self.open_tab((self.tab + 1) % len(self.TABS))
@@ -626,7 +642,7 @@ class Settings(Screen):
     def handle(self, event):
         """Стрелки крутят настройки, кнопки применяют и сбрасывают"""
         if event.type == pygame.KEYDOWN:
-            self.on_key(event.key)
+            self.on_key(event.key, getattr(event, "repeat", False))
             return
 
         # Подсветка идёт за мышью: колесо крутит ту строку, на которой стоят
@@ -663,8 +679,9 @@ class Settings(Screen):
 
             name, direction = self.arrow_hit(event.pos)
             if name is not None:
-                play_sound(self.click)
-                self.cycle(name, direction)
+                repeat = getattr(event, "repeat", False)
+                if self.cycle(name, direction, wrap=not repeat):
+                    play_sound(self.click)
 
             elif self.developers.hit(event.pos):
                 play_sound(self.enter)

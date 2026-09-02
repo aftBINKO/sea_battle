@@ -603,9 +603,9 @@ def hold_for(press, ms, release=True):
     frames, seen = [0], []
     _cycle = Settings.cycle
 
-    def counted(self, name, direction):
+    def counted(self, name, direction, wrap=True):
         seen.append(name)
-        return _cycle(self, name, direction)
+        return _cycle(self, name, direction, wrap)
 
     def events():
         frames[0] += 1
@@ -650,5 +650,59 @@ if many < 8:
     problems.append(f"за {long_hold} мс удержания листнуло всего {many} раз")
 if by_mouse < 8:
     problems.append(f"экранная стрелка при удержании листнула {by_mouse} раз")
+
+# Зажатая стрелка доводит до края и там встаёт. По кругу значения листаются
+# только на отдельное нажатие: иначе, поднимая громкость с нуля, зажатой
+# стрелкой проскакиваешь сотню и оказываешься снова на нуле.
+print()
+print("=== удержание доводит до края и останавливается ===")
+
+
+def volume_after(start, key, ms):
+    """Громкость после нажатия такой длительности"""
+    set_values(os.path.join(path, "config.json"),
+               {"screenmode": "fullscreen", "volume": start})
+
+    page = Settings(canvas, 200, path)
+    page.tab = 1
+    page.clock = Ticking(TICK)
+    page.cursor = page.shown().index("volume")
+
+    frames = [0]
+    press = pygame.event.Event(pygame.KEYDOWN, key=key, mod=0, unicode="")
+
+    def events():
+        frames[0] += 1
+        if frames[0] == 1:
+            return [press]
+        if frames[0] > 2 + round(ms / TICK):
+            raise Done
+
+        return []
+
+    set_events(events, "settings")
+    try:
+        page.menu()
+    except (Done, SystemExit):
+        pass
+
+    return page.values_volume[page.value_volume]
+
+
+#: Сколько держать, чтобы наверняка дойти до края списка громкости
+LONG = 3000
+
+edges = {
+    "держим вправо от 0": (volume_after(0, pygame.K_RIGHT, LONG), 100),
+    "держим влево от 0": (volume_after(0, pygame.K_LEFT, LONG), 0),
+    "держим вправо от 100": (volume_after(100, pygame.K_RIGHT, LONG), 100),
+    "одиночное вправо от 100": (volume_after(100, pygame.K_RIGHT, 0), 0),
+    "одиночное влево от 0": (volume_after(0, pygame.K_LEFT, 0), 100),
+}
+
+for what, (got, want) in edges.items():
+    print(f"  {what}: {got}% (ждали {want}%)")
+    if got != want:
+        problems.append(f"{what}: вышло {got}%, ждали {want}%")
 
 sys.exit(report("экран настроек", problems))
