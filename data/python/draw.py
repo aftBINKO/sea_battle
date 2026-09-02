@@ -643,6 +643,54 @@ def laid_out(font, line, limit, color, tail):
     return justified(font, line, limit, color)
 
 
+#: За сколько секунд прокрутка проходит примерно две трети пути до новой
+#: строки. Не время переезда целиком: движение затухающее, и остаток всё
+#: время убывает — так у него нет ни рывка в начале, ни удара в конце.
+#:
+#: Восемь сотых: за четыре кадра при шестидесяти в секунду список почти
+#: доезжает. Дольше — и быстрая прокрутка колесом превращается в плавание,
+#: короче — и глазу не за что зацепиться.
+GLIDE_TIME = 0.08
+
+#: Ближе этой доли строки считаем, что доехали, и встаём ровно. Затухающее
+#: движение само по себе не кончается никогда, а незакрытый остаток означал
+#: бы вечную перерисовку экрана.
+GLIDE_SNAP = 0.01
+
+
+class Glide:
+    """Место, которое показывают, — оно догоняет то, которое выбрано.
+
+    Прокрутка остаётся целой: строка выбрана — значит выбрана, и клики,
+    клавиши и проверки имеют дело с ней. Дробным едет только рисунок.
+    """
+
+    def __init__(self, at=0):
+        #: Показываемое место, в строках, дробное
+        self.at = float(at)
+
+    def snap(self, row):
+        """Встать на строку сразу — без переезда"""
+        self.at = float(row)
+
+    def step(self, row, passed):
+        """Подвинуться к строке за прошедшие миллисекунды.
+
+        Шаг считается от времени, а не от числа кадров: иначе при ста
+        двадцати кадрах список долетал бы вчетверо быстрее, чем при
+        тридцати, — на этом уже обжигались стрелка меню и плашка награды.
+        """
+        if abs(row - self.at) < GLIDE_SNAP:
+            self.at = float(row)
+            return False
+
+        # Затухание: за GLIDE_TIME остаётся 1/e пути, и от частоты кадров
+        # результат не зависит — сколько бы их ни было за это время
+        self.at += (row - self.at) * (1 - math.exp(-passed / 1000 / GLIDE_TIME))
+
+        return True
+
+
 class TextScroll:
     """Текст, разложенный по строкам, и место, на котором стоит читатель.
 
@@ -664,12 +712,21 @@ class TextScroll:
         self.row = self.anchor = 0
         self.visible = 1
 
+        #: Показываемое место: догоняет self.row, пока тот стоит целым.
+        #: Едет только рисунок — прокрутка, клавиши и проверки имеют дело
+        #: с самой строкой.
+        self.glide = Glide()
+
     def wrap(self, paragraphs, font, limit):
         """Разложить абзацы по строкам, влезающим в эту ширину.
 
         Пустой абзац даёт пустую строку: ею и разделяются остальные.
         """
         self.lines, self.starts, self.tails = wrap_paragraphs(paragraphs, font, limit)
+
+        # Другая ширина разложит текст иначе, и та же строка окажется в
+        # другом месте: доезжать туда плавно не от чего
+        self.glide.snap(self.row)
 
     def fit(self, visible):
         """Сколько строк помещается на экране — от этого зависит прокрутка"""
@@ -678,6 +735,10 @@ class TextScroll:
     def last(self):
         """Строка, дальше которой начинать показ незачем"""
         return max(0, len(self.lines) - self.visible)
+
+    def move(self, passed):
+        """Подвинуть показываемое место к выбранной строке за это время"""
+        self.glide.step(self.row, passed)
 
     def show_row(self, row):
         """Поставить эту строку первой видимой, не выходя за края текста"""
@@ -698,13 +759,25 @@ class TextScroll:
         self.show_row(row)
         self.anchor = word
 
+    def first(self):
+        """Строка, с которой начинается рисунок, — целая часть переезда"""
+        return int(self.glide.at)
+
+    def shift(self):
+        """Насколько строку сдвинуть вверх: недоеханная доля, от 0 до 1"""
+        return self.glide.at - self.first()
+
     def shown(self):
-        """Видимые строки — их и рисуют"""
-        return self.lines[self.row:self.row + self.visible]
+        """Видимые строки — их и рисуют.
+
+        На переезде берём на строку больше: сверху и снизу видно по половине,
+        и без запаса нижняя половина оказалась бы пустой.
+        """
+        return self.lines[self.first():self.first() + self.visible + 1]
 
     def shown_tails(self):
         """Для каждой видимой строки: последняя ли она в абзаце"""
-        return self.tails[self.row:self.row + self.visible]
+        return self.tails[self.first():self.first() + self.visible + 1]
 
 
 #: Клавиши прокрутки, общие для всех списков игры: обучения, титров, списка
@@ -760,7 +833,7 @@ class Scrollbar:
         #: Что под указателем: "up", "down", "thumb" или None
         self.pointed = None
 
-        self.total = self.visible = self.row = 0
+        self.total = self.visible = self.row = self.shown = 0
         self.bar = self.up = self.down = self.track = pygame.Rect(0, 0, 0, 0)
 
     def place(self, left, top, bottom, width):
@@ -771,9 +844,16 @@ class Scrollbar:
         self.track = pygame.Rect(left, self.up.bottom, width,
                                  self.down.top - self.up.bottom)
 
-    def follow(self, row, total, visible):
-        """Запомнить, что показывает экран"""
+    def follow(self, row, total, visible, shown=None):
+        """Запомнить, что показывает экран.
+
+        `shown` — место, которое видно прямо сейчас: на плавной прокрутке
+        список едет, и ползунок едет вместе с ним. Всё остальное — куда
+        ведёт нажатие, докуда можно листать — считается по самой строке:
+        ползунок отстаёт от неё лишь на время переезда.
+        """
         self.row, self.total, self.visible = row, total, visible
+        self.shown = row if shown is None else shown
 
     def needed(self):
         """Есть ли что прокручивать и куда положить полосу"""
@@ -791,7 +871,7 @@ class Scrollbar:
         return pygame.Rect(
             self.track.x,
             self.track.y + round((self.track.height - height)
-                                 * self.row / max(1, self.last())),
+                                 * self.shown / max(1, self.last())),
             self.track.width, height)
 
     def press(self, pos):

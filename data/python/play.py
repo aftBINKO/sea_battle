@@ -1,6 +1,6 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
-                   panel_rect, put_text, blit_text, laid_out, wrap_paragraphs,
+                   panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, Glide,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -897,6 +897,10 @@ class Play(Screen):
     def __init__(self, screen, fps, path):
         path_config = os.path.join(path, "config.json")
 
+        #: Показываемое место текста: догоняет выбранную строку, пока та
+        #: стоит целой. Едет только рисунок.
+        self.glide = Glide()
+
         self.path_statistic = os.path.join(path, "statistic.json")
 
         self.scrollbar = Scrollbar()
@@ -1065,6 +1069,7 @@ class Play(Screen):
         # «Научитесь играть в морской бой» шло сплошняком за последней
         # фразой рассказа. Разбираем по строкам файла, как это делает
         # обучение.
+        self.glide.snap(self.row if hasattr(self, "row") else 0)
         self.wrapped, self.starts, self.tails = wrap_paragraphs(
             mission.split("\n"), self.font, limit)
 
@@ -1089,6 +1094,13 @@ class Play(Screen):
 
         self.show_row(row)
         self.anchor = word
+
+    def update(self):
+        """Подвинуть текст к выбранной строке — раз в кадр"""
+        self.glide.step(self.row, self.clock.get_time())
+        self.offset = self.top - self.glide.at * self.size_text
+        self.scrollbar.follow(self.row, len(self.wrapped), self.lines,
+                              shown=self.glide.at)
 
     def show_row(self, row):
         """Поставить эту строку первой видимой, не выходя за края текста"""
@@ -1182,15 +1194,27 @@ class Play(Screen):
         # вдвое крупнее, прокрученные строки уезжали под него.
         bottom = self.window.bottom - self.pad
 
+        # Текст едет плавно: строки сверху и снизу видны наполовину, поэтому
+        # рисуем всё, что задевает окно, и обрезаем по нему. Прежде строка
+        # рисовалась, только если помещалась целиком, — на переезде половинки
+        # просто пропадали бы.
+        # Обрезаем ровно по видимым строкам, а не по всему окну: внизу
+        # остаётся немного пустоты, и половинка следующей строки выглядывала
+        # бы в неё, стоя на месте
+        self.screen.set_clip(pg.Rect(0, self.top, self.size[0],
+                                     self.lines * self.size_text))
+
         y = self.offset
         # Строки выключены по ширине: правый край ровный, как левый.
         # Последнюю строку абзаца не разгоняют — в ней остаётся сколько
         # осталось, иначе хвост из пары слов растянулся бы во всю колонку.
         for line, tail in zip(self.wrapped, self.tails):
-            if y >= self.top and y + self.size_text <= bottom:
+            if y + self.size_text > self.top and y < bottom:
                 picture = laid_out(self.font, line, self.column, STORY_TEXT, tail)
                 self.screen.blit(picture, (self.text_left, y))
             y += self.size_text
+
+        self.screen.set_clip(None)
 
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)

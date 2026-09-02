@@ -785,4 +785,105 @@ if page.cursor != 0 or page.row != 0:
 if not empty_drawn:
     problems.append("пустая вкладка не сказала, что она пуста")
 
+# Прокрутка едет, а не прыгает. Проверяем три свойства сразу:
+#
+# — на переезде кадры разные: список правда движется, а не появляется на
+#   новом месте одним скачком;
+# — доехав, экран выглядит ровно так же, как собранный на этой строке сразу:
+#   плавность — это про рисунок, а не про то, где список остановился;
+# — путь не зависит от частоты кадров. На этом уже обжигались стрелка меню и
+#   плашка награды: при ста двадцати кадрах они летели вчетверо быстрее, чем
+#   при тридцати.
+print()
+print("=== прокрутка едет плавно ===")
+
+import hashlib
+
+from data.python.draw import Glide
+from data.python.menu import Instruction
+from data.python.settings import About
+
+#: Кадр при шестидесяти в секунду и сколько их хватает, чтобы доехать
+FRAME = 16
+SETTLED = 60
+
+resize(1366, 768)
+
+
+def frame():
+    """Отпечаток холста"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return hashlib.blake2b(pygame.image.tobytes(
+        canvas.subsurface((0, 0, 1366, 768)), "RGB"), digest_size=8).hexdigest()
+
+
+def move(page, passed):
+    """Кадровый ход экрана — у текстовых он живёт в TextScroll"""
+    if hasattr(page, "text") and hasattr(page.text, "move"):
+        page.text.move(passed)
+    else:
+        page.glide.step(page.row, passed)
+
+    if hasattr(page, "offset"):
+        page.offset = page.top - page.glide.at * page.size_text
+
+
+def snap(page, row):
+    """Поставить экран на строку без переезда — как после пересборки"""
+    page.show_row(row)
+    (page.text.glide if hasattr(page, "text") and hasattr(page.text, "glide")
+     else page.glide).snap(row)
+
+    if hasattr(page, "offset"):
+        page.offset = page.top - row * page.size_text
+
+
+SCREENS = (("достижения", lambda: Achievements(canvas, 200, path)),
+           ("обучение", lambda: Instruction(canvas, 200, path)),
+           ("задание", lambda: Play(canvas, 200, path)),
+           ("титры", lambda: About(canvas, 200,
+                                   os.path.join(path, "config.json"))))
+
+for title, make in SCREENS:
+    page = make()
+    page.build()
+
+    page.show_row(3)
+    moving = [frame() for _ in range(4) if not move(page, FRAME)]
+
+    for _ in range(SETTLED):
+        move(page, FRAME)
+    arrived = frame()
+
+    # Поставленный на ту же строку без переезда — с ним доехавший и должен
+    # совпасть: плавность про рисунок в пути, а не про то, где он встанет
+    page = make()
+    page.build()
+    snap(page, 3)
+    at_once = frame()
+
+    bad = []
+    if len(set(moving)) != len(moving):
+        bad.append("кадры переезда повторяются — список прыгает")
+    if arrived != at_once:
+        bad.append("доехавший экран не совпал с собранным сразу")
+
+    print(f"  {title}: кадров в пути {len(set(moving))} из {len(moving)}, "
+          f"доехал {'как надо' if arrived == at_once else 'не туда'}")
+    problems.extend(f"{title}: {line}" for line in bad)
+
+# Путь за одно и то же время одинаков при любой частоте кадров
+paths = {}
+for fps in (30, 60, 120):
+    glide, step = Glide(), 1000 / fps
+    for _ in range(round(200 / step)):
+        glide.step(3, step)
+    paths[fps] = round(glide.at, 3)
+
+print(f"  за 200 мс доезжает до {paths} при 30, 60 и 120 кадрах")
+if len(set(paths.values())) != 1:
+    problems.append(f"путь зависит от частоты кадров: {paths}")
+
 sys.exit(report("экраны достижений", problems))

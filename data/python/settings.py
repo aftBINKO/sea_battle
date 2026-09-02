@@ -2,7 +2,7 @@ from .window import (terminate, present, get_events, design_size, available_size
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
-    put_sprite, scroll_width, scrolled_row, Scrollbar, HIGHLIGHT
+    put_sprite, scroll_width, scrolled_row, Glide, Scrollbar, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -834,6 +834,10 @@ class About(Screen):
 
         #: Первая видимая строка титров и полоса прокрутки к ним
         self.row = 0
+
+        #: Показываемое место столбца: догоняет выбранную строку, пока та
+        #: стоит целой. Едет только рисунок.
+        self.glide = Glide()
         self.visible = 1
         self.scrollbar = Scrollbar()
 
@@ -905,6 +909,7 @@ class About(Screen):
         # Полоса прокрутки — у правого поля подложки, вровень со столбцом
         self.scrollbar.place(right - width, self.credits.top, self.credits.bottom, width)
         self.show_row(self.row)
+        self.glide.snap(self.row)
 
     def add_sprites(self):
         """Иконки со ссылками и логотип студии.
@@ -1015,6 +1020,12 @@ class About(Screen):
 
         return 0
 
+    def update(self):
+        """Подвинуть столбец к выбранной строке — раз в кадр"""
+        self.glide.step(self.row, self.clock.get_time())
+        self.scrollbar.follow(self.row, len(self.lines), self.visible,
+                              shown=self.glide.at)
+
     def show_row(self, row):
         """Поставить эту строку первой видимой, не выходя за края столбца"""
         self.row = min(max(row, 0), self.last_row())
@@ -1101,8 +1112,14 @@ class About(Screen):
         self.screen.set_clip(self.credits)
 
         # Пока строки помещаются целиком, столбец стоит по середине окна
+        # Столбец едет плавно. Строки тут разной высоты — заголовки вдвое
+        # выше прочих, — поэтому недоеханную долю берём у той строки, которая
+        # сейчас уезжает вверх, а не у какой-то средней.
+        first = int(self.glide.at)
         y = self.credits.top + max(0, (self.credits.height - self.total) // 2)
-        y -= sum(height for _surface, height in self.lines[:self.row])
+        y -= sum(height for _surface, height in self.lines[:first])
+        if first < len(self.lines):
+            y -= round((self.glide.at - first) * self.lines[first][1])
 
         for surface, height in self.lines:
             self.screen.blit(surface, surface.get_rect(midtop=(self.credits.centerx, y)))

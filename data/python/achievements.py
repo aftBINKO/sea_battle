@@ -7,7 +7,7 @@ from threading import Thread
 from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
-from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, put_text,
+from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, put_text, Glide,
                    scroll_width, scrolled_row, Button, BUTTON_HEIGHT, BUTTON_WIDTH,
                    Scrollbar, ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
                    ROW_HEIGHT)
@@ -292,6 +292,11 @@ class Achievements(Screen):
 
         #: Первая видимая строка списка и сколько их влезает; считает build
         self.row = 0
+
+        #: Показываемое место списка: догоняет self.row, пока тот стоит на
+        #: месте целым числом. Едет только рисунок — клики, клавиши и
+        #: проверки имеют дело с самой строкой.
+        self.glide = Glide()
         self.visible = 1
 
         super().__init__(screen, fps)
@@ -458,11 +463,23 @@ class Achievements(Screen):
                              self.list_top, self.list_tail, self.bar_width)
 
         self.show_row(self.row)
+        self.glide.snap(self.row)
+
+    def update(self):
+        """Подвинуть список к выбранной строке — раз в кадр.
+
+        Полосе прокрутки сообщаем то же самое: ползунок едет вместе со
+        списком, а не прыгает на место, пока тот ещё в пути.
+        """
+        self.glide.step(self.row, self.clock.get_time())
+        self.scrollbar.follow(self.row, len(self.listed), self.visible,
+                              shown=self.glide.at)
 
     def show_row(self, row):
         """Поставить это достижение первым в списке, не выходя за края"""
         self.row = min(max(row, 0), self.rows_below())
-        self.scrollbar.follow(self.row, len(self.listed), self.visible)
+        self.scrollbar.follow(self.row, len(self.listed), self.visible,
+                              shown=self.glide.at)
 
     def scroll(self, step):
         """Прокрутить список на строку вверх или вниз"""
@@ -571,8 +588,15 @@ class Achievements(Screen):
         # Собираем только то, что видно. Раньше складывались все тридцать
         # строк на каждом кадре, а лишние потом закрывались полосами — и та,
         # что попадала на их край, оказывалась обрезана посередине.
-        shown = self.listed[self.row:self.row + self.visible]
-        for i, achievement in enumerate(shown, start=self.row + 1):
+        # Список едет плавно: показываемое место дробное, поэтому берём на
+        # строку больше и сдвигаем начало на её недоеханную часть. Лишнее
+        # обрежется по краям области списка — иначе карточки вылезли бы на
+        # полосу вкладок сверху и на полосу выполнения снизу.
+        first = int(self.glide.at)
+        y -= round((self.glide.at - first) * self.row_step)
+
+        shown = self.listed[first:first + self.visible + 1]
+        for i, achievement in enumerate(shown, start=first + 1):
             progress = achievement[self.columns["progress"]]
             name = achievement[self.columns["name"]]
             note = achievement[self.columns["description"]]
@@ -684,8 +708,17 @@ class Achievements(Screen):
                                    (max(filled, PROGRESS_RADIUS * 2), PROGRESS_HEIGHT)),
                        ROW_COLORS["1"], PROGRESS_RADIUS)
 
+        # Всё, что относится к строкам, рисуем в границах списка: на переезде
+        # верхняя и нижняя карточки видны наполовину, и без обрезки они
+        # налезли бы на полосу вкладок и на полосу выполнения
+        # Обрезаем ровно по видимым карточкам, а не по всему месту под
+        # список: под последней остаётся немного пустоты, и запасная карточка
+        # выглядывала бы в неё, стоя на месте
+        self.screen.set_clip(pygame.Rect(0, self.list_top, self.size[0],
+                                         self.list_tail - self.list_top))
+
         self.card_rects = [rect for rect, _colour in rows]
-        for index, (rect, color) in enumerate(rows, start=self.row):
+        for index, (rect, color) in enumerate(rows, start=first):
             draw_panel(self.screen, rect, color, ROW_RADIUS)
 
             # Карточка под курсором обведена жёлтым: иначе не видно, где
@@ -701,6 +734,8 @@ class Achievements(Screen):
 
         for j in text_achievements:
             put_text(self.screen, j, self.panel)
+
+        self.screen.set_clip(None)
 
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)

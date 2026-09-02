@@ -599,6 +599,16 @@ class Instruction(Screen):
         self.text.scroll_to(self.text.anchor)
         self.scrollbar.follow(self.text.row, len(self.text.lines), self.text.visible)
 
+    def update(self):
+        """Подвинуть текст к выбранной строке — раз в кадр.
+
+        Полосе прокрутки сообщаем то же место: ползунок едет вместе с
+        текстом, а не прыгает, пока тот ещё в пути.
+        """
+        self.text.move(self.clock.get_time())
+        self.scrollbar.follow(self.text.row, len(self.text.lines),
+                              self.text.visible, shown=self.text.glide.at)
+
     def show_row(self, row):
         """Поставить эту строку первой видимой"""
         self.text.show_row(row)
@@ -659,10 +669,23 @@ class Instruction(Screen):
         # Строки выключены по ширине: правый край ровный, как левый.
         # Последнюю строку абзаца не разгоняют — в ней остаётся сколько
         # осталось, иначе хвост из трёх слов растянулся бы во всю колонку.
+        # Текст едет плавно, поэтому рисуем со сдвигом на недоеханную долю
+        # строки и обрезаем по окну: иначе верхняя и нижняя половинки строк
+        # вылезли бы за подложку — на заголовок сверху и за низ снизу.
+        # Обрезаем ровно по видимым строкам, а не по всему окну: внизу
+        # остаётся немного пустоты, и запасная строка выглядывала бы в неё,
+        # стоя на месте
+        self.screen.set_clip(pygame.Rect(0, TEXT_TOP, self.size[0],
+                                         self.text.visible * TEXT_SIZE))
+        shift = round(self.text.shift() * TEXT_SIZE)
+
         for index, (line, tail) in enumerate(zip(self.text.shown(),
                                                  self.text.shown_tails())):
             picture = laid_out(self.font, line, self.column, white, tail)
-            self.screen.blit(picture, (self.text_left, TEXT_TOP + TEXT_SIZE * index))
+            self.screen.blit(picture,
+                             (self.text_left, TEXT_TOP + TEXT_SIZE * index - shift))
+
+        self.screen.set_clip(None)
 
         if self.scrollbar.needed():
             self.scrollbar.paint(self.screen)
