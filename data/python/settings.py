@@ -55,11 +55,19 @@ class Settings(Screen):
     ARROW_LEFT = 350
     ARROW_RIGHT = 800
 
-    #: На сколько значение уезжает при листании — во всю свою колонку, от её
-    #: начала до правой стрелки. Меньше нельзя: уезжающее и приезжающее шли бы
-    #: внахлёст посреди строки. Само движение обрезается по этой же колонке,
-    #: поэтому за её края ничего не выходит — как кнопки карусели за вырез.
-    VALUE_TRAVEL = ARROW_RIGHT - VALUE_COLUMN
+    #: На сколько значение сдвигается при листании и до какой прозрачности
+    #: доходит уезжающее.
+    #:
+    #: Сдвиг короткий нарочно. Сперва значение уезжало во всю колонку, а лишнее
+    #: обрезалось по её краям — и приезжающее какое-то время стояло с отрезанным
+    #: хвостом: у «д» и «р» отсекало выносные элементы, и в конце пути они
+    #: «вставали обратно». Теперь никто ничего не режет: старое расходится, новое
+    #: проявляется, и оба целы на каждом кадре.
+    #:
+    #: Двадцать четыре пикселя: самая широкая подпись — «Смена дня и ночи», 364
+    #: пикселя, — со сдвигом занимает 388 из 400 отведённых и до стрелки не
+    #: достаёт.
+    VALUE_NUDGE = 24
 
     #: Первая строка раздела и шаг между строками. Это предпочтительные
     #: значения: `build` кладёт настоящие в `top` и `step`, и на низком холсте
@@ -789,9 +797,9 @@ class Settings(Screen):
 
             text.append([caption, self.caption_colour(index, name, caption_color),
                          self.rows_x, self.row(index) + self.text_top[1], 50, 1])
-            # Значение на переезде рисуем дважды: приезжающее и уезжающее.
-            # Обрезаем по колонке значений, иначе они наползли бы на подпись
-            # слева и на стрелку справа.
+            # Значение на переезде рисуем дважды: приезжающее проявляется и
+            # подходит на место, уезжающее расходится и отступает в другую
+            # сторону. Обе надписи целы: ни одну ничем не обрезает.
             at = self.rows_x + self.VALUE_COLUMN
             top = self.row(index) + self.text_top[2]
             slide = self.sliding.get(name)
@@ -801,13 +809,16 @@ class Settings(Screen):
                 continue
 
             glide, direction, leaving = slide
-            shift = round(glide.at * self.VALUE_TRAVEL) * direction
+            shift = round(glide.at * self.VALUE_NUDGE) * direction
 
-            sliding.append((pygame.Rect(at, self.row(index),
-                                        self.VALUE_TRAVEL, self.step),
-                            [value, value_color, at + shift, top, 50, 2],
-                            [leaving, value_color,
-                             at + shift - direction * self.VALUE_TRAVEL, top, 50, 2]))
+            # Прозрачность берём в квадрате, а не прямо: на середине пути обе
+            # надписи иначе видны почти в полную силу и читаются кашей. Так
+            # уезжающее гаснет быстро, а приезжающее набирает силу к концу, и
+            # в середине оба едва заметны.
+            sliding.append((value, value_color, at + shift, top,
+                            round(255 * (1 - glide.at) ** 2)))
+            sliding.append((leaving, value_color, at + shift - direction * self.VALUE_NUDGE,
+                            top, round(255 * glide.at ** 2)))
 
         # Полоса разделов: открытый белый и подчёркнут, закрытый серый, а
         # закрытый под указателем — жёлтый. Без этого по нему не видно, что
@@ -825,11 +836,10 @@ class Settings(Screen):
         for i in text:
             put_text(self.screen, i, self.panel)
 
-        for column, arriving, leaving in sliding:
-            self.screen.set_clip(column)
-            put_text(self.screen, arriving, self.panel)
-            put_text(self.screen, leaving, self.panel)
-            self.screen.set_clip(None)
+        for caption, colour, x, y, alpha in sliding:
+            picture = get_font(custom_font(2), 50).render(caption, True, colour)
+            picture.set_alpha(alpha)
+            self.screen.blit(picture, (x, y))
 
 
 class About(Screen):

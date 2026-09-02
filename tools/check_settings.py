@@ -540,4 +540,24 @@ if was in on_the_way:
 if arrived != at_once:
     problems.append("доехавшее значение не совпало с поставленным сразу")
 
+# На переезде надписи целы. Сперва значение уезжало во всю колонку, а лишнее
+# обрезалось по её краям: у «д» и «р» отсекало выносные элементы, и в конце
+# пути они вставали обратно. Считаем, сколько места надпись занимает со
+# сдвигом: выйди она за колонку — её снова пришлось бы резать.
+print()
+print("=== надпись при листании никуда не упирается ===")
+
+widest = max((get_font(custom_font(2), 50).size(str(page.label(value)))[0], name, value)
+             for name in page.OPTIONS
+             for value in getattr(page, f"values_{name}"))
+
+room = page.ARROW_RIGHT - page.VALUE_COLUMN
+taken = widest[0] + page.VALUE_NUDGE
+
+print(f"  самая широкая подпись {widest[2]!r}: {widest[0]} px, со сдвигом {taken} "
+      f"из {room} отведённых")
+if taken > room:
+    problems.append(f"подпись {widest[2]!r} со сдвигом занимает {taken} из {room} — "
+                    f"её придётся резать")
+
 sys.exit(report("экран настроек", problems))
