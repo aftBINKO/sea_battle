@@ -465,6 +465,10 @@ class Achievements(Screen):
         self.show_row(self.row)
         self.glide.snap(self.row)
 
+    def repeat_spots(self):
+        """Галочки полосы прокрутки: зажатая листает, пока её держат"""
+        return self.scrollbar.up, self.scrollbar.down
+
     def update(self):
         """Подвинуть список к выбранной строке — раз в кадр.
 

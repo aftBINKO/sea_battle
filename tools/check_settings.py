@@ -13,7 +13,7 @@
 import os
 import sys
 
-from harness import HEIGHTS, WIDTHS, report, resize, start
+from harness import HEIGHTS, WIDTHS, Done, report, resize, set_events, start
 
 import pygame
 
@@ -484,12 +484,20 @@ import hashlib
 
 
 class Ticking:
-    """Часы, которые всегда отдают один и тот же кадр"""
+    """Часы, которые всегда отдают один и тот же кадр.
+
+    Ждать по-настоящему им незачем: проверка гонит кадры так быстро, как
+    получится, а времени в них должно быть столько, сколько было бы при
+    шестидесяти кадрах в секунду.
+    """
 
     def __init__(self, passed):
         self.passed = passed
 
     def get_time(self):
+        return self.passed
+
+    def tick(self, fps=0):
         return self.passed
 
 
@@ -559,5 +567,88 @@ print(f"  самая широкая подпись {widest[2]!r}: {widest[0]} px
 if taken > room:
     problems.append(f"подпись {widest[2]!r} со сдвигом занимает {taken} из {room} — "
                     f"её придётся резать")
+
+# Зажатая стрелка листает сама. Одиночное нажатие при этом остаётся
+# одиночным: без паузы перед первым повтором щелчок проскакивал бы сразу два
+# значения.
+#
+# Крутим настоящий цикл кадра, а не зовём повтор напрямую: первая редакция
+# этой проверки дёргала его сама и проходила даже тогда, когда цикл кадра
+# повтор не звал вовсе.
+print()
+print("=== зажатая стрелка листает, пока её держат ===")
+
+from data.python.screen import REPEAT_DELAY, REPEAT_RATE
+
+#: Кадр при шестидесяти в секунду
+TICK = 16
+
+#: Сколько длится обычное короткое нажатие. Числом, а не долей REPEAT_DELAY:
+#: возьми мы долю самой настройки — проверка подстроилась бы под любую паузу,
+#: даже под нулевую, и одиночное нажатие, проскакивающее два значения, прошло
+#: бы незамеченным.
+TAP = 200
+
+
+def hold_for(press, ms, release=True):
+    """Подержать стрелку столько миллисекунд и вернуть, сколько раз листнуло.
+
+    Экран крутится своим циклом: событие приходит один раз, дальше цикл сам
+    решает, повторять ли его. Часы подменяем — настоящие в стенде стоят.
+    """
+    page = Settings(canvas, 200, path)
+    page.tab = 1
+    page.clock = Ticking(TICK)
+
+    frames, seen = [0], []
+    _cycle = Settings.cycle
+
+    def counted(self, name, direction):
+        seen.append(name)
+        return _cycle(self, name, direction)
+
+    def events():
+        frames[0] += 1
+        if frames[0] == 1:
+            return [press]
+        if release and frames[0] == 2 + round(ms / TICK):
+            raise Done
+        if not release and frames[0] > 2 + round(ms / TICK):
+            raise Done
+
+        return []
+
+    set_events(events, "settings")
+    Settings.cycle = counted
+    try:
+        page.menu()
+    except (Done, SystemExit):
+        pass
+    finally:
+        Settings.cycle = _cycle
+
+    return len(seen)
+
+
+key = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0, unicode="")
+short = hold_for(key, TAP)
+long_hold = REPEAT_DELAY + 10 * REPEAT_RATE
+many = hold_for(key, long_hold)
+
+spot = Settings(canvas, 200, path)
+spot.tab = 1
+spot.build()
+by_mouse = hold_for(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                       pos=spot.arrows["right_volume"].center), long_hold)
+
+print(f"  клавиша: за {TAP} мс листнуло {short} раз, за {long_hold} мс — {many}")
+print(f"  экранная стрелка мышью: за {long_hold} мс листнуло {by_mouse} раз")
+
+if short != 1:
+    problems.append(f"за {TAP} мс листнуло {short} раз, ждали одно нажатие")
+if many < 8:
+    problems.append(f"за {long_hold} мс удержания листнуло всего {many} раз")
+if by_mouse < 8:
+    problems.append(f"экранная стрелка при удержании листнула {by_mouse} раз")
 
 sys.exit(report("экран настроек", problems))

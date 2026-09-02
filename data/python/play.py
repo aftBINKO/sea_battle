@@ -1099,6 +1099,10 @@ class Play(Screen):
         self.show_row(row)
         self.anchor = word
 
+    def repeat_spots(self):
+        """Галочки полосы прокрутки: зажатая листает, пока её держат"""
+        return self.scrollbar.up, self.scrollbar.down
+
     def update(self):
         """Подвинуть текст к выбранной строке — раз в кадр"""
         self.glide.step(self.row, self.clock.get_time())

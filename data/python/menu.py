@@ -274,6 +274,10 @@ class Menu(Screen):
         self.left_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
         self.right_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
 
+    def repeat_spots(self):
+        """Стрелки карусели: зажатая листает режимы, пока её держат"""
+        return self.left_arrow, self.right_arrow
+
     def update(self):
         """Довезти карусель до выбранной кнопки и разложить всё, что едет"""
         # Путь считаем от времени, а не от числа кадров: по 150 пикселей за
@@ -596,6 +600,10 @@ class Instruction(Screen):
         # и та же строка окажется в другом месте
         self.text.scroll_to(self.text.anchor)
         self.scrollbar.follow(self.text.row, len(self.text.lines), self.text.visible)
+
+    def repeat_spots(self):
+        """Галочки полосы прокрутки: зажатая листает, пока её держат"""
+        return self.scrollbar.up, self.scrollbar.down
 
     def update(self):
         """Подвинуть текст к выбранной строке — раз в кадр.

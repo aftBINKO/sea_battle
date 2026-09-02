@@ -18,6 +18,23 @@ CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 #: Клавиши, закрывающие экран
 CLOSE_KEYS = (pygame.K_ESCAPE,)
 
+#: Клавиши, которые повторяются, пока их держат: стрелки и листание
+#: страницами. Держат их именно ради повтора — листать список по одному
+#: нажатию на строку никто не станет.
+#:
+#: Список закрытый нарочно, а не «повторять всё подряд»: удержанный Enter
+#: жал бы кнопку без остановки — а это и «Применить», и «Начать новую игру», —
+#: а удержанный Esc закрыл бы разом и экран, и тот, что под ним.
+REPEAT_KEYS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT,
+               pygame.K_PAGEUP, pygame.K_PAGEDOWN)
+
+#: Сколько держать до первого повтора и как часто повторять потом — в
+#: миллисекундах. Числа привычные: примерно так ведут себя списки в системе.
+#: Пауза перед первым повтором нужна, чтобы одиночное нажатие не превращалось
+#: в два.
+REPEAT_DELAY = 400
+REPEAT_RATE = 55
+
 #: Крестик отмеряется от правого верхнего угла холста и стоит там на всех
 #: экранах. Расстановка и бой держали его выше и правее — из экрана в экран
 #: он прыгал, и мимо него промахивались.
@@ -48,6 +65,11 @@ class Screen:
         self.fps = fps
         self.size = design_size()
         self.clock = pygame.time.Clock()
+
+        #: Удерживаемая клавиша прокрутки и сколько её уже держат. Пока
+        #: держат — событие повторяется само, как в списках системы.
+        self.held = None
+        self.held_for = 0
 
         # Звук держим объектом: раньше каждый экран заводил свой, а иные
         # читали ogg заново на каждый клик. Из кэша — там ему заодно ставят
@@ -91,6 +113,65 @@ class Screen:
 
     def build(self):
         """Собрать заново всё, что зависит от размера холста"""
+
+    def repeat_spots(self):
+        """Что на экране повторяется, пока держат мышью.
+
+        По умолчанию — ничего: повторять всякое нажатие нельзя, под мышью
+        может оказаться «Применить» или «Начать новую игру». Экран называет
+        сам, какие стрелки для этого годятся.
+        """
+        return ()
+
+    def hold(self, event):
+        """Держат ли стрелку — клавишу или экранную, — или уже отпустили.
+
+        Сам повтор сюда не пускаем: он приходит тем же событием, и отсчёт
+        начинался бы заново с каждым разом — стрелка листала бы не раз в
+        полсотни миллисекунд, а раз в паузу перед первым повтором.
+        """
+        if getattr(event, "repeat", False):
+            return
+
+        if event.type == pygame.KEYDOWN and event.key in REPEAT_KEYS:
+            self.held, self.held_for = event, 0
+
+        elif event.type == pygame.KEYUP and self.held is not None \
+                and getattr(self.held, "key", None) == event.key:
+            self.held = None
+
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 \
+                and any(spot.collidepoint(event.pos)
+                        for spot in self.repeat_spots()):
+            self.held, self.held_for = event, 0
+
+        elif event.type == pygame.MOUSEBUTTONUP and self.held is not None \
+                and self.held.type == pygame.MOUSEBUTTONDOWN:
+            self.held = None
+
+    def repeated(self):
+        """События, которые набежали от удержанной клавиши за этот кадр.
+
+        Отдаём то же самое событие, что пришло от нажатия: экраны разбирают
+        его как обычно и о повторе ничего не знают.
+        """
+        if self.held is None:
+            return []
+
+        was, self.held_for = self.held_for, self.held_for + self.clock.get_time()
+        if self.held_for < REPEAT_DELAY:
+            return []
+
+        # Сколько повторов уложилось в этот кадр: при низкой частоте кадров
+        # их бывает больше одного, и терять их нельзя — иначе список поедет
+        # тем медленнее, чем реже кадры
+        since = max(was, REPEAT_DELAY) - REPEAT_DELAY
+        now = self.held_for - REPEAT_DELAY
+
+        again = pygame.event.Event(self.held.type,
+                                   dict(self.held.dict, repeat=True))
+
+        return [again] * (int(now // REPEAT_RATE) - int(since // REPEAT_RATE))
 
     def update(self):
         """Раз в кадр до разбора событий.
@@ -155,7 +236,7 @@ class Screen:
         while True:
             self.update()
 
-            for event in get_events():
+            for event in self.repeated() + get_events():
                 if event.type == pygame.QUIT:
                     terminate()
 
@@ -166,6 +247,7 @@ class Screen:
                     self.on_close(event)
                     return self.outcome
 
+                self.hold(event)
                 self.handle(event)
                 if self.done:
                     return self.outcome

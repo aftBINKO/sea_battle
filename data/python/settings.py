@@ -498,6 +498,10 @@ class Settings(Screen):
             if not glide.step(0, passed):
                 del self.sliding[name]
 
+    def repeat_spots(self):
+        """Стрелки значений: зажатая листает, пока её держат"""
+        return tuple(self.arrows.values())
+
     def adjustable(self, name):
         """Крутится ли строка. Разрешение спрашивают только в полноэкранном"""
         return name != "screensize" or self.chooses_size
@@ -1077,6 +1081,10 @@ class About(Screen):
                 return index + 1
 
         return 0
+
+    def repeat_spots(self):
+        """Галочки полосы прокрутки: зажатая листает, пока её держат"""
+        return self.scrollbar.up, self.scrollbar.down
 
     def update(self):
         """Подвинуть столбец к выбранной строке — раз в кадр"""
