@@ -473,4 +473,71 @@ for percent in (100, 40, 0):
     if got != (want, want):
         problems.append(f"на {percent}% громкость звука {got}, ждали {want}")
 
+# Значение настройки перелистывается с переездом, а не подменяется на месте.
+# Смотрим на сам кадр: сразу после листания он обязан отличаться и от того,
+# что было, и от того, что будет, — то есть значение в пути. Доехав, экран
+# должен совпасть с собранным на этом значении сразу.
+print()
+print("=== значение перелистывается с переездом ===")
+
+import hashlib
+
+
+class Ticking:
+    """Часы, которые всегда отдают один и тот же кадр"""
+
+    def __init__(self, passed):
+        self.passed = passed
+
+    def get_time(self):
+        return self.passed
+
+
+def canvas_mark():
+    """Отпечаток холста"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return hashlib.blake2b(pygame.image.tobytes(
+        canvas.subsurface((0, 0, 1366, 768)), "RGB"), digest_size=8).hexdigest()
+
+
+resize(1366, 768)
+set_values(os.path.join(path, "config.json"), {"screenmode": "fullscreen"})
+
+page = Settings(canvas, 200, path)
+page.tab = 1
+page.build()
+page.clock = Ticking(16)
+
+was = canvas_mark()
+page.cycle("fps", 1)
+
+on_the_way = [canvas_mark()]
+for _ in range(3):
+    page.update()
+    on_the_way.append(canvas_mark())
+
+for _ in range(60):
+    page.update()
+arrived = canvas_mark()
+
+# Собранный на этом же значении сразу — переезда там нет и в помине
+page = Settings(canvas, 200, path)
+page.tab = 1
+page.build()
+page.cycle("fps", 1)
+page.sliding.clear()
+at_once = canvas_mark()
+
+print(f"  кадров в пути {len(set(on_the_way))} из {len(on_the_way)}, "
+      f"доехал {'как надо' if arrived == at_once else 'не туда'}")
+
+if len(set(on_the_way)) != len(on_the_way):
+    problems.append("кадры переезда значения повторяются — оно подменяется на месте")
+if was in on_the_way:
+    problems.append("после листания кадр не изменился")
+if arrived != at_once:
+    problems.append("доехавшее значение не совпало с поставленным сразу")
+
 sys.exit(report("экран настроек", problems))

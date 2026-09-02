@@ -6,7 +6,7 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, scrolled_row, blit_text, laid_out, ARROW_SIZE, Button, CONTENT_WIDTH, \
+    draw_arrow, scrolled_row, blit_text, laid_out, Glide, ARROW_SIZE, Button, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
@@ -68,12 +68,6 @@ TITLE_RADIUS = 12
 
 CAROUSEL_FRAME = (255, 255, 0)
 CAROUSEL_BORDER = 1
-
-#: Скорость карусели в пикселях за секунду. Раньше она ехала на 150 пикселей
-#: за кадр: при 120 кадрах вчетверо быстрее, чем при 30. Столько же и выходит
-#: при шестидесяти — привычная скорость сохранена, но теперь она одна на все
-#: частоты.
-CAROUSEL_SPEED = 9000
 
 
 def band_surface(width):
@@ -268,6 +262,12 @@ class Menu(Screen):
             create_sprite(self.title_sprite, picture, 0, 0, self.sprites)
 
         #: Карусель едет к позиции выбранной кнопки; x — где она сейчас
+        #: Где карусель стоит сейчас — в кнопках, дробным. Догоняет self.n
+        #: тем же переездом, каким едут списки и текст: своя скорость у неё
+        #: была линейной и укладывалась в тридцать миллисекунд, то есть на
+        #: тридцати кадрах в секунду весь путь проходил за один кадр —
+        #: анимации не было видно вовсе.
+        self.travel = Glide(self.n)
         self.x = CAROUSEL_STEP * self.n
 
         #: Стрелки прокрутки по бокам выреза
@@ -278,10 +278,8 @@ class Menu(Screen):
         """Довезти карусель до выбранной кнопки и разложить всё, что едет"""
         # Путь считаем от времени, а не от числа кадров: по 150 пикселей за
         # кадр карусель на 120 кадрах приезжала вчетверо быстрее, чем на 30
-        target = CAROUSEL_STEP * self.n
-        if self.x != target:
-            step = CAROUSEL_SPEED * self.clock.get_time() / 1000
-            self.x += min(step, abs(target - self.x)) * (1 if target > self.x else -1)
+        self.travel.step(self.n, self.clock.get_time())
+        self.x = self.travel.at * CAROUSEL_STEP
 
         band_y = self.size[1] - tuned(self.size[1], 200, 300)
         left = self.size[0] / 2 - CAROUSEL_WIDTH / 2 - self.x

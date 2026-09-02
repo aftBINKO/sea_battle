@@ -55,6 +55,12 @@ class Settings(Screen):
     ARROW_LEFT = 350
     ARROW_RIGHT = 800
 
+    #: На сколько значение уезжает при листании — во всю свою колонку, от её
+    #: начала до правой стрелки. Меньше нельзя: уезжающее и приезжающее шли бы
+    #: внахлёст посреди строки. Само движение обрезается по этой же колонке,
+    #: поэтому за её края ничего не выходит — как кнопки карусели за вырез.
+    VALUE_TRAVEL = ARROW_RIGHT - VALUE_COLUMN
+
     #: Первая строка раздела и шаг между строками. Это предпочтительные
     #: значения: `build` кладёт настоящие в `top` и `step`, и на низком холсте
     #: шаг выходит меньше. Строки стоят на месте при любой высоте, а опасная
@@ -172,6 +178,12 @@ class Settings(Screen):
 
         #: Раздел под мышью; открытый и без того белый с чертой
         self.pointed_tab = None
+
+        #: Значения, которые сейчас переезжают: имя настройки -> куда едем,
+        #: в какую сторону и что уезжает. Листаются они по кругу, поэтому
+        #: ехать по номеру нельзя: с последнего на первый номер прыгает через
+        #: весь список, а на экране это шаг вправо, как и всякий другой.
+        self.sliding = {}
 
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
@@ -462,8 +474,21 @@ class Settings(Screen):
         Имя не step: так уже назван шаг между строками настроек.
         """
         values = getattr(self, f"values_{name}")
+        leaving = self.texts()[name][1]
+
         setattr(self, f"value_{name}",
                 (getattr(self, f"value_{name}") + direction) % len(values))
+
+        # Новое значение выезжает с той стороны, куда листаем, старое уходит
+        # в противоположную. Доля пути — от единицы к нулю.
+        self.sliding[name] = (Glide(1), direction, leaving)
+
+    def update(self):
+        """Подвинуть переезжающие значения — раз в кадр"""
+        passed = self.clock.get_time()
+        for name, (glide, direction, leaving) in list(self.sliding.items()):
+            if not glide.step(0, passed):
+                del self.sliding[name]
 
     def adjustable(self, name):
         """Крутится ли строка. Разрешение спрашивают только в полноэкранном"""
@@ -757,15 +782,32 @@ class Settings(Screen):
             f"Версия конфигурационного файла: {self.version}", True, grey)
         self.screen.blit(version, version.get_rect(midleft=self.version_spot))
 
-        text = [["Настройки", white, 50, 50, 50, 1]]
+        text, sliding = [["Настройки", white, 50, 50, 50, 1]], []
 
         for index, name in enumerate(self.shown()):
             caption, value, caption_color, value_color = rows[name]
 
             text.append([caption, self.caption_colour(index, name, caption_color),
                          self.rows_x, self.row(index) + self.text_top[1], 50, 1])
-            text.append([value, value_color, self.rows_x + self.VALUE_COLUMN,
-                         self.row(index) + self.text_top[2], 50, 2])
+            # Значение на переезде рисуем дважды: приезжающее и уезжающее.
+            # Обрезаем по колонке значений, иначе они наползли бы на подпись
+            # слева и на стрелку справа.
+            at = self.rows_x + self.VALUE_COLUMN
+            top = self.row(index) + self.text_top[2]
+            slide = self.sliding.get(name)
+
+            if slide is None:
+                text.append([value, value_color, at, top, 50, 2])
+                continue
+
+            glide, direction, leaving = slide
+            shift = round(glide.at * self.VALUE_TRAVEL) * direction
+
+            sliding.append((pygame.Rect(at, self.row(index),
+                                        self.VALUE_TRAVEL, self.step),
+                            [value, value_color, at + shift, top, 50, 2],
+                            [leaving, value_color,
+                             at + shift - direction * self.VALUE_TRAVEL, top, 50, 2]))
 
         # Полоса разделов: открытый белый и подчёркнут, закрытый серый, а
         # закрытый под указателем — жёлтый. Без этого по нему не видно, что
@@ -782,6 +824,12 @@ class Settings(Screen):
 
         for i in text:
             put_text(self.screen, i, self.panel)
+
+        for column, arriving, leaving in sliding:
+            self.screen.set_clip(column)
+            put_text(self.screen, arriving, self.panel)
+            put_text(self.screen, leaving, self.panel)
+            self.screen.set_clip(None)
 
 
 class About(Screen):
