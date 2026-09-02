@@ -819,25 +819,42 @@ def frame():
         canvas.subsurface((0, 0, 1366, 768)), "RGB"), digest_size=8).hexdigest()
 
 
-def move(page, passed):
-    """Кадровый ход экрана — у текстовых он живёт в TextScroll"""
-    if hasattr(page, "text") and hasattr(page.text, "move"):
-        page.text.move(passed)
-    else:
-        page.glide.step(page.row, passed)
+class Ticking:
+    """Часы, которые всегда отдают один и тот же кадр.
 
-    if hasattr(page, "offset"):
-        page.offset = page.top - page.glide.at * page.size_text
+    Настоящие в стенде стоят: `tick` им никто не зовёт, и `get_time` отдаёт
+    ноль — экран бы не сдвинулся ни на пиксель.
+    """
+
+    def __init__(self, passed):
+        self.passed = passed
+
+    def get_time(self):
+        return self.passed
+
+
+def move(page, passed):
+    """Провернуть кадр так же, как это делает цикл каркаса.
+
+    Именно `update` экрана, а не сам переезд: рывок ползунка жил не в нём, а
+    в том, что показ и полоса обновляются в разных местах. Дёргая переезд
+    напрямую, проверка этого не увидела бы — и первая её редакция не видела.
+    """
+    page.clock = Ticking(passed)
+    page.update()
 
 
 def snap(page, row):
-    """Поставить экран на строку без переезда — как после пересборки"""
+    """Поставить экран на строку без переезда — как после пересборки.
+
+    Показ ставим до того, как провернём кадр: полоса прокрутки спрашивает
+    место показа, и сделай мы наоборот — она запомнила бы прежнее.
+    """
     page.show_row(row)
     (page.text.glide if hasattr(page, "text") and hasattr(page.text, "glide")
      else page.glide).snap(row)
 
-    if hasattr(page, "offset"):
-        page.offset = page.top - row * page.size_text
+    move(page, 0)
 
 
 SCREENS = (("достижения", lambda: Achievements(canvas, 200, path)),
@@ -872,6 +889,38 @@ for title, make in SCREENS:
 
     print(f"  {title}: кадров в пути {len(set(moving))} из {len(moving)}, "
           f"доехал {'как надо' if arrived == at_once else 'не туда'}")
+    problems.extend(f"{title}: {line}" for line in bad)
+
+# Ползунок и текст не забегают вперёд. Рывок случается ровно на том кадре,
+# где пришло событие: если сказать полосе не «где список сейчас», а «куда он
+# поедет», ползунок прыгнет на цель и следующим кадром вернётся в путь. Ловим
+# это тем, что место показа обязано двигаться в одну сторону — от того, где
+# было, к тому, куда едет, — и ни разу не перескочить цель.
+print()
+print("=== ползунок не забегает вперёд списка ===")
+
+for title, make in SCREENS:
+    page = make()
+    page.build()
+
+    where = [page.scrollbar.thumb().y]
+    for frame in range(8):
+        move(page, FRAME)
+        if frame == 0:
+            page.show_row(3)          # событие приходит посреди кадров
+        where.append(page.scrollbar.thumb().y)
+
+    snap(page, 3)
+    target = page.scrollbar.thumb().y
+
+    bad = []
+    if where != sorted(where):
+        bad.append(f"ползунок ходит туда-обратно: {where}")
+    if max(where) > target:
+        bad.append(f"ползунок забежал за цель: {max(where)} против {target}")
+
+    print(f"  {title}: ползунок шёл {where[0]} -> {where[-1]}, цель {target}"
+          f"{' — ' + '; '.join(bad) if bad else ''}")
     problems.extend(f"{title}: {line}" for line in bad)
 
 # Путь за одно и то же время одинаков при любой частоте кадров

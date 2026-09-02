@@ -1028,8 +1028,12 @@ class About(Screen):
 
     def show_row(self, row):
         """Поставить эту строку первой видимой, не выходя за края столбца"""
+        # Полосе говорим, где столбец сейчас, а не куда он поедет: скажи мы
+        # цель, ползунок прыгнул бы туда на этом кадре и вернулся бы в
+        # путь на следующем — это и читается как дёрганье
         self.row = min(max(row, 0), self.last_row())
-        self.scrollbar.follow(self.row, len(self.lines), self.visible)
+        self.scrollbar.follow(self.row, len(self.lines), self.visible,
+                              shown=self.glide.at)
 
     def step(self, row):
         """Перейти на эту строку и щёлкнуть, если сдвинулись"""

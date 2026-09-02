@@ -998,6 +998,10 @@ class Play(Screen):
 
         self.wrap()
 
+        # Место текста ведёт переезд, а он после пересборки стоит на строке:
+        # другая ширина разложит текст иначе, доезжать неоткуда
+        self.offset = self.top - self.glide.at * self.size_text
+
         # Полоса прокрутки в правом поле окна задания. Место под неё в строке
         # отводится всегда, а показывается она, только когда текст не
         # помещается: иначе перенос зависел бы от того, нужна ли полоса, а
@@ -1105,9 +1109,14 @@ class Play(Screen):
     def show_row(self, row):
         """Поставить эту строку первой видимой, не выходя за края текста"""
         self.row = min(max(row, 0), max(0, len(self.wrapped) - self.lines))
-        self.offset = self.top - self.row * self.size_text
         self.anchor = self.starts[self.row]
-        self.scrollbar.follow(self.row, len(self.wrapped), self.lines)
+
+        # Ни место текста, ни ползунок отсюда не двигаем: их ведёт переезд, и
+        # новую строку они догонят сами. Запиши мы сюда доехавшее положение —
+        # на этом кадре показалась бы цель, а на следующем всё вернулось бы в
+        # путь; это и читается как рывок.
+        self.scrollbar.follow(self.row, len(self.wrapped), self.lines,
+                              shown=self.glide.at)
 
     def scroll(self, step):
         """Прокрутить текст задания на строку"""

@@ -612,7 +612,11 @@ class Instruction(Screen):
     def show_row(self, row):
         """Поставить эту строку первой видимой"""
         self.text.show_row(row)
-        self.scrollbar.follow(self.text.row, len(self.text.lines), self.text.visible)
+        # Полосе говорим, где текст сейчас, а не куда он поедет: скажи мы
+        # цель, ползунок прыгнул бы туда на этом кадре и вернулся бы в
+        # путь на следующем — это и читается как дёрганье
+        self.scrollbar.follow(self.text.row, len(self.text.lines),
+                              self.text.visible, shown=self.text.glide.at)
 
     def step(self, row):
         """Перейти на эту строку и щёлкнуть, если сдвинулись.
