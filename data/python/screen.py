@@ -41,6 +41,28 @@ REPEAT_RATE = 55
 CLOSE_OFFSET = (100, 50)
 
 
+class HeldQuiet:
+    """Щелчок, который молчит, пока стрелку держат.
+
+    Первое нажатие слышно, повторы — нет: щелчок на каждый шаг удержания
+    складывается сам с собой и превращается в треск. Ровно поэтому молчит и
+    колесо мыши, где зубцы идут так же часто.
+
+    Обёртка, а не проверка на местах: щёлкают полтора десятка мест в пяти
+    экранах, и каждому пришлось бы объяснять, откуда пришло событие.
+    """
+
+    def __init__(self, sound, owner):
+        self.sound, self.owner = sound, owner
+
+    def play(self):
+        if not self.owner.repeating:
+            self.sound.play()
+
+    def __getattr__(self, name):
+        return getattr(self.sound, name)
+
+
 class Screen:
     """Экран с крестиком в углу.
 
@@ -71,10 +93,13 @@ class Screen:
         self.held = None
         self.held_for = 0
 
+        #: Разбирается ли сейчас повтор удержания. По нему молчит щелчок.
+        self.repeating = False
+
         # Звук держим объектом: раньше каждый экран заводил свой, а иные
         # читали ogg заново на каждый клик. Из кэша — там ему заодно ставят
         # общую громкость игры
-        self.sound = get_sound(CLICK)
+        self.sound = HeldQuiet(get_sound(CLICK), self)
 
         self.sprites = pygame.sprite.Group()
         self.close_button = None
@@ -237,6 +262,10 @@ class Screen:
             self.update()
 
             for event in self.repeated() + get_events():
+                # Повтор разбираем молча: щелчок на каждый шаг удержания
+                # слился бы в треск
+                self.repeating = getattr(event, "repeat", False)
+
                 if event.type == pygame.QUIT:
                     terminate()
 

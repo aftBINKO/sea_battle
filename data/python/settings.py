@@ -590,14 +590,14 @@ class Settings(Screen):
         # Щёлкаем только если правда покрутилось: на упоре щелчок означал бы,
         # что что-то произошло, — а не произошло ничего
         if self.cycle(name, direction, wrap) and sound:
-            play_sound(self.click)
+            self.sound.play()
 
     def open_tab(self, index):
         """Открыть раздел; строки в нём другие, поэтому экран собирается заново"""
         if index == self.tab or not 0 <= index < len(self.TABS):
             return
 
-        play_sound(self.click)
+        self.sound.play()
         self.tab = index
         self.cursor = 0
         self.hover = None  # стрелка под мышью осталась в закрытом разделе
@@ -626,7 +626,7 @@ class Settings(Screen):
         листаются только на отдельное нажатие.
         """
         if key in (pygame.K_UP, pygame.K_DOWN):
-            play_sound(self.click)
+            self.sound.play()
             self.cursor = self.next_row(1 if key == pygame.K_DOWN else -1)
 
         elif key in (pygame.K_LEFT, pygame.K_RIGHT):
@@ -681,7 +681,7 @@ class Settings(Screen):
             if name is not None:
                 repeat = getattr(event, "repeat", False)
                 if self.cycle(name, direction, wrap=not repeat):
-                    play_sound(self.click)
+                    self.sound.play()
 
             elif self.developers.hit(event.pos):
                 play_sound(self.enter)
@@ -1051,7 +1051,7 @@ class About(Screen):
     def on_close(self, event):
         """Крестик щёлкает, Esc выходит молча — так было и раньше"""
         if event.type == pygame.MOUSEBUTTONDOWN:
-            play_sound(self.click)
+            self.sound.play()
 
     def compose(self):
         """Отрисовать строки титров и посчитать, сколько их видно разом.

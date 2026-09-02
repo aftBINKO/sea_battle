@@ -182,18 +182,15 @@ def click(position, button=1):
 
 
 # Колесо крутит молча: щелчок на каждый зубец складывался в треск, стоило
-# покрутить быстро. Стрелки и клавиатура щёлкают по-прежнему
+# покрутить быстро. Стрелки и клавиатура щёлкают по-прежнему.
+#
+# Считаем по самому звуку экрана, а не по `play_sound`: щелчок идёт через
+# общий объект, который умеет молчать на повторах удержания, и подмена
+# модульной функции его больше не видит.
 played = []
-settings_module = sys.modules[Settings.__module__]
-_play_sound = settings_module.play_sound
-
-
-def counting_sound(name, _original=_play_sound):
-    played.append(name)
-    return _original(name)
-
-
-settings_module.play_sound = counting_sound
+_sound = page.sound
+page.sound = type("Счётчик", (), {
+    "play": lambda self: played.append("клик")})()
 
 # Колесо крутит ту строку, на которой стоит курсор, и молчит мимо строк.
 # Ставим громкость в середину списка: с краю значения идут по кругу
@@ -221,7 +218,7 @@ if by_wheel:
 if not by_key:
     problems.append("стрелка клавиатуры не щёлкнула")
 
-settings_module.play_sound = _play_sound
+page.sound = _sound
 
 # Подсветка: подпись строки под курсором жёлтая, чужие — своего цвета
 page.cursor = page.shown().index("fps")
@@ -691,6 +688,49 @@ def volume_after(start, key, ms):
 
 #: Сколько держать, чтобы наверняка дойти до края списка громкости
 LONG = 3000
+
+# Щёлкает только первое нажатие. Щелчок на каждый шаг удержания слился бы в
+# треск — ровно поэтому молчит и колесо мыши.
+print()
+print("=== удержание щёлкает один раз ===")
+
+set_values(os.path.join(path, "config.json"),
+           {"screenmode": "fullscreen", "volume": 0})
+
+page = Settings(canvas, 200, path)
+page.tab = 1
+page.clock = Ticking(TICK)
+page.cursor = page.shown().index("volume")
+
+heard = [0]
+page.sound.sound = type("Звук", (), {
+    "play": lambda self: heard.__setitem__(0, heard[0] + 1)})()
+
+frames = [0]
+press = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RIGHT, mod=0, unicode="")
+
+
+def held_events():
+    frames[0] += 1
+    if frames[0] == 1:
+        return [press]
+    if frames[0] > 2 + round(LONG / TICK):
+        raise Done
+
+    return []
+
+
+set_events(held_events, "settings")
+try:
+    page.menu()
+except (Done, SystemExit):
+    pass
+
+print(f"  громкость дошла до {page.values_volume[page.value_volume]}%, "
+      f"щелчков {heard[0]}")
+
+if heard[0] != 1:
+    problems.append(f"за удержание щёлкнуло {heard[0]} раз, ждали один")
 
 edges = {
     "держим вправо от 0": (volume_after(0, pygame.K_RIGHT, LONG), 100),
