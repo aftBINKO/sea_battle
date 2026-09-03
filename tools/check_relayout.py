@@ -15,6 +15,7 @@ from harness import TICK, Done, Ticking, report, resize, set_events, start
 import pygame
 
 from data.python import window
+from data.python import draw as drawing
 from data.python import custom_map, play
 from data.python.custom_map import SHIP_TOO_CLOSE
 from data.python.draw import (mark_glyph, CELL_POINTED, HIGHLIGHT, MARK_BOT,
@@ -1285,6 +1286,139 @@ if len(solid.get("после растягивания") or []) != 1:
     problems.append(f"после пересборки курсор на {solid.get('после растягивания')}, "
                     f"ждали одну клетку под мышью")
 
+
+
+# --- отметка выстрела наплывает --------------------------------------------
+
+# Отметка не возникает готовой, а приходит крупнее клетки и садится в неё —
+# как печать, которую прижали. Меряем по самому кадру и по тому, что на нём
+# поменялось: цвет отметки для этого знать не нужно, а размер её чернил —
+# ровно то, что игрок и видит.
+print()
+print("=== отметка выстрела наплывает ===")
+
+pop = {"кадры": [], "клетка": None}
+
+
+def changed_box(before, room):
+    """Габарит того, что поменялось на этом куске холста"""
+    now = canvas.subsurface(room)
+    spots = [(x, y) for x in range(room.width) for y in range(room.height)
+             if before.get_at((x, y))[:3] != now.get_at((x, y))[:3]]
+
+    if not spots:
+        return None
+
+    xs, ys = [spot[0] for spot in spots], [spot[1] for spot in spots]
+
+    return (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
+
+
+def pop_events():
+    """Стреляем по длинному кораблю и смотрим на отметку кадр за кадром"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - 1
+
+    if step == WARM:
+        game.clock = Ticking(TICK)
+
+        # Целимся в середину длинного корабля: однопалубный утонет с первого
+        # выстрела, и вокруг него разом откроется кольцо отметок
+        long = max(game.battle.ship_cells_bot, key=len)
+        cell = next(one for one in game.all_sprites_2
+                    if one.pos == tuple(long[len(long) // 2]))
+
+        pop["клетка"] = cell
+        pop["место"] = pygame.Rect(0, 0, 200, 200)
+        pop["место"].center = cell.rect.center
+        pop["до"] = canvas.subsurface(pop["место"]).copy()
+
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=cell.rect.center,
+                                   button=1)]
+
+    if WARM < step <= WARM + 6:
+        pop["кадры"].append(changed_box(pop["до"], pop["место"]))
+        return []
+
+    if step == WARM + 7:
+        for _ in range(400):
+            game.move_lit(TICK)
+
+        game.paint()
+        pop["доехало"] = changed_box(pop["до"], pop["место"])
+        raise Done
+
+    return []
+
+
+holder.clear()
+frame[0] = 0
+set_events(pop_events, "play")
+resize(1366)
+
+try:
+    Battle(canvas, 200, path, 300, 3, False, None, "Тест")
+except (Done, SystemExit):
+    pass
+
+# И с выключенными анимациями наплыва нет вовсе. Проверяем саму отрисовку, а
+# не то, кто заводит наплыв: отметка бота рождается прямо в ней, и запрети мы
+# наплыв только там, где его заводят, она мигнула бы крупной ровно на один
+# кадр — до того, как его успеют погасить.
+game = holder["self"]
+game.battle.popping = [pop["клетка"]]
+pop["клетка"].pop.snap(1)
+
+game.paint()
+lively = canvas.subsurface(pop["место"]).copy()
+
+drawing.set_motion(False)
+game.paint()
+quiet = canvas.subsurface(pop["место"]).copy()
+drawing.set_motion(True)
+
+game.battle.popping = []
+pop["клетка"].pop.snap(0)
+game.paint()
+plain = canvas.subsurface(pop["место"]).copy()
+
+def same(one, other):
+    return pygame.image.tobytes(one, "RGB") == pygame.image.tobytes(other, "RGB")
+
+print(f"  с анимациями наплыв {'виден' if not same(lively, plain) else 'НЕ ВИДЕН'}, "
+      f"без них {'нет' if same(quiet, plain) else 'ВСЁ РАВНО ЕСТЬ'}")
+
+if same(lively, plain):
+    problems.append("наплыв не доезжает до кадра: с ним и без него одно и то же")
+if not same(quiet, plain):
+    problems.append("выключенные анимации не гасят наплыв отметки")
+
+steps, arrived = pop["кадры"], pop.get("доехало")
+side = pop["клетка"].rect.width if pop["клетка"] is not None else 0
+
+
+print(f"  клетка {side}, отметка по кадрам {steps}, доехала до {arrived}")
+
+if None in steps or arrived is None:
+    problems.append(f"отметки на кадре не нашлось: {steps}, доехало {arrived}")
+elif arrived[0] > side or arrived[1] > side:
+    problems.append(f"доехав, отметка {arrived} больше клетки {side}")
+else:
+    # Приходит крупнее клетки и уменьшается — кадр за кадром, ни разу не
+    # прибавив
+    if steps[0][0] <= side:
+        problems.append(f"отметка пришла размером {steps[0]} при клетке {side} — "
+                        f"наплыва нет")
+    if any(later[0] > earlier[0] for earlier, later in zip(steps, steps[1:])):
+        problems.append(f"отметка на наплыве растёт: {steps}")
+    if len({box[0] for box in steps}) < len(steps) - 1:
+        problems.append(f"отметка стоит на месте, а не наплывает: {steps}")
 
 
 # Две партии не мешают друг другу: ход боя лежит в объекте, а не переменными

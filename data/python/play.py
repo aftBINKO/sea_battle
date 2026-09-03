@@ -65,6 +65,11 @@ class Battle:
         #: Отметки попаданий бота по полю игрока
         self.bot_hit_group = pg.sprite.Group()
 
+        #: Отметки, которые сейчас наплывают. Держим списком, а не спрашиваем
+        #: каждую из двух сотен клеток в каждом кадре: наплывают разом одна-
+        #: две, а остальные стоят.
+        self.popping = []
+
         #: Чётный ход — стреляет игрок, нечётный — бот
         self.turn = 0
 
@@ -175,11 +180,16 @@ class Bot:
 
 
 class HitMark(pg.sprite.Sprite):
-    def __init__(self, rect, size, x, y, *op):
+    def __init__(self, battle, rect, size, x, y, *op):
         super().__init__(*op)
 
         self.pos = rect
         self.size = size
+
+        #: Сколько наплыва осталось: от единицы к нулю. Отметка появляется
+        #: крупнее клетки и садится в неё — как печать, которую прижали
+        self.pop = Glide(1)
+        battle.popping.append(self)
 
         # Рисуем сразу в размер клетки: картинка была в сотню пикселей, и
         # её растягивали вниз при каждой пересборке доски
@@ -187,6 +197,15 @@ class HitMark(pg.sprite.Sprite):
         self.rect = self.image.get_rect()
         self.rect.x = x + 6
         self.rect.y = y + 6
+
+    def settle(self):
+        """Показать отметку сразу — без наплыва"""
+        self.pop.snap(0)
+
+
+#: Насколько отметка крупнее клетки в начале наплыва. Больше половины: на
+#: трети наплыв читается как дрожание, а не как удар.
+MARK_POP = 0.6
 
 
 #: Зачем клетку обновляют. Раньше это были числа 0, 1, 20 и 30 без пояснений.
@@ -215,6 +234,24 @@ class Cell(pg.sprite.Sprite):
         #: Указатель стоит на этой клетке
         self.pointed = False
 
+        #: Сколько наплыва осталось у отметки на этой клетке
+        self.pop = Glide(0)
+
+    def stamp(self, image):
+        """Поставить отметку выстрела — с наплывом.
+
+        Отдельно от простой подмены картинки: подсветка под указателем и
+        восстановление отметок после пересборки поля меняют её без всякого
+        наплыва — там ничего не случилось, там просто перерисовали.
+        """
+        self.image = image
+        self.pop.snap(1)
+        self.battle.popping.append(self)
+
+    def settle(self):
+        """Показать отметку сразу — без наплыва"""
+        self.pop.snap(0)
+
     def point(self, position):
         """Клетка под указателем — серая; обстрелянную не трогаем.
 
@@ -240,38 +277,38 @@ class Cell(pg.sprite.Sprite):
         elif mode == BOT_SHOT:
             if self.pos == event:
                 if board[event[1]][event[0]] == 1:
-                    HitMark(self.pos, self.size, self.rect.x, self.rect.y,
+                    HitMark(state, self.pos, self.size, self.rect.x, self.rect.y,
                             state.bot_hit_group)
                     state.hits_by_bot += 1
 
                 else:
-                    self.image = pg.transform.scale(Cell.miss_image,
-                                                    (self.size - 1, self.size - 1))
+                    self.stamp(pg.transform.scale(Cell.miss_image,
+                                                  (self.size - 1, self.size - 1)))
                     state.turn += 1
 
         elif mode == AROUND_OWN:
             for cell in event:
                 if self.pos == cell:
-                    self.image = pg.transform.scale(Cell.miss_image,
-                                                    (self.size - 1, self.size - 1))
+                    self.stamp(pg.transform.scale(Cell.miss_image,
+                                                  (self.size - 1, self.size - 1)))
                     state.marked_player.append(self.pos)
 
         elif mode == AROUND_ENEMY:
             for cell in event:
                 if self.pos == cell:
-                    self.image = pg.transform.scale(Cell.miss_image,
-                                                    (self.size - 1, self.size - 1))
+                    self.stamp(pg.transform.scale(Cell.miss_image,
+                                                  (self.size - 1, self.size - 1)))
                     state.open_cell_player.append(self.pos)
 
         else:
             if event.type == pg.MOUSEBUTTONDOWN and event.button == 1 and self.rect.collidepoint(
                     event.pos) and self.pos not in state.open_cell_player:
                 if board[self.pos[1]][self.pos[0]] == 1:
-                    self.image = mark_glyph(MARK_HIT, self.size - 1)
+                    self.stamp(mark_glyph(MARK_HIT, self.size - 1))
                     state.hits_by_player += 1
                 else:
-                    self.image = pg.transform.scale(Cell.miss_image,
-                                                    (self.size - 1, self.size - 1))
+                    self.stamp(pg.transform.scale(Cell.miss_image,
+                                                  (self.size - 1, self.size - 1)))
                     state.turn += 1
                 state.open_cell_player.append(self.pos)
 
@@ -629,8 +666,8 @@ class PlayWithBot(Screen):
                 continue
 
             if self.board[cell.pos[1]][cell.pos[0]] == 1:
-                HitMark(cell.pos, cell.size, cell.rect.x, cell.rect.y,
-                            self.battle.bot_hit_group)
+                HitMark(self.battle, cell.pos, cell.size, cell.rect.x, cell.rect.y,
+                        self.battle.bot_hit_group).settle()
             else:
                 cell.image = pg.transform.scale(Cell.miss_image,
                                                 (cell.size - 1, cell.size - 1))
@@ -644,6 +681,10 @@ class PlayWithBot(Screen):
             cell.image = (mark_glyph(MARK_HIT, cell.size - 1) if hit
                           else pg.transform.scale(Cell.miss_image,
                                                   (cell.size - 1, cell.size - 1)))
+
+        # Отметки на пересобранном поле уже стоят: они не случились только
+        # что, а пережили растягивание окна — наплывать им незачем
+        del self.battle.popping[:]
 
         # Клетки собраны заново, а мышь за это время не двигалась: событий,
         # по которым курсор находит себя, не будет до первого её движения.
@@ -708,6 +749,35 @@ class PlayWithBot(Screen):
         if aimed and len(self.battle.open_cell_player) > before:
             self.sound.play()
 
+    def move_lit(self, passed):
+        """Крестик, кнопки — и отметки, которые ещё наплывают"""
+        super().move_lit(passed)
+
+        self.battle.popping = [mark for mark in self.battle.popping
+                               if mark.pop.step(0, passed)]
+
+    def paint_pops(self):
+        """Наплывающие отметки — поверх всего, что на полях.
+
+        Крупная отметка вылезает за свою клетку, и рисовать её надо после
+        соседних: иначе они срезали бы ей края.
+
+        Выключенные анимации гасит одно это место. Отметка бота рождается
+        прямо в отрисовке, и запрети мы наплыв только там, где его заводят,
+        она всё равно мигнула бы крупной ровно на один кадр — до того, как
+        его успеют погасить.
+        """
+        if not moving():
+            return
+
+        for mark in self.battle.popping:
+            grown = 1 + MARK_POP * mark.pop.at
+            image = pg.transform.smoothscale(
+                mark.image, (round(mark.rect.width * grown),
+                             round(mark.rect.height * grown)))
+
+            self.screen.blit(image, image.get_rect(center=mark.rect.center))
+
     def bot_turn(self):
         """Ход бота и проверка победы — вне разбора событий.
 
@@ -767,6 +837,7 @@ class PlayWithBot(Screen):
         self.sprites.draw(self.screen)
         self.ships.draw(self.screen)
         self.battle.bot_hit_group.draw(self.screen)
+        self.paint_pops()
 
     def active_board(self):
         """Поле, по которому сейчас ходят; None — ходить больше некому.
