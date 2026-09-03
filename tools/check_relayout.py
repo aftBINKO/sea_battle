@@ -10,7 +10,7 @@
 import random
 import sys
 
-from harness import Done, report, resize, set_events, start
+from harness import TICK, Done, Ticking, report, resize, set_events, start
 
 import pygame
 
@@ -406,7 +406,9 @@ import hashlib
 
 FLYING = 6
 
-#: Часы каркаса первые кадры отдают ноль — до них ничего не движется
+#: Кадров на разгон. Настоящие часы каркаса первые кадры отдают ноль, а
+#: два кадра подряд успевают уложиться в одну миллисекунду — и тогда
+#: между ними ничего не движется. Дальше ставим свои, ровные
 WARM = 3
 
 
@@ -431,6 +433,7 @@ def shuffle_events():
     step = frame[0] - 1
 
     if step == WARM:
+        game.clock = Ticking(TICK)
         return [pygame.event.Event(pygame.MOUSEBUTTONDOWN,
                                    pos=game.shuffle_button.center, button=1)]
 
@@ -545,6 +548,7 @@ def spin_events():
     middle = game.board_area.center
 
     if step == WARM:
+        game.clock = Ticking(TICK)
         ship = max(game.placement.ship_group, key=lambda one: one.length)
         held["ship"] = ship
         return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=ship.rect.center,
