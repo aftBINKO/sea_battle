@@ -11,7 +11,7 @@ import pygame
 
 from .window import terminate, present, get_events, design_size
 from .assets import get_sound
-from .draw import close_mark, put_sprite, Glow, HIGHLIGHT
+from .draw import close_mark, put_sprite, Button, Glow, HIGHLIGHT
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
@@ -127,6 +127,46 @@ class Screen:
         """Запомнить, стоит ли мышь на крестике"""
         if self.close_button is not None:
             self.close_hover = bool(self.close_button.rect.collidepoint(position))
+
+    def own_buttons(self):
+        """Кнопки экрана — все, какие он держит в своих полях.
+
+        Спрашиваем поля, а не список, который экран ведёт руками: кнопок в
+        игре полтора десятка, они лежат где придётся — карусель держит их
+        списком, титулы ключами словаря, — и забудь кто-то дописать новую
+        в такой список, она одна на экране осталась бы мигать.
+
+        Одну и ту же кнопку отдаём один раз: экраны держат их и полем, и
+        строкой рядом — «Восстановить настройки» лежит в двух местах сразу,
+        — а кнопка, подвинутая дважды за кадр, наливалась бы вдвое быстрее
+        соседней.
+        """
+        seen = {}
+        for value in list(vars(self).values()):
+            found = ()
+            if isinstance(value, Button):
+                found = (value,)
+            elif isinstance(value, dict):
+                found = [item for pair in value.items() for item in pair
+                         if isinstance(item, Button)]
+            elif isinstance(value, (list, tuple, set)):
+                found = [item for item in value if isinstance(item, Button)]
+
+            seen.update((id(button), button) for button in found)
+
+        return seen.values()
+
+    def move_lit(self, passed):
+        """Подвинуть подсветку всего, на чём может стоять мышь.
+
+        Зовётся после разбора событий, а не до: мышь могла наехать прямо
+        сейчас, и кадр обязан это показать. Двигай мы подсветку до —
+        отклик отставал бы на кадр.
+        """
+        self.move_close(passed)
+
+        for button in self.own_buttons():
+            button.move(passed)
 
     def move_close(self, passed):
         """Разжечь или погасить крестик за это время — раз в кадр.
@@ -307,10 +347,7 @@ class Screen:
                 self.place_close()
                 self.build()
 
-            # Подсветку крестика двигаем после разбора событий, а не до:
-            # мышь могла наехать на него прямо сейчас, и кадр обязан это
-            # показать. Двигай мы её до — отклик отставал бы на кадр
-            self.move_close(self.clock.get_time())
+            self.move_lit(self.clock.get_time())
 
             self.paint()
 

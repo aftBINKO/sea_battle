@@ -445,6 +445,11 @@ class Button:
         self.active = True
         self.hover = False
 
+        #: Насколько густа заливка под мышью: от нуля до единицы. Кнопка
+        #: наливается и пустеет тем же переездом, каким разгораются
+        #: вкладки и стрелки, — иначе она одна на экране мигала бы
+        self.lit = Glide(0)
+
     @staticmethod
     def fitted(caption, face, size, width, height):
         """Шрифт, которым подпись влезает в кнопку — и в ширину, и в высоту.
@@ -487,12 +492,17 @@ class Button:
         """Запомнить, стоит ли на кнопке мышь"""
         self.hover = self.active and bool(self.rect.collidepoint(position))
 
+    def move(self, passed):
+        """Налить или опустошить заливку за это время — раз в кадр"""
+        self.lit.step(1 if self.hover else 0, passed)
+
     def paint(self, surface):
         """Рамка, подпись и — под мышью — лёгкая заливка"""
         face = pygame.Surface(self.rect.size, pygame.SRCALPHA)
 
-        if self.hover:
-            pygame.draw.rect(face, (*self.colour, BUTTON_HOVER), face.get_rect())
+        filling = round(BUTTON_HOVER * self.lit.at)
+        if filling:
+            pygame.draw.rect(face, (*self.colour, filling), face.get_rect())
 
         pygame.draw.rect(face, self.colour, face.get_rect(), BUTTON_BORDER)
 

@@ -4,7 +4,7 @@ import os
 
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import create_sprite, content_rect, BoardLayout, Button, die_glyph, \
-    CELL_POINTED, DIE_SIZE, HIGHLIGHT
+    CELL_POINTED, DIE_SIZE, Glow, HIGHLIGHT
 from .assets import get_font, play_sound
 from .screen import Screen
 
@@ -462,6 +462,10 @@ class Customization(Screen):
         self.shuffle_button = pg.Rect(0, 0, DIE_SIZE, DIE_SIZE)
         self.shuffle_lit = False
 
+        #: Насколько разгорелся кубик: он такая же подсветка под мышью,
+        #: как вкладка или стрелка, и перетекает так же
+        self.shuffle_glow = Glow()
+
     def place_buttons(self):
         """Кнопки — по нижнему краю экрана"""
         footer = self.height - self.footer_height // 2
@@ -538,6 +542,11 @@ class Customization(Screen):
         self.placement.cell_group.update(event)
         self.placement.ship_group.update(self.screen, event)
 
+    def move_lit(self, passed):
+        """Крестик, кнопки — и кубик перемешивания вместе с ними"""
+        super().move_lit(passed)
+        self.shuffle_glow.step({"die"} if self.shuffle_lit else set(), passed)
+
     def paint(self):
         """Поле, панель кораблей и подсказки"""
         self.screen.fill(self.t[0])
@@ -553,7 +562,7 @@ class Customization(Screen):
                 pg.draw.rect(self.screen, HIGHLIGHT, ship.rect, SHIP_POINTED)
         self.sprites.draw(self.screen)
 
-        self.screen.blit(die_glyph(HIGHLIGHT if self.shuffle_lit else self.t[1]),
+        self.screen.blit(die_glyph(self.shuffle_glow.colour("die", self.t[1])),
                          self.shuffle_button)
 
         for button in (self.reset, self.go):

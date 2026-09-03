@@ -48,7 +48,7 @@ from data.python.achievements import Achievements, Titles
 from data.python.menu import Instruction, Statistic
 from data.python.play import Play
 from data.python.settings import Settings, About
-from data.python.draw import HIGHLIGHT
+from data.python.draw import Button, BUTTON_BORDER, HIGHLIGHT
 from harness import make_menu
 
 resize(*SIZE)
@@ -87,6 +87,10 @@ class Ticking:
 #: кадру прокрутки.
 SETTLE = 30
 
+#: Сколько кадров держим мышь на месте на один замер: наведение, переезд
+#: подсветки и снимок
+LINGER = 8
+
 
 def frame(page, spot):
     """Кадр при мыши в этом месте — собранный так же, как каркасом"""
@@ -96,7 +100,7 @@ def frame(page, spot):
                                    rel=(0, 0), buttons=(0, 0, 0)))
 
     for _ in range(SETTLE):
-        page.move_close(16)
+        page.move_lit(16)
         page.update()
 
     canvas.fill((0, 0, 0))
@@ -289,15 +293,22 @@ def walk(title, module, spots_of, make):
                 plan.extend(((pair, room), (area.center, room)))
 
         step = frame[0] - 1 - SETTLE
-        if step >= 2 * len(plan):
+        if step >= LINGER * len(plan):
             raise Done
 
-        spot, room = plan[step // 2]
-        if step % 2 == 0:
+        spot, room = plan[step // LINGER]
+        turn = step % LINGER
+
+        if turn == 0:
             return [pygame.event.Event(pygame.MOUSEMOTION, pos=spot,
                                        rel=(0, 0), buttons=(0, 0, 0))]
 
-        marks.append(digest(room))
+        # Снимаем не следующим кадром, а дав подсветке разгореться:
+        # заливка кнопки за один кадр набирает три единицы прозрачности
+        # из сорока, и на снимке это не отличить от её отсутствия
+        if turn == LINGER - 1:
+            marks.append(digest(room))
+
         return []
 
     set_events(events, module)
@@ -421,7 +432,7 @@ def cross_frame(pos, steps):
     page.light_close(pos)
 
     for _ in range(steps):
-        page.move_close(16)
+        page.move_lit(16)
 
     canvas.fill((0, 0, 0))
     page.paint()
@@ -440,7 +451,7 @@ page.light_close(cross.center)
 
 warming = []
 for _ in range(3):
-    page.move_close(16)
+    page.move_lit(16)
     canvas.fill((0, 0, 0))
     page.paint()
     warming.append(tuple(canvas.get_at(spot)[:3]))
@@ -454,5 +465,77 @@ if any(colour in ends for colour in warming):
     problems.append(f"крестик перескочил, а не разгорелся: {warming}")
 if len(set(warming)) != len(warming):
     problems.append(f"цвета крестика на переезде повторяются: {warming}")
+
+# Заливка под мышью набирается так же плавно, как желтеет всё остальное.
+# Меряем по кадру: густота заливки — прозрачность поверх фона, и готового
+# цвета в самой кнопке нет.
+print()
+print("=== кнопка наливается ===")
+
+page = ready(Settings(canvas, 200, path))
+button = page.developers
+
+
+def button_frame(pos, steps):
+    """Навести мышь сюда, провернуть столько кадров и снять холст"""
+    page.clock = Ticking(16)
+    page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=pos,
+                                   rel=(0, 0), buttons=(0, 0, 0)))
+    for _ in range(steps):
+        page.move_lit(16)
+
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return canvas.copy()
+
+
+empty = button_frame(AWAY, SETTLE)
+full = button_frame(button.rect.center, SETTLE)
+
+# Ищем внутри рамки: сама рамка от заливки не меняется, а край кнопки —
+# место, где легче всего промахнуться мимо неё вовсе
+spot = hottest(empty, full, button.rect.inflate(-2 * BUTTON_BORDER, -2 * BUTTON_BORDER))
+ends = (tuple(empty.get_at(spot)[:3]), tuple(full.get_at(spot)[:3]))
+
+button_frame(AWAY, SETTLE)
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=button.rect.center,
+                               rel=(0, 0), buttons=(0, 0, 0)))
+
+filling = []
+for _ in range(3):
+    page.move_lit(16)
+    canvas.fill((0, 0, 0))
+    page.paint()
+    filling.append(tuple(canvas.get_at(spot)[:3]))
+
+print(f"  кнопка: {ends[0]} -> {filling} -> {ends[1]}")
+
+if ends[0] == ends[1]:
+    problems.append(f"кнопка под мышью не наливается вовсе: {ends}")
+if any(colour in ends for colour in filling):
+    problems.append(f"заливка кнопки появилась разом: {filling}")
+if len(set(filling)) != len(filling):
+    problems.append(f"густота заливки на переезде повторяется: {filling}")
+
+# Кнопку, до которой из полей экрана два пути — своё поле и строка рядом, —
+# двигают один раз за кадр: иначе она наливалась бы вдвое быстрее соседней.
+# Экран берём чистый: у прежнего заливка уже в пути
+page = ready(Settings(canvas, 200, path))
+for one in page.own_buttons():
+    one.hover = True
+
+page.move_lit(16)
+shares = {round(one.lit.at, 3) for one in page.own_buttons()}
+
+alone = Button("Проверка")
+alone.hover = True
+alone.move(16)
+step = round(alone.lit.at, 3)
+
+print(f"  доля заливки за кадр: у кнопок экрана {shares}, у отдельной {step}")
+if shares != {step}:
+    problems.append(f"кнопки экрана двигают не по разу за кадр: {shares}, "
+                    f"а за кадр набирается {step}")
 
 sys.exit(report("указатель на нажимаемом", problems))

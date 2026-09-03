@@ -323,12 +323,17 @@ if cursor.get("серых с кораблём"):
 # --- подсветка кубика ------------------------------------------------------
 
 # Кубик — значок, а не подпись, поэтому и тема, и подсветка под мышью
-# достаются ему крашением: под мышью он жёлтый, мимо — цвета темы
-tint = {}
+# достаются ему крашением: под мышью он жёлтый, мимо — цвета темы. Желтеет
+# он не разом, а перетекает — как вкладки, стрелки и крестик
+tint, warming = {}, []
+
+#: Сколько кадров даём подсветке доехать. Кадр здесь идёт по настоящим
+#: часам, и за один она проходит малую долю пути
+SETTLED = 150
 
 
 def die_events():
-    """Наводим мышь на кубик и уводим прочь"""
+    """Наводим мышь на кубик, ждём и уводим прочь"""
     frame[0] += 1
 
     game = holder.get("self")
@@ -339,15 +344,24 @@ def die_events():
     # Цвет снимаем с холста, а не со спрайта: кубик рисуется, копий на
     # каждый случай у него больше нет. Смотрим в середину — там его точка
     die = game.shuffle_button
-    if frame[0] == 1:
+    step = frame[0] - 1
+    shade = tuple(canvas.get_at(die.center)[:3])
+
+    if step == 0:
         return [pygame.event.Event(pygame.MOUSEMOTION, pos=die.center)]
 
-    if frame[0] == 2:
-        tint["под мышью"] = tuple(canvas.get_at(die.center)[:3])
+    # Кадры сразу после наведения — кубик обязан быть в пути, а не на
+    # месте. Первый пропускаем: на нём холст ещё держит кадр, собранный
+    # до того, как мышь наехала
+    if 2 <= step <= 4:
+        warming.append(shade)
+
+    if step == SETTLED:
+        tint["под мышью"] = shade
         return [pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0))]
 
-    if frame[0] == 3:
-        tint["мимо"] = tuple(canvas.get_at(die.center)[:3])
+    if step == 2 * SETTLED:
+        tint["мимо"] = shade
         raise Done
 
     return []
@@ -371,6 +385,12 @@ if lit == tint.get("мимо"):
     problems.append(f"кубик под мышью не подсвечивается: {tint}")
 if gap is None or gap > 20:
     problems.append(f"кубик под мышью {lit}, а не {HIGHLIGHT}")
+
+print(f"  разгорается: {warming}")
+if any(shade in (tint.get("мимо"), lit) for shade in warming):
+    problems.append(f"кубик перескочил, а не разгорелся: {warming}")
+if len(set(warming)) != len(warming):
+    problems.append(f"цвета кубика на переезде повторяются: {warming}")
 
 
 # --- экран не пересобирается сам по себе -----------------------------------
