@@ -500,9 +500,15 @@ class Button:
         """Рамка, подпись и — под мышью — лёгкая заливка"""
         face = pygame.Surface(self.rect.size, pygame.SRCALPHA)
 
+        # Заливка ложится прямо на экран, а не в лист с подписью. В листе
+        # она оказывалась под тенью, а тень — чернила поверх неё: смешиваясь,
+        # они брали цвет заливки в полную силу, сколько бы её ни было, и
+        # ореол вокруг подписи держался, пока заливка уходила.
         filling = round(BUTTON_HOVER * self.lit.at)
         if filling:
-            pygame.draw.rect(face, (*self.colour, filling), face.get_rect())
+            plate = pygame.Surface(self.rect.size, pygame.SRCALPHA)
+            plate.fill((*self.colour, filling))
+            surface.blit(plate, self.rect)
 
         pygame.draw.rect(face, self.colour, face.get_rect(), BUTTON_BORDER)
 

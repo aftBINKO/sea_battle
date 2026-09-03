@@ -481,4 +481,63 @@ for name, area in places.items():
     if not dark:
         problems.append(f"надпись «{name}» на белом фоне не читается вовсе")
 
+# Заливка под мышью уходит целиком, вместе с ореолом вокруг подписи. Подписи
+# кнопок карусели идут с тенью — они лежат прямо на фотографии, — и пока
+# заливка рисовалась в один лист с тенью, тень брала её цвет в полную силу:
+# заливка уходила, а светлый ореол вокруг букв держался на месте.
+print()
+print("=== заливка кнопки уходит вместе с ореолом подписи ===")
+
+page = show(1)
+page.clock = Ticking(TICK)
+button = page.buttons[page.n]
+
+
+def button_shot():
+    """Кадр — и кусок холста под кнопкой"""
+    page.move_lit(TICK)
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return canvas.subsurface(button.rect).copy()
+
+
+button.hover = False
+for _ in range(60):
+    cold = button_shot()
+
+button.hover = True
+for _ in range(60):
+    hot = button_shot()
+
+# Гасим до пятой части заливки и смотрим, что за ней ушло всё, что она
+# принесла: доля пути от покоя считается по каждому изменившемуся пикселю
+button.hover = False
+while button.lit.at > 0.2:
+    fading = button_shot()
+
+left, stuck = 0.0, None
+for x in range(button.rect.width):
+    for y in range(button.rect.height):
+        for was, now, up in zip(cold.get_at((x, y))[:3], fading.get_at((x, y))[:3],
+                                hot.get_at((x, y))[:3]):
+            # Пиксели, которые заливка почти не трогает, ничего не говорят:
+            # доля пути в них — это шум округления
+            if abs(up - was) < 8:
+                continue
+
+            share = (now - was) / (up - was)
+            if share > left:
+                left, stuck = share, (x, y)
+
+print(f"  заливки осталось {round(button.lit.at, 3)}, "
+      f"дальше всех от покоя точка {stuck} — на {left:.2f} пути")
+
+if stuck is None:
+    problems.append("не нашлось ни одной точки, которую меняет заливка")
+elif left > 0.45:
+    problems.append(f"заливки осталось {round(button.lit.at, 2)}, "
+                    f"а точка {stuck} ушла от покоя на {left:.2f} пути")
+
+
 sys.exit(report("карусель меню", problems))
