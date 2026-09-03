@@ -6,7 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, scrolled_row, blit_text, laid_out, Glide, ARROW_SIZE, Button, CONTENT_WIDTH, \
+    draw_arrow, scrolled_row, blit_text, laid_out, Glide, Glow, ARROW_SIZE, Button, \
+    CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
@@ -122,6 +123,9 @@ class Menu(Screen):
         #: Сторона, на стрелку которой наведена мышь: -1, 1 или None.
         #: Подсвечивается она тем же жёлтым, что строка настроек и крестик.
         self.pointed = None
+
+        #: Насколько разгорелась подсветка каждой стрелки
+        self.glow = Glow()
 
         #: Стоит ли мышь на значке надетого титула
         self.title_lit = False
@@ -285,6 +289,11 @@ class Menu(Screen):
         self.travel.step(self.n, self.clock.get_time())
         self.x = self.travel.at * CAROUSEL_STEP
 
+        # Стрелка под мышью не желтеет разом: тем же переездом, что и
+        # подписи строк настроек
+        self.glow.step(set() if self.pointed is None else {self.pointed},
+                       self.clock.get_time())
+
         band_y = self.size[1] - tuned(self.size[1], 200, 300)
         left = self.size[0] / 2 - CAROUSEL_WIDTH / 2 - self.x
         for index, button in enumerate(self.buttons):
@@ -428,7 +437,7 @@ class Menu(Screen):
         for step, cell in ((-1, self.left_arrow), (1, self.right_arrow)):
             if self.able(step):
                 draw_arrow(self.screen, cell, step,
-                           HIGHLIGHT if step == self.pointed else (255, 255, 255))
+                           self.glow.colour(step, (255, 255, 255)))
 
         # Всё, что ниже, лежит прямо на фотографии, поэтому идёт с тенью:
         # на светлом кадре — закат, облака — белые буквы иначе пропадают
@@ -612,6 +621,7 @@ class Instruction(Screen):
         текстом, а не прыгает, пока тот ещё в пути.
         """
         self.text.move(self.clock.get_time())
+        self.scrollbar.move(self.clock.get_time())
         self.scrollbar.follow(self.text.row, len(self.text.lines),
                               self.text.visible, shown=self.text.glide.at)
 

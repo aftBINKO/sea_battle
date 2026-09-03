@@ -11,7 +11,7 @@ import pygame
 
 from .window import terminate, present, get_events, design_size
 from .assets import get_sound
-from .draw import close_mark, put_sprite, HIGHLIGHT
+from .draw import close_mark, put_sprite, Glow, HIGHLIGHT
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
@@ -105,6 +105,12 @@ class Screen:
         self.close_button = None
         self.close_hover = False
 
+        #: Насколько разгорелась подсветка крестика и каким он нарисован
+        #: сейчас. Перерисовываем его только на смену цвета: картинка
+        #: собирается заново, а в покое цвет не меняется вовсе
+        self.close_glow = Glow()
+        self.close_shade = self.close_colour
+
         if self.close_colour is not None:
             self.close_button = pygame.sprite.Sprite()
             self.close_button.image = close_mark(self.close_colour)
@@ -118,15 +124,26 @@ class Screen:
         self.done = False
 
     def light_close(self, position):
-        """Крестик под мышью — жёлтый, как всё, на чём стоит указатель"""
+        """Запомнить, стоит ли мышь на крестике"""
+        if self.close_button is not None:
+            self.close_hover = bool(self.close_button.rect.collidepoint(position))
+
+    def move_close(self, passed):
+        """Разжечь или погасить крестик за это время — раз в кадр.
+
+        Жёлтый он потому же, почему вкладки и стрелки, и разгорается тем же
+        переездом: вспыхивай он разом посреди плавного экрана — было бы
+        видно, что подсветка тут двух сортов.
+        """
         if self.close_button is None:
             return
 
-        hover = bool(self.close_button.rect.collidepoint(position))
-        if hover != self.close_hover:
-            self.close_hover = hover
-            self.close_button.image = close_mark(
-                HIGHLIGHT if hover else self.close_colour)
+        self.close_glow.step({"close"} if self.close_hover else set(), passed)
+        shade = self.close_glow.colour("close", self.close_colour, HIGHLIGHT)
+
+        if shade != self.close_shade:
+            self.close_shade = shade
+            self.close_button.image = close_mark(shade)
 
     def place_close(self):
         """Крестик прижат к правому верхнему углу"""
@@ -289,6 +306,11 @@ class Screen:
                 self.size = design_size()
                 self.place_close()
                 self.build()
+
+            # Подсветку крестика двигаем после разбора событий, а не до:
+            # мышь могла наехать на него прямо сейчас, и кадр обязан это
+            # показать. Двигай мы её до — отклик отставал бы на кадр
+            self.move_close(self.clock.get_time())
 
             self.paint()
 

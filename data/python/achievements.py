@@ -9,7 +9,7 @@ from .screen import Screen
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, put_text, Glide,
                    scroll_width, scrolled_row, Button, BUTTON_HEIGHT, BUTTON_WIDTH,
-                   Scrollbar, ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
+                   Scrollbar, Glow, ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
                    ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
@@ -268,6 +268,10 @@ class Achievements(Screen):
         #: Вкладка под мышью; открытая и без того белая с чертой
         self.pointed_tab = None
 
+        #: Насколько разгорелись вкладки и галочки полосы: подсветка
+        #: перетекает, а не включается разом
+        self.glow = Glow()
+
         #: Доля выполненных, в процентах — считается один раз.
         #: Пустую таблицу проверяем: делить на неё нельзя, а экран этот
         #: заводится в главном цикле, и игра не запускалась бы вовсе.
@@ -495,6 +499,9 @@ class Achievements(Screen):
         passed = self.clock.get_time()
         self.glide.step(self.row, passed)
         self.cursor_at.step(self.cursor, passed)
+        self.scrollbar.move(passed)
+        self.glow.step(set() if self.pointed_tab is None else {self.pointed_tab},
+                       passed)
 
         if self.leaving_tab is not None and not self.leaving_tab[1].step(0, passed):
             self.leaving_tab = None
@@ -712,8 +719,8 @@ class Achievements(Screen):
         # Полоса вкладок: открытая белая и подчёркнута, закрытая серая, а под
         # мышью — жёлтая. Ровно так же устроены разделы настроек
         for index, (rect, (title, _fits)) in enumerate(zip(self.tabs, TABS)):
-            colour = (255, 255, 255) if index == self.tab else (
-                HIGHLIGHT if index == self.pointed_tab else (128, 128, 128))
+            colour = (255, 255, 255) if index == self.tab else \
+                self.glow.colour(index, (128, 128, 128))
             caption = get_font(custom_font(1), TABS_TEXT).render(title, True, colour)
             self.screen.blit(caption, caption.get_rect(midleft=(rect.x, rect.centery)))
 

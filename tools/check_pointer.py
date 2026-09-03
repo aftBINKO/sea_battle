@@ -23,7 +23,7 @@ import random
 import sqlite3
 import sys
 
-from harness import Done, report, resize, set_events, start
+from harness import Done, Ticking, hottest, report, resize, set_events, start
 
 import pygame
 
@@ -48,6 +48,7 @@ from data.python.achievements import Achievements, Titles
 from data.python.menu import Instruction, Statistic
 from data.python.play import Play
 from data.python.settings import Settings, About
+from data.python.draw import HIGHLIGHT
 from harness import make_menu
 
 resize(*SIZE)
@@ -95,6 +96,7 @@ def frame(page, spot):
                                    rel=(0, 0), buttons=(0, 0, 0)))
 
     for _ in range(SETTLE):
+        page.move_close(16)
         page.update()
 
     canvas.fill((0, 0, 0))
@@ -402,5 +404,55 @@ def make_over(holder):
 
 
 walk("завершение партии", "play", over_spots, make_over)
+
+# Крестик не вспыхивает, а разгорается — тем же переездом, что вкладки и
+# стрелки. Цвет снимаем с кадра: картинка крестика собирается заново, и в
+# самом экране готового цвета нет.
+print()
+print("=== крестик разгорается ===")
+
+page = ready(Settings(canvas, 200, path))
+cross = page.close_button.rect
+
+
+def cross_frame(pos, steps):
+    """Навести мышь сюда, провернуть столько кадров и снять холст"""
+    page.clock = Ticking(16)
+    page.light_close(pos)
+
+    for _ in range(steps):
+        page.move_close(16)
+
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return canvas.copy()
+
+
+cold = cross_frame(AWAY, SETTLE)
+hot = cross_frame(cross.center, SETTLE)
+spot = hottest(cold, hot, cross)
+
+ends = (tuple(cold.get_at(spot)[:3]), tuple(hot.get_at(spot)[:3]))
+
+cross_frame(AWAY, SETTLE)
+page.light_close(cross.center)
+
+warming = []
+for _ in range(3):
+    page.move_close(16)
+    canvas.fill((0, 0, 0))
+    page.paint()
+    warming.append(tuple(canvas.get_at(spot)[:3]))
+
+print(f"  крестик: {ends[0]} -> {warming} -> {ends[1]}")
+
+if ends != ((255, 255, 255), HIGHLIGHT):
+    problems.append(f"крестик в покое {ends[0]} и под мышью {ends[1]}, "
+                    f"а ждали белый и {HIGHLIGHT}")
+if any(colour in ends for colour in warming):
+    problems.append(f"крестик перескочил, а не разгорелся: {warming}")
+if len(set(warming)) != len(warming):
+    problems.append(f"цвета крестика на переезде повторяются: {warming}")
 
 sys.exit(report("указатель на нажимаемом", problems))

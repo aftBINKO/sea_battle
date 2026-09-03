@@ -13,13 +13,14 @@
 import os
 import sys
 
-from harness import HEIGHTS, WIDTHS, Done, report, resize, set_events, start
+from harness import (HEIGHTS, TICK, WIDTHS, Done, Ticking, hottest, report,
+                     resize, set_events, start)
 
 import pygame
 
 from data.python.screen import Screen
 from data.python.settings import Settings
-from data.python.draw import draw_arrow, ARROW_SIZE, HIGHLIGHT
+from data.python.draw import arrow_glyph, draw_arrow, ARROW_SIZE, HIGHLIGHT
 from data.python.assets import custom_font, get_font, fit_size
 from data.python.saves import set_values
 
@@ -356,37 +357,57 @@ else:
         if abs(off) > 1:
             problems.append(f"{name} строки FPS мимо середины подписи на {off:+.1f}")
 
-# Стрелка под мышью жёлтая, отвели мышь — снова белая
+# Стрелка под мышью желтеет, отвели мышь — снова белеет. И то и другое не
+# разом: подсветка перетекает тем же переездом, что и подпись строки.
+#
+# Смотрим на пиксель внутри линии галочки, а не на «есть ли жёлтое в клетке»:
+# на переезде чистого жёлтого там нет вовсе, а края галочки сглажены.
+def arrow_core():
+    """Точка внутри линии галочки — в клетке, а не на экране"""
+    glyph = arrow_glyph(1, (255, 255, 255))
+    spots = [(x, y) for x in range(ARROW_SIZE) for y in range(ARROW_SIZE)
+             if glyph.get_at((x, y))[:3] == (255, 255, 255)
+             and glyph.get_at((x, y))[3] > 250]
+
+    return spots[len(spots) // 2]
+
+
 arrow = page.arrows["right_fps"]
+spot = arrow_core()
+page.clock = Ticking(TICK)
+
+
+def arrow_pixel():
+    """Кадр — и каким цветом галочка легла на экран"""
+    page.update()
+    page.paint()
+
+    return canvas.get_at((arrow.x + spot[0], arrow.y + spot[1]))[:3]
+
+
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=arrow.center))
-under = page.arrow_colour("right_fps") == HIGHLIGHT
+warming = [arrow_pixel() for _ in range(3)]
+for _ in range(30):
+    lit = arrow_pixel()
+
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(page.rows_x, page.row(0))))
+cooling = [arrow_pixel() for _ in range(3)]
+for _ in range(30):
+    away = arrow_pixel()
 
-away = page.arrow_colour("right_fps")
-print(f"  стрелка под мышью {'подсвечена' if under else 'НЕ подсвечена'}, "
-      f"мимо {away}")
-if not under or away == HIGHLIGHT:
-    problems.append("подсветка стрелки под мышью")
+print(f"  стрелка разгорается {warming} и гаснет {cooling}")
+print(f"  доехало: под мышью {lit}, мимо {away}")
 
-# И подсветка доезжает до самой отрисовки: смотрим на пиксель стрелки
-canvas.fill((0, 0, 0))
-page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=arrow.center))
-page.paint()
-lit_pixels = {tuple(canvas.get_at((x, y))[:3])
-              for x in range(arrow.left, arrow.right)
-              for y in range(arrow.top, arrow.bottom)}
+for name, steps in (("разгорается", warming), ("гаснет", cooling)):
+    if any(colour in (HIGHLIGHT, (255, 255, 255)) for colour in steps):
+        problems.append(f"подсветка стрелки перескакивает, а не {name}: {steps}")
+    if len(set(steps)) != len(steps):
+        problems.append(f"цвета стрелки на переезде повторяются: {steps}")
 
-canvas.fill((0, 0, 0))
-page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(page.rows_x, page.row(0))))
-page.paint()
-plain_pixels = {tuple(canvas.get_at((x, y))[:3])
-                for x in range(arrow.left, arrow.right)
-                for y in range(arrow.top, arrow.bottom)}
-
-print(f"  на экране: под мышью {'жёлтая' if HIGHLIGHT in lit_pixels else 'НЕ ЖЁЛТАЯ'}, "
-      f"мимо {'жёлтая' if HIGHLIGHT in plain_pixels else 'белая'}")
-if HIGHLIGHT not in lit_pixels or HIGHLIGHT in plain_pixels:
-    problems.append("подсветка стрелки не доезжает до отрисовки")
+if lit != HIGHLIGHT:
+    problems.append(f"стрелка под мышью {lit}, а не {HIGHLIGHT}")
+if away != (255, 255, 255):
+    problems.append(f"стрелка мимо мыши {away}, а не белая")
 
 # Мышь ведёт за собой подсветку, стрелки её двигают
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.row_rect(2).center))
@@ -488,24 +509,6 @@ print("=== значение перелистывается с переездом
 import hashlib
 
 
-class Ticking:
-    """Часы, которые всегда отдают один и тот же кадр.
-
-    Ждать по-настоящему им незачем: проверка гонит кадры так быстро, как
-    получится, а времени в них должно быть столько, сколько было бы при
-    шестидесяти кадрах в секунду.
-    """
-
-    def __init__(self, passed):
-        self.passed = passed
-
-    def get_time(self):
-        return self.passed
-
-    def tick(self, fps=0):
-        return self.passed
-
-
 def canvas_mark():
     """Отпечаток холста"""
     canvas.fill((0, 0, 0))
@@ -584,9 +587,6 @@ print()
 print("=== зажатая стрелка листает, пока её держат ===")
 
 from data.python.screen import REPEAT_DELAY, REPEAT_RATE
-
-#: Кадр при шестидесяти в секунду
-TICK = 16
 
 #: Сколько длится обычное короткое нажатие. Числом, а не долей REPEAT_DELAY:
 #: возьми мы долю самой настройки — проверка подстроилась бы под любую паузу,
@@ -830,5 +830,58 @@ if len(set(fading)) != len(fading):
     problems.append("кадры проявления раздела повторяются")
 if arrived != plain:
     problems.append("доехав, раздел не совпал с собранным сразу")
+
+# Закрытый раздел под мышью желтеет не разом: подписи строк уже перетекают,
+# и мигающая рядом полоса разделов выдавала бы, что подсветка тут двух
+# сортов. Цвет снимаем с кадра: в самом экране его нет, он складывается при
+# отрисовке.
+print()
+print("=== раздел под мышью разгорается ===")
+
+page = Settings(canvas, 200, path)
+page.build()
+page.clock = Ticking(TICK)
+
+GREY, AWAY = (128, 128, 128), (0, 0)
+closed = page.tabs[1]
+
+
+def look(pos):
+    """Навести мышь сюда, домотать переезд и вернуть снимок холста"""
+    page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=pos))
+    for _ in range(60):
+        page.update()
+
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return canvas.copy()
+
+
+cold = look(AWAY)
+hot = look(closed.center)
+spot = hottest(cold, hot, closed)
+
+ends = (tuple(cold.get_at(spot)[:3]), tuple(hot.get_at(spot)[:3]))
+
+look(AWAY)
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=closed.center))
+
+warming = []
+for _ in range(3):
+    page.update()
+    canvas.fill((0, 0, 0))
+    page.paint()
+    warming.append(tuple(canvas.get_at(spot)[:3]))
+
+print(f"  раздел: {ends[0]} -> {warming} -> {ends[1]}")
+
+if ends != (GREY, HIGHLIGHT):
+    problems.append(f"раздел в покое {ends[0]} и под мышью {ends[1]}, "
+                    f"а ждали {GREY} и {HIGHLIGHT}")
+if any(colour in (GREY, HIGHLIGHT) for colour in warming):
+    problems.append(f"раздел перескочил, а не разгорелся: {warming}")
+if len(set(warming)) != len(warming):
+    problems.append(f"цвета раздела на переезде повторяются: {warming}")
 
 sys.exit(report("экран настроек", problems))

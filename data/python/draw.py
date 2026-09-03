@@ -586,6 +586,35 @@ def justified(font, line, limit, color):
     return sheet
 
 
+class Glow:
+    """Подсветка, которая разгорается и гаснет, а не переключается разом.
+
+    Держит долю подсветки на каждое место: единица — под мышью, ноль — нет,
+    между ними — сколько она успела разгореться. Доли ведёт тот же переезд,
+    что и списки, поэтому скорость у всего в игре одна.
+
+    Погасшие места забываем: мест этих на экране десятки — стрелки у каждой
+    строки настроек, вкладки, галочки полосы, — и держать нули у всех незачем.
+    """
+
+    def __init__(self):
+        self.shares = {}
+
+    def step(self, lit, passed):
+        """`lit` — что сейчас под мышью; подвинуть доли за это время"""
+        for key in set(self.shares) | set(lit):
+            glide = self.shares.setdefault(key, Glide(0))
+
+            if not glide.step(1 if key in lit else 0, passed) and key not in lit:
+                del self.shares[key]
+
+    def colour(self, key, base, lit=HIGHLIGHT):
+        """Цвет места: от своего к цвету подсветки — насколько разгорелось"""
+        share = self.shares[key].at if key in self.shares else 0.0
+
+        return tuple(round(was + (up - was) * share) for was, up in zip(base, lit))
+
+
 def wrap_paragraphs(paragraphs, font, limit, index=0):
     """Абзацы — в строки по ширине: сами строки, номера первых слов и
     отметки «на этой строке абзац кончился».
@@ -833,6 +862,10 @@ class Scrollbar:
         #: Что под указателем: "up", "down", "thumb" или None
         self.pointed = None
 
+        #: Насколько разгорелись стрелки и ползунок. Подсветка не
+        #: включается разом: наводя мышь вдоль полосы, разом её и видно
+        self.glow = Glow()
+
         self.total = self.visible = self.row = self.shown = 0
         self.bar = self.up = self.down = self.track = pygame.Rect(0, 0, 0, 0)
 
@@ -937,21 +970,26 @@ class Scrollbar:
         else:
             self.pointed = None
 
+    def move(self, passed):
+        """Подвинуть подсветку за это время — раз в кадр"""
+        self.glow.step(set() if self.pointed is None else {self.pointed}, passed)
+
     def paint(self, surface):
         """Жёлоб, ползунок и две стрелки"""
         radius = self.bar.width // 3
 
         draw_panel(surface, self.bar, SCROLL_TRACK, radius=radius)
         draw_panel(surface, self.thumb().inflate(-4, -4),
-                   SCROLL_THUMB_LIT if self.pointed == "thumb" else SCROLL_THUMB,
+                   self.glow.colour("thumb", SCROLL_THUMB, SCROLL_THUMB_LIT),
                    radius=radius)
 
-        self.paint_arrow(surface, self.up, -1, self.row > 0, self.pointed == "up")
+        self.paint_arrow(surface, self.up, -1, self.row > 0,
+                         self.glow.colour("up", SCROLL_ARROW))
         self.paint_arrow(surface, self.down, 1, self.row < self.last(),
-                         self.pointed == "down")
+                         self.glow.colour("down", SCROLL_ARROW))
 
     @staticmethod
-    def paint_arrow(surface, rect, step, able, lit=False):
+    def paint_arrow(surface, rect, step, able, colour=SCROLL_ARROW):
         """Галочка в квадрате; тусклая, если в эту сторону уже некуда.
 
         Та же, что переключает настройки и листает карусель, но со своими
@@ -964,10 +1002,10 @@ class Scrollbar:
         что нарочно погашено.
 
         Под указателем желтеет — как стрелки настроек и карусели. Погашенная
-        не желтеет никогда: подсвечивать то, что не нажимается, значит врать.
+        не желтеет никогда: подсвечивать то, что не нажимается, значит врать,
+        поэтому цвет подсветки сюда передают, а гашение остаётся здесь.
         """
-        colour = SCROLL_ARROW_DIM if not able else (
-            HIGHLIGHT if lit else SCROLL_ARROW)
+        colour = SCROLL_ARROW_DIM if not able else colour
 
         draw_arrow(surface, rect, step, colour,
                    vertical=True, edge=0, shape=SCROLL_ARROW_SHAPE)

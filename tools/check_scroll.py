@@ -13,7 +13,8 @@
 import os
 import sys
 
-from harness import HEIGHTS, WIDTHS, Done, report, resize, set_events, start
+from harness import (HEIGHTS, WIDTHS, Done, hottest, report, resize,
+                     set_events, start)
 
 import pygame
 
@@ -1123,6 +1124,71 @@ if arrived != at_once:
     problems.append(f"доехав, рамка встала на {arrived}, "
                     f"а поставленная сразу — на {at_once}")
 
+
+
+# Вкладка и полоса прокрутки под мышью не вспыхивают, а разгораются — тем же
+# переездом, что и всё остальное на экране. Цвет снимаем с кадра: в самом
+# экране его нет вовсе, он складывается при отрисовке.
+print()
+print("=== вкладки и полоса разгораются ===")
+
+from data.python.draw import SCROLL_THUMB, SCROLL_THUMB_LIT
+
+page = Achievements(canvas, 200, path)
+page.build()
+page.clock = Ticking(FRAME)
+page.show_row(1)
+page.glide.snap(1)
+
+AWAY = (0, 0)
+
+
+def look(pos, steps=SETTLED):
+    """Навести мышь сюда, домотать кадры и вернуть снимок холста"""
+    page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=pos))
+    for _ in range(steps):
+        page.update()
+
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return canvas.copy()
+
+
+def warms(pos, rect, base, lit, name):
+    """Место под мышью разгорается от `base` к `lit`, а не перескакивает"""
+    cold = look(AWAY)
+    hot = look(pos)
+    spot = hottest(cold, hot, rect)
+
+    ends = (tuple(cold.get_at(spot)[:3]), tuple(hot.get_at(spot)[:3]))
+    if ends != (base, lit):
+        problems.append(f"{name}: в покое {ends[0]} и под мышью {ends[1]}, "
+                        f"а ждали {base} и {lit}")
+
+    look(AWAY)
+    page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=pos))
+
+    steps = []
+    for _ in range(3):
+        page.update()
+        canvas.fill((0, 0, 0))
+        page.paint()
+        steps.append(tuple(canvas.get_at(spot)[:3]))
+
+    print(f"  {name}: {ends[0]} -> {steps} -> {ends[1]}")
+
+    if any(colour in (base, lit) for colour in steps):
+        problems.append(f"{name} перескакивает, а не разгорается: {steps}")
+    if len(set(steps)) != len(steps):
+        problems.append(f"{name}: цвета на переезде повторяются: {steps}")
+
+
+warms(page.tabs[1].center, page.tabs[1], (128, 128, 128), HIGHLIGHT, "вкладка")
+warms(page.scrollbar.thumb().center, page.scrollbar.thumb(),
+      SCROLL_THUMB[:3], SCROLL_THUMB_LIT[:3], "ползунок")
+warms(page.scrollbar.up.center, page.scrollbar.up,
+      SCROLL_ARROW, HIGHLIGHT, "галочка полосы")
 
 
 sys.exit(report("экраны достижений", problems))

@@ -2,7 +2,7 @@ from .window import (terminate, present, get_events, design_size, available_size
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
-    put_sprite, scroll_width, scrolled_row, Glide, Scrollbar, HIGHLIGHT
+    put_sprite, scroll_width, scrolled_row, Glide, Glow, Scrollbar, HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -188,6 +188,11 @@ class Settings(Screen):
 
         #: Стрелка под мышью — «сторона_настройка» или None
         self.hover = None
+
+        #: Насколько разгорелись стрелки и разделы. Подписи строк уже
+        #: перетекают из белого в жёлтое, и мигающие рядом стрелки
+        #: выдавали бы, что подсветка тут двух сортов
+        self.glow = Glow()
 
         #: Раздел под мышью; открытый и без того белый с чертой
         self.pointed_tab = None
@@ -523,6 +528,7 @@ class Settings(Screen):
         """Подвинуть переезжающие значения и подсветку — раз в кадр"""
         passed = self.clock.get_time()
         self.cursor_at.step(self.cursor, passed)
+        self.glow.step(self.lit(), passed)
 
         if self.leaving_tab is not None and not self.leaving_tab[1].step(0, passed):
             self.leaving_tab = None
@@ -530,6 +536,17 @@ class Settings(Screen):
         for name, (glide, direction, leaving) in list(self.sliding.items()):
             if not glide.step(0, passed):
                 del self.sliding[name]
+
+    def lit(self):
+        """Что сейчас под мышью: стрелка значения и раздел полосы"""
+        spots = set()
+
+        if self.hover is not None:
+            spots.add(self.hover)
+        if self.pointed_tab is not None:
+            spots.add(("tab", self.pointed_tab))
+
+        return spots
 
     def repeat_spots(self):
         """Стрелки значений: зажатая листает, пока её держат"""
@@ -546,7 +563,7 @@ class Settings(Screen):
 
     def arrow_colour(self, key):
         """Цвет стрелки: та, на которой стоит мышь, — жёлтая"""
-        return HIGHLIGHT if key == self.hover else (255, 255, 255)
+        return self.glow.colour(key, (255, 255, 255))
 
     def caption_colour(self, index, name, base):
         """Цвет подписи строки: та, на которой стоят, — жёлтая.
@@ -884,8 +901,8 @@ class Settings(Screen):
         # закрытый под указателем — жёлтый. Без этого по нему не видно, что
         # он вообще нажимается: соседний раздел выглядел просто подписью
         for index, (rect, (title, _names)) in enumerate(zip(self.tabs, self.TABS)):
-            colour = white if index == self.tab else (
-                HIGHLIGHT if index == self.pointed_tab else grey)
+            colour = white if index == self.tab else \
+                self.glow.colour(("tab", index), grey)
             caption = get_font(custom_font(1), 40).render(title, True, colour)
             self.screen.blit(caption, caption.get_rect(midleft=(rect.x, rect.centery)))
 
@@ -1153,6 +1170,7 @@ class About(Screen):
     def update(self):
         """Подвинуть столбец к выбранной строке — раз в кадр"""
         self.glide.step(self.row, self.clock.get_time())
+        self.scrollbar.move(self.clock.get_time())
         self.scrollbar.follow(self.row, len(self.lines), self.visible,
                               shown=self.glide.at)
 

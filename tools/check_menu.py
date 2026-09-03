@@ -9,7 +9,8 @@
 import os
 import sys
 
-from harness import Done, make_menu, patch_events, report, resize, start
+from harness import (TICK, Done, Ticking, make_menu, patch_events, report,
+                     resize, start)
 
 import pygame
 
@@ -175,26 +176,48 @@ def on_screen(page, cell, direction):
 
 
 page = show(1)
-page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.right_arrow.center))
-page.paint()
+page.clock = Ticking(TICK)
 
-under = on_screen(page, page.right_arrow, 1)
+
+def arrow_frame():
+    """Кадр — и каким цветом легла на экран правая галочка"""
+    page.update()
+    page.paint()
+
+    return on_screen(page, page.right_arrow, 1)
+
+
+# Желтеет не разом: подсветка перетекает тем же переездом, что и подпись
+# строки настроек, — иначе стрелки мигали бы посреди плавного экрана
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=page.right_arrow.center))
+warming = [arrow_frame() for _ in range(3)]
+for _ in range(30):
+    under = arrow_frame()
+
 past = on_screen(page, page.left_arrow, -1)
 
+print(f"  разгорается {warming}")
 print(f"  под мышью {under}, соседняя {past}")
+if any(colour in (HIGHLIGHT, (255, 255, 255)) for colour in warming):
+    problems.append(f"подсветка стрелки перескочила, а не перетекла: {warming}")
+if len(set(warming)) != len(warming):
+    problems.append(f"цвета стрелки на переезде повторяются: {warming}")
 if under != HIGHLIGHT:
     problems.append(f"стрелка под мышью {under}, а не {HIGHLIGHT}")
 if past == HIGHLIGHT:
     problems.append("подсветилась и соседняя стрелка")
 
-# Увели мышь — снова белая
+# Увели мышь — так же плавно гаснет
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0)))
-page.paint()
-away = on_screen(page, page.right_arrow, 1)
+cooling = [arrow_frame() for _ in range(3)]
+for _ in range(30):
+    away = arrow_frame()
 
-print(f"  увели мышь: {away}")
-if away == HIGHLIGHT:
-    problems.append("подсветка осталась после того, как мышь увели")
+print(f"  гаснет {cooling}, увели мышь: {away}")
+if any(colour in (HIGHLIGHT, (255, 255, 255)) for colour in cooling):
+    problems.append(f"подсветка стрелки погасла разом: {cooling}")
+if away != (255, 255, 255):
+    problems.append(f"стрелка мимо мыши {away}, а не белая")
 
 # За краем списка стрелки нет — подсвечивать нечего
 page = show(last)

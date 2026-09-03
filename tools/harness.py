@@ -48,6 +48,29 @@ TALLEST = 1440
 SCREENS = ("menu", "settings", "achievements", "play", "custom_map", "screen")
 
 
+#: Сколько времени в кадре, когда проверка гонит их без задержки: столько,
+#: сколько было бы при шестидесяти кадрах в секунду
+TICK = 16
+
+
+class Ticking:
+    """Часы, которые всегда отдают один и тот же кадр.
+
+    Ждать по-настоящему им незачем: проверка гонит кадры так быстро, как
+    получится, а времени в них должно быть столько, сколько было бы при
+    шестидесяти кадрах в секунду.
+    """
+
+    def __init__(self, passed=TICK):
+        self.passed = passed
+
+    def get_time(self):
+        return self.passed
+
+    def tick(self, fps=0):
+        return self.passed
+
+
 class Done(Exception):
     """Кадры кончились — экран пора закрывать"""
 
@@ -118,6 +141,24 @@ def make_menu(canvas, fps, path):
     from data.python.menu import Menu
 
     return Menu(canvas, fps, path, "Игрок", offline=True)
+
+
+def hottest(before, after, rect):
+    """Точка кадра, изменившаяся между двумя снимками сильнее всего.
+
+    Ею меряют подсветку надписей: где лежит пиксель, закрашенный буквой
+    целиком, заранее не известно — сглаженные края дают все оттенки между
+    фоном и цветом надписи, — зато меняется он сильнее соседей.
+    """
+    best, spot = -1, None
+    for x in range(rect.left, rect.right):
+        for y in range(rect.top, rect.bottom):
+            change = sum(abs(was - now) for was, now
+                         in zip(before.get_at((x, y))[:3], after.get_at((x, y))[:3]))
+            if change > best:
+                best, spot = change, (x, y)
+
+    return spot
 
 
 def report(name, problems):

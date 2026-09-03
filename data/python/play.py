@@ -1117,6 +1117,7 @@ class Play(Screen):
     def update(self):
         """Подвинуть текст к выбранной строке — раз в кадр"""
         self.glide.step(self.row, self.clock.get_time())
+        self.scrollbar.move(self.clock.get_time())
         self.offset = self.top - self.glide.at * self.size_text
         self.scrollbar.follow(self.row, len(self.wrapped), self.lines,
                               shown=self.glide.at)
