@@ -393,6 +393,190 @@ if len(set(warming)) != len(warming):
     problems.append(f"цвета кубика на переезде повторяются: {warming}")
 
 
+# --- флот едет к своим местам ----------------------------------------------
+
+# По кубику флот раскладывается заново. Прежде корабли оказывались на новых
+# местах разом, одним кадром; теперь каждый едет от своего старого места и
+# доворачивается по дороге. Смотрим на кадры поля: они обязаны отличаться
+# друг от друга, а доехав — совпасть с флотом, поставленным сразу.
+print()
+print("=== флот едет к своим местам ===")
+
+import hashlib
+
+FLYING = 6
+
+#: Часы каркаса первые кадры отдают ноль — до них ничего не движется
+WARM = 3
+
+
+def board_mark(game):
+    """Отпечаток поля — только его: кубик под мышью в это время разгорается"""
+    return hashlib.blake2b(pygame.image.tobytes(
+        canvas.subsurface(game.board_area), "RGB"), digest_size=8).hexdigest()
+
+
+flight, turning = [], []
+
+
+def shuffle_events():
+    """Жмём кубик и смотрим, как флот разъезжается"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - 1
+
+    if step == WARM:
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN,
+                                   pos=game.shuffle_button.center, button=1)]
+
+    if WARM < step <= WARM + FLYING:
+        flight.append(board_mark(game))
+
+        # Корабли, которые сейчас показаны повёрнутыми: их картинка не той
+        # стороны, какой она стала после раскладки
+        turning.append(sum(1 for ship in game.placement.ship_group
+                           if ship.drawn()[0].get_size() != ship.image.get_size()))
+        return []
+
+    if step == WARM + FLYING + 1:
+        # Доводим флот до места и сверяем с тем же флотом, поставленным сразу
+        for _ in range(400):
+            game.move_lit(16)
+
+        game.paint()
+        arrived = board_mark(game)
+
+        for ship in game.placement.ship_group:
+            ship.settle()
+
+        game.paint()
+        flight.append(arrived)
+        flight.append(board_mark(game))
+        raise Done
+
+    return []
+
+
+set_events(shuffle_events, "custom_map")
+frame[0] = 0
+holder.clear()  # прежний экран уже закрыт и спрайты отпустил
+resize(1366)
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+steps, arrived, at_once = flight[:FLYING], flight[FLYING], flight[FLYING + 1]
+
+print(f"  кадров полёта {len(set(steps))} из {len(steps)}; "
+      f"повёрнутых кораблей по кадрам {turning}")
+print(f"  доехало {'как надо' if arrived == at_once else 'НЕ ТУДА'}")
+
+if len(set(steps)) != len(steps):
+    problems.append(f"кадры полёта повторяются: флот встал разом ({len(set(steps))} "
+                    f"из {len(steps)})")
+if not any(turning):
+    problems.append("ни один корабль не показан повёрнутым — доворота не видно")
+if arrived != at_once:
+    problems.append("доехав, флот встал не туда, где стоит на самом деле")
+
+
+# --- корабль на весу доворачивается ----------------------------------------
+
+# Пробел поворачивает корабль в руке. Прежде он менял стороны одним кадром;
+# теперь доворачивается. Меряем по самому кадру: корабль зелёный, других
+# зелёных пятен на поле нет, и по его следу видно, как он идёт через косое
+# положение — там след шире и той стороны, и другой.
+print()
+print("=== корабль на весу доворачивается ===")
+
+GREEN = (0, 255, 0)
+spin_boxes, held = [], {}
+
+
+def green_box(game):
+    """Прямоугольник вокруг зелёного следа на поле"""
+    spots = [(x, y) for x in range(game.board_area.left, game.board_area.right, 2)
+             for y in range(game.board_area.top, game.board_area.bottom, 2)
+             if tuple(canvas.get_at((x, y))[:3]) == GREEN]
+
+    if not spots:
+        return None
+
+    xs, ys = [spot[0] for spot in spots], [spot[1] for spot in spots]
+
+    return (max(xs) - min(xs), max(ys) - min(ys))
+
+
+def spin_events():
+    """Берём корабль, ведём на поле и жмём пробел"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - 1
+    middle = game.board_area.center
+
+    if step == WARM:
+        ship = max(game.placement.ship_group, key=lambda one: one.length)
+        held["ship"] = ship
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=ship.rect.center,
+                                   button=1),
+                pygame.event.Event(pygame.MOUSEMOTION, pos=middle, rel=(0, 0),
+                                   buttons=(1, 0, 0))]
+
+    if step == WARM + 1:
+        held["лёжа"] = green_box(game)
+        return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0,
+                                   unicode=" ")]
+
+    if WARM + 1 < step <= WARM + 7:
+        spin_boxes.append(green_box(game))
+        return []
+
+    if step == WARM + 8:
+        for _ in range(400):
+            game.move_lit(16)
+
+        game.paint()
+        held["на попа"] = green_box(game)
+        raise Done
+
+    return []
+
+
+set_events(spin_events, "custom_map")
+frame[0] = 0
+holder.clear()
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+flat, upright = held.get("лёжа"), held.get("на попа")
+print(f"  след корабля: лёжа {flat}, на попа {upright}")
+print(f"  по дороге: {spin_boxes}")
+
+if not flat or not upright:
+    problems.append(f"зелёного следа на поле не нашлось: лёжа {flat}, на попа {upright}")
+elif flat[0] <= flat[1] or upright[1] <= upright[0]:
+    problems.append(f"корабль не сменил сторону: лёжа {flat}, на попа {upright}")
+else:
+    # Между ними он идёт наискось: след и не тот, и не другой, и меняется
+    if any(box in (flat, upright) or box is None for box in spin_boxes):
+        problems.append(f"корабль перевернулся разом: {spin_boxes}")
+    if len(set(spin_boxes)) != len(spin_boxes):
+        problems.append(f"след на довороте повторяется: {spin_boxes}")
+
+
 # --- экран не пересобирается сам по себе -----------------------------------
 
 # Каркас пересобирает экран, когда меняется размер холста. Стоит экрану

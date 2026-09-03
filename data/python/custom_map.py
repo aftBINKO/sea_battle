@@ -4,7 +4,7 @@ import os
 
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import create_sprite, content_rect, BoardLayout, Button, die_glyph, \
-    CELL_POINTED, DIE_SIZE, Glow, HIGHLIGHT
+    CELL_POINTED, DIE_SIZE, Glide, Glow, HIGHLIGHT
 from .assets import get_font, play_sound
 from .screen import Screen
 
@@ -257,6 +257,16 @@ class Ship(pg.sprite.Sprite):
         self.pointed = False
         self.flip = False
 
+        #: Где корабль показывают: середина картинки догоняет середину rect.
+        #: Сам rect стоит там, где корабль есть, — по нему считают клетки под
+        #: ним и попадание мыши; едет только рисунок.
+        self.at_x, self.at_y = Glide(self.rect.centerx), Glide(self.rect.centery)
+
+        #: Сколько поворота осталось, от единицы к нулю, и в какую сторону
+        #: доворачивать: против часовой при +1, по часовой при -1
+        self.spin = Glide(0)
+        self.turn = -1
+
         self.installed_map = False
         self.cells = None  # клетки поля, занятые кораблём, пока он стоит
 
@@ -342,6 +352,58 @@ class Ship(pg.sprite.Sprite):
         self.rect = self.image.get_rect()
         self.rect.x, self.rect.y = left, top
         self.flip = not self.flip
+
+        # Картинка уже повёрнута, а показываем мы её доворачивающейся: на
+        # полном остатке она встаёт туда, откуда корабль пошёл. Вставая на
+        # попа, доворачиваем по часовой, ложась — против: так корабль
+        # качается туда-сюда, а не крутится всё время в одну сторону
+        self.spin.snap(1)
+        self.turn = -1 if self.flip else 1
+
+    def settle(self):
+        """Встать на своё место сразу — без переезда и доворота"""
+        self.at_x.snap(self.rect.centerx)
+        self.at_y.snap(self.rect.centery)
+        self.spin.snap(0)
+
+    def fly_from(self, centre, flip):
+        """Показать корабль там, где он был, и пустить на новое место"""
+        self.at_x.snap(centre[0])
+        self.at_y.snap(centre[1])
+
+        if flip != self.flip:
+            self.spin.snap(1)
+            self.turn = -1 if self.flip else 1
+
+    def move(self, passed):
+        """Подвинуть и довернуть рисунок за это время — раз в кадр.
+
+        Корабль в руке идёт за мышью без запаздывания: он и так там, где
+        указатель, и переезд читался бы как непослушная мышь. Доворот ему
+        при этом оставляем — пробел жмут как раз на весу.
+        """
+        if self.hover:
+            self.at_x.snap(self.rect.centerx)
+            self.at_y.snap(self.rect.centery)
+        else:
+            self.at_x.step(self.rect.centerx, passed)
+            self.at_y.step(self.rect.centery, passed)
+
+        self.spin.step(0, passed)
+
+    def drawn(self):
+        """Картинка и место, которыми корабль ложится на экран сейчас.
+
+        Пока доворот не кончился, картинку крутим: корабль прямоугольный, и
+        повёрнутая на девяносто градусов совпадает с той, что была до
+        поворота, — а на нуле остаётся сама собой.
+        """
+        image = self.image
+        if self.spin.at:
+            image = pg.transform.rotate(image, self.turn * 90 * self.spin.at)
+
+        return image, image.get_rect(center=(round(self.at_x.at),
+                                             round(self.at_y.at)))
 
     def segment_points(self):
         """Середины секций корабля в пикселях — по ним ищут клетки под ним"""
@@ -494,11 +556,29 @@ class Customization(Screen):
 
         return False
 
+    def fleet_places(self):
+        """Где какой корабль стоит сейчас — по длине.
+
+        Спрашивают перед пересборкой: спрайты соберут заново, и спросить их
+        об этом будет уже некого.
+        """
+        places = {}
+        for ship in self.placement.ship_group:
+            places.setdefault(ship.length, []).append((ship.rect.center, ship.flip))
+
+        return places
+
     def rebuild_fleet(self):
         """Сбросить поле и разложить корабли по панели заново"""
+        was = self.fleet_places()
+
         self.placement.reset()
         self.add_ship()
         self.add_cells()
+
+        # Корабли возвращаются в панель своим ходом: с поля они уходили бы
+        # разом, а на поле их и ставили не разом
+        self.fly_fleet(was)
 
     def handle(self, event):
         """Кнопки, горячие клавиши и перетаскивание кораблей"""
@@ -543,9 +623,16 @@ class Customization(Screen):
         self.placement.ship_group.update(self.screen, event)
 
     def move_lit(self, passed):
-        """Крестик, кнопки — и кубик перемешивания вместе с ними"""
+        """Крестик, кнопки, кубик — и корабли, которые едут к своим местам.
+
+        Корабли двигаем здесь, после разбора событий: корабль в руке идёт за
+        мышью, и подвинь мы его до — он отставал бы от указателя на кадр.
+        """
         super().move_lit(passed)
         self.shuffle_glow.step({"die"} if self.shuffle_lit else set(), passed)
+
+        for ship in self.placement.ship_group:
+            ship.move(passed)
 
     def paint(self):
         """Поле, панель кораблей и подсказки"""
@@ -553,13 +640,19 @@ class Customization(Screen):
         self.map_draw()
 
         self.placement.cell_group.draw(self.screen)
-        self.placement.ship_group.draw(self.screen)
+
+        # Не group.draw: тот кладёт корабль по его rect, а показываем мы его
+        # там, куда он доехал, и повёрнутым на столько, сколько доворота
+        # осталось
+        shown = [ship.drawn() for ship in self.placement.ship_group]
+        for image, spot in shown:
+            self.screen.blit(image, spot)
 
         # Корабль под указателем обведён: пока его несут, за него говорит
         # подсветка клеток под ним, а стоящий в панели молчал
-        for ship in self.placement.ship_group:
+        for ship, (_image, spot) in zip(self.placement.ship_group, shown):
             if ship.pointed:
-                pg.draw.rect(self.screen, HIGHLIGHT, ship.rect, SHIP_POINTED)
+                pg.draw.rect(self.screen, HIGHLIGHT, spot, SHIP_POINTED)
         self.sprites.draw(self.screen)
 
         self.screen.blit(die_glyph(self.shuffle_glow.colour("die", self.t[1])),
@@ -631,10 +724,31 @@ class Customization(Screen):
         if fleet is None:
             return  # расстановка не сложилась, оставляем поле как было
 
+        was = self.fleet_places()
+
         self.placement.reset()
         self.add_ship()
         self.add_cells()
         self.place_fleet(fleet)
+        self.fly_fleet(was)
+
+    def fly_fleet(self, was):
+        """Пустить корабли к новым местам от старых, а не поставить разом.
+
+        Корабли одной длины взаимозаменяемы, и какой из них куда поедет —
+        наш выбор. Отдаём каждому ближайшее из старых мест: так флот
+        расходится по полю, а не пролетает его наискось.
+        """
+        for ship in self.placement.ship_group:
+            spare = was.get(ship.length)
+            if not spare:
+                continue  # корабля такой длины на поле не было — ехать неоткуда
+
+            goal = ship.rect.center
+            nearest = min(spare, key=lambda place: (place[0][0] - goal[0]) ** 2
+                          + (place[0][1] - goal[1]) ** 2)
+            spare.remove(nearest)
+            ship.fly_from(*nearest)
 
     def place_fleet(self, fleet):
         """Поставить корабли на перечисленные клетки поля"""
@@ -656,6 +770,11 @@ class Customization(Screen):
             ship.rect.y = head.y + SHIP_SEGMENT_GAP // 2
             ship.installed_map = True
             ship.cells = cells
+
+            # Показываем корабль сразу на месте: сюда приходят и пересборка
+            # после растягивания окна, и загрузка расстановки — ехать там
+            # неоткуда. Перетасовка отправит его в путь сама, следом
+            ship.settle()
 
             self.placement.placed_cells.append(cells)
             self.placement.occupy(cells)
