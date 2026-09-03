@@ -181,6 +181,11 @@ class Settings(Screen):
         #: Идёт за мышью, поэтому наводиться и нажимать можно вперемешку.
         self.cursor = 0
 
+        #: Где подсветка сейчас. Догоняет строку, на которой стоят, и по пути
+        #: перетекает с одной подписи на другую: жёлтое гаснет там, откуда
+        #: ушли, и разгорается там, куда пришли.
+        self.cursor_at = Glide()
+
         #: Стрелка под мышью — «сторона_настройка» или None
         self.hover = None
 
@@ -503,8 +508,10 @@ class Settings(Screen):
         return True
 
     def update(self):
-        """Подвинуть переезжающие значения — раз в кадр"""
+        """Подвинуть переезжающие значения и подсветку — раз в кадр"""
         passed = self.clock.get_time()
+        self.cursor_at.step(self.cursor, passed)
+
         for name, (glide, direction, leaving) in list(self.sliding.items()):
             if not glide.step(0, passed):
                 del self.sliding[name]
@@ -534,7 +541,15 @@ class Settings(Screen):
         которая не крутится, и не подсвечиваем: подсветка обещала бы, что
         стрелки на ней сработают.
         """
-        return HIGHLIGHT if index == self.cursor and self.adjustable(name) else base
+        if not self.adjustable(name):
+            return base
+
+        # Доля подсветки: у строки, на которой стоят, единица, у соседней —
+        # ноль, между ними — сколько подсветка успела переехать
+        share = max(0.0, 1 - abs(index - self.cursor_at.at))
+
+        return tuple(round(was + (lit - was) * share)
+                     for was, lit in zip(base, HIGHLIGHT))
 
     def row_at(self, position):
         """Номер строки под курсором; None — мимо строк"""
@@ -600,6 +615,9 @@ class Settings(Screen):
         self.sound.play()
         self.tab = index
         self.cursor = 0
+
+        # В другом разделе другие строки: подсветке ехать неоткуда
+        self.cursor_at.snap(0)
         self.hover = None  # стрелка под мышью осталась в закрытом разделе
         self.build()
 

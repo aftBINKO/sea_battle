@@ -479,8 +479,15 @@ canvas.fill((0, 0, 0))
 board.paint()
 
 # Мышь ставит курсор на карточку под собой
+board.clock = type("Часы", (), {"get_time": lambda self: 16,
+                                "tick": lambda self, fps=0: 16})()
 board.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=board.card_rects[2].center))
 mouse_put = board.cursor
+
+# Рамка переезжает, а не появляется на новом месте: даём ей доехать, иначе
+# спрашиваем её о том, чего она ещё не успела
+for _ in range(30):
+    board.update()
 board.paint()
 
 card = board.card_rects[board.cursor - board.row]
@@ -934,5 +941,61 @@ for fps in (30, 60, 120):
 print(f"  за 200 мс доезжает до {paths} при 30, 60 и 120 кадрах")
 if len(set(paths.values())) != 1:
     problems.append(f"путь зависит от частоты кадров: {paths}")
+
+# Рамка выбранной карточки едет, а не перескакивает. Список под ней едет
+# плавно, и прыгающая рамка рядом с этим особенно заметна.
+print()
+print("=== рамка карточки едет за курсором ===")
+
+page = Achievements(canvas, 200, path)
+page.build()
+page.clock = Ticking(FRAME)
+page.cursor = 2
+
+
+def ring_y():
+    """Где сейчас рамка — по самому кадру, а не по числу внутри экрана.
+
+    Спрашивать переезд бесполезно: он-то как раз может ехать, а рисоваться
+    рамка будет по-прежнему на месте выбранной карточки. Первая редакция
+    этой проверки так и делала — и прыжок рамки прошёл мимо неё.
+    """
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    # Ищем по левому краю карточки: посередине рамка проходит под названием
+    # достижения, и там её местами просто не видно. Найденное место ниже
+    # верха рамки на скругление угла — постоянно, а нам важен ход, а не
+    # абсолютная высота.
+    x = page.card_rects[0].left + 1
+    for y in range(page.list_top, page.list_tail):
+        if tuple(canvas.get_at((x, y))[:3]) == HIGHLIGHT:
+            return y - page.list_top
+
+    return -1
+
+
+places = [ring_y()]
+for _ in range(6):
+    page.update()
+    places.append(ring_y())
+
+for _ in range(SETTLED):
+    page.update()
+arrived = ring_y()
+
+print(f"  рамка шла {places[0]} -> {places[-1]}, доехала до {arrived}")
+
+if len(set(places)) < 5:
+    problems.append(f"рамка перескакивает, а не едет: {places}")
+if places != sorted(places):
+    problems.append(f"рамка ходит туда-обратно: {places}")
+# Доехав, рамка стоит там же, где встала бы поставленная сразу
+page.cursor_at.snap(page.cursor)
+at_once = ring_y()
+
+if arrived != at_once:
+    problems.append(f"доехав, рамка встала на {arrived}, "
+                    f"а поставленная сразу — на {at_once}")
 
 sys.exit(report("экраны достижений", problems))

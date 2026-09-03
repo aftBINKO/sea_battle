@@ -67,11 +67,36 @@ def digest(area=None):
     return hashlib.sha256(pygame.image.tobytes(view, "RGB")).hexdigest()[:16]
 
 
+class Ticking:
+    """Часы, у которых кадр длится ровно столько же"""
+
+    def __init__(self, passed):
+        self.passed = passed
+
+    def get_time(self):
+        return self.passed
+
+    def tick(self, fps=0):
+        return self.passed
+
+
+#: Сколько кадров даём подсветке доехать. Подсветка строки настроек и рамка
+#: карточки достижений переезжают, а не появляются на новом месте: спрашивать
+#: их сразу после движения мыши — всё равно что судить о списке по первому
+#: кадру прокрутки.
+SETTLE = 30
+
+
 def frame(page, spot):
     """Кадр при мыши в этом месте — собранный так же, как каркасом"""
+    page.clock = Ticking(16)
     page.light_close(spot)
     page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=spot,
                                    rel=(0, 0), buttons=(0, 0, 0)))
+
+    for _ in range(SETTLE):
+        page.update()
+
     canvas.fill((0, 0, 0))
     page.paint()
 

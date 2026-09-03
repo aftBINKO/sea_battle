@@ -297,6 +297,11 @@ class Achievements(Screen):
         #: месте целым числом. Едет только рисунок — клики, клавиши и
         #: проверки имеют дело с самой строкой.
         self.glide = Glide()
+
+        #: Где сейчас рамка выбранной карточки. Догоняет self.cursor: список
+        #: под ней едет плавно, и прыгающая по нему рамка рядом с этим
+        #: особенно заметна.
+        self.cursor_at = Glide()
         self.visible = 1
 
         super().__init__(screen, fps)
@@ -464,6 +469,7 @@ class Achievements(Screen):
 
         self.show_row(self.row)
         self.glide.snap(self.row)
+        self.cursor_at.snap(self.cursor)
 
     def repeat_spots(self):
         """Галочки полосы прокрутки: зажатая листает, пока её держат"""
@@ -475,7 +481,10 @@ class Achievements(Screen):
         Полосе прокрутки сообщаем то же самое: ползунок едет вместе со
         списком, а не прыгает на место, пока тот ещё в пути.
         """
-        self.glide.step(self.row, self.clock.get_time())
+        passed = self.clock.get_time()
+        self.glide.step(self.row, passed)
+        self.cursor_at.step(self.cursor, passed)
+
         self.scrollbar.follow(self.row, len(self.listed), self.visible,
                               shown=self.glide.at)
 
@@ -722,14 +731,21 @@ class Achievements(Screen):
                                          self.list_tail - self.list_top))
 
         self.card_rects = [rect for rect, _colour in rows]
-        for index, (rect, color) in enumerate(rows, start=first):
+        for _index, (rect, color) in enumerate(rows, start=first):
             draw_panel(self.screen, rect, color, ROW_RADIUS)
 
-            # Карточка под курсором обведена жёлтым: иначе не видно, где
-            # стоишь, — ни с клавиатуры, ни мышью
-            if index == self.cursor:
-                pygame.draw.rect(self.screen, HIGHLIGHT, rect, CARD_BORDER,
-                                 border_radius=ROW_RADIUS)
+        # Карточка под курсором обведена жёлтым: иначе не видно, где стоишь, —
+        # ни с клавиатуры, ни мышью. Рамка едет отдельно от карточек: она
+        # догоняет выбранную, пока список догоняет свою строку, и на месте
+        # между ними её видно на обеих сразу.
+        if rows:
+            pygame.draw.rect(
+                self.screen, HIGHLIGHT,
+                pygame.Rect(row_x,
+                            self.list_top
+                            + round((self.cursor_at.at - self.glide.at) * self.row_step),
+                            row_width, self.row_height),
+                CARD_BORDER, border_radius=ROW_RADIUS)
 
         achievement_sprites.draw(self.screen)
 

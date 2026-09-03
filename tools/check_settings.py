@@ -220,8 +220,16 @@ if not by_key:
 
 page.sound = _sound
 
-# Подсветка: подпись строки под курсором жёлтая, чужие — своего цвета
+# Подсветка: подпись строки под курсором жёлтая, чужие — своего цвета.
+# Подсветка переезжает между строками, поэтому даём ей доехать: спрашивать
+# цвет сразу после переноса курсора — всё равно что смотреть на первый кадр
+# прокрутки и говорить, что список не поехал.
 page.cursor = page.shown().index("fps")
+page.clock = type("Часы", (), {"get_time": lambda self: 16,
+                               "tick": lambda self, fps=0: 16})()
+for _ in range(30):
+    page.update()
+
 lit = page.caption_colour(page.cursor, "fps", (255, 255, 255))
 plain = page.caption_colour(page.cursor + 1, page.shown()[page.cursor + 1], (255, 255, 255))
 
@@ -744,5 +752,43 @@ for what, (got, want) in edges.items():
     print(f"  {what}: {got}% (ждали {want}%)")
     if got != want:
         problems.append(f"{what}: вышло {got}%, ждали {want}%")
+
+# Подсветка перетекает с одной подписи на другую, а не перескакивает: жёлтое
+# гаснет там, откуда ушли, и разгорается там, куда пришли. Список под ней
+# едет плавно, и прыгающая подсветка рядом с этим особенно заметна.
+print()
+print("=== подсветка строки перетекает ===")
+
+page = Settings(canvas, 200, path)
+page.tab = 1
+page.build()
+page.clock = Ticking(TICK)
+
+rows = page.shown()
+page.cursor = 1
+
+midway = []
+for _ in range(3):
+    page.update()
+    midway.append((page.caption_colour(0, rows[0], (255, 255, 255)),
+                   page.caption_colour(1, rows[1], (255, 255, 255))))
+
+for _ in range(30):
+    page.update()
+
+settled = (page.caption_colour(0, rows[0], (255, 255, 255)),
+           page.caption_colour(1, rows[1], (255, 255, 255)))
+
+print(f"  на переезде первая строка {midway[0][0]}, вторая {midway[0][1]}")
+print(f"  доехало: первая {settled[0]}, вторая {settled[1]}")
+
+# На переезде обе подписи между белым и жёлтым: одна ещё не погасла, другая
+# ещё не разгорелась
+if any(colour in (HIGHLIGHT, (255, 255, 255)) for colour in midway[0]):
+    problems.append(f"подсветка перескочила, а не перетекла: {midway[0]}")
+if len({pair for pair in midway}) != len(midway):
+    problems.append(f"цвета на переезде повторяются: {midway}")
+if settled != ((255, 255, 255), HIGHLIGHT):
+    problems.append(f"доехав, подсветка встала не туда: {settled}")
 
 sys.exit(report("экран настроек", problems))
