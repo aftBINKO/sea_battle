@@ -16,6 +16,7 @@ import pygame
 
 from data.python import window
 from data.python import custom_map, play
+from data.python.custom_map import SHIP_TOO_CLOSE
 from data.python.draw import (mark_glyph, CELL_POINTED, HIGHLIGHT, MARK_BOT,
                               MARK_HIT, MARK_INSET)
 
@@ -694,6 +695,114 @@ if after[3]:
     problems.append("однопалубный встал боком")
 if after[1]:
     problems.append(f"пробел с кораблём в руке разложил флот: на поле {after[1]}")
+
+
+# --- тень корабля в руке ---------------------------------------------------
+
+# Клетки под кораблём в руке говорят, что будет, если его отпустить: жёлтые —
+# встанет, красные — лёг бы вплотную к чужому борту, а между кораблями нужна
+# клетка. Накрыл он чужой корпус — тени нет вовсе, и краснеет сам корпус.
+print()
+print("=== тень корабля в руке ===")
+
+aim = {}
+
+
+def edge(game, cell):
+    """Цвет клетки у самого верха — туда картинка корабля не достаёт"""
+    spot = game.layout.cell_rect(*cell)
+
+    return tuple(canvas.get_at((spot.centerx, spot.top + 3))[:3])
+
+
+def middle(game, cell):
+    """Цвет середины клетки — там лежит корпус, если он там есть"""
+    return tuple(canvas.get_at(game.layout.cell_rect(*cell).center)[:3])
+
+
+def aim_events():
+    """Ставим четырёхпалубный и водим над ним однопалубный"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - WARM
+    long = max(game.placement.ship_group, key=lambda one: one.length)
+    small = min(game.placement.ship_group, key=lambda one: one.length)
+    middle_cell = game.layout.cell_rect(4, 4).center
+
+    if step == 0:
+        game.clock = Ticking(TICK)
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=long.rect.center, button=1)]
+    if step == 1:
+        return [pygame.event.Event(pygame.MOUSEMOTION, pos=middle_cell, rel=(0, 0),
+                                   buttons=(1, 0, 0))]
+    if step == 2:
+        return [pygame.event.Event(pygame.MOUSEBUTTONUP, pos=middle_cell, button=1)]
+
+    if step == 3:
+        aim["стоит на"] = sorted(long.cells or [])
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=small.rect.center, button=1)]
+
+    # Однопалубный водим по трём местам: пустая вода, соседняя клетка и
+    # прямо на корпусе
+    places = {4: ("вода", (8, 8)), 6: ("борт", (2, 5)), 8: ("корпус", (5, 4))}
+
+    if step in places:
+        return [pygame.event.Event(pygame.MOUSEMOTION,
+                                   pos=game.layout.cell_rect(*places[step][1]).center,
+                                   rel=(0, 0), buttons=(1, 0, 0))]
+
+    if step - 1 in places:
+        name, cell = places[step - 1]
+        aim[name] = (game.placement.aim, edge(game, cell),
+                     middle(game, (3, 4)),
+                     sum(1 for one in game.placement.ship_group if one.crossed))
+
+    if step == 10:
+        raise Done
+
+    return []
+
+
+set_events(aim_events, "custom_map")
+frame[0] = 0
+holder.clear()
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+print(f"  четырёхпалубный стоит на {aim.get('стоит на')}")
+for name in ("вода", "борт", "корпус"):
+    got = aim.get(name)
+    print(f"  {name}: прицел {got[0] if got else '—'}, клетка {got[1] if got else '—'}, "
+          f"корпус {got[2] if got else '—'}, красных корпусов {got[3] if got else '—'}")
+
+WATER, HULL = (255, 255, 255), (0, 255, 0)
+
+if aim.get("стоит на") != [(3, 4), (4, 4), (5, 4), (6, 4)]:
+    problems.append(f"четырёхпалубный встал не туда: {aim.get('стоит на')} — "
+                    f"дальше проверять нечего")
+else:
+    if aim["вода"][:2] != ("пусто", HIGHLIGHT):
+        problems.append(f"над пустой водой тень {aim['вода'][:2]}, а ждали жёлтую")
+    if aim["борт"][:2] != ("рядом", SHIP_TOO_CLOSE):
+        problems.append(f"у чужого борта тень {aim['борт'][:2]}, а ждали красную")
+    if aim["корпус"][:2] != ("занято", WATER):
+        problems.append(f"на корпусе тень {aim['корпус'][:2]}, а её быть не должно")
+
+    # Красный корпус — только под накрывшим его кораблём
+    if aim["корпус"][2:] != (SHIP_TOO_CLOSE, 1):
+        problems.append(f"накрытый корпус {aim['корпус'][2]} при {aim['корпус'][3]} "
+                        f"красных, а ждали красный и один")
+    for name in ("вода", "борт"):
+        if aim[name][2:] != (HULL, 0):
+            problems.append(f"{name}: корпус {aim[name][2]} при {aim[name][3]} красных, "
+                            f"а краснеть ему не с чего")
 
 
 # --- экран не пересобирается сам по себе -----------------------------------

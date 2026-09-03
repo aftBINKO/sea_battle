@@ -35,6 +35,11 @@ class Placement:
         #: Помещается ли корабль туда, где его держат
         self.can_place = False
 
+        #: Клетки под кораблём в руке и что под ним: "пусто" — встанет,
+        #: "рядом" — лёг бы вплотную к чужому борту, "занято" — накрыл корпус
+        self.aimed = set()
+        self.aim = "пусто"
+
         #: Клетки каждого поставленного корабля, по списку на корабль
         self.placed_cells = []
 
@@ -81,6 +86,31 @@ class Placement:
         """Отметить клетки как занятые кораблём"""
         for column, row in cells:
             self.board[row][column] = 1
+
+    def take_aim(self, points):
+        """Куда целится корабль в руке — по серединам его секций.
+
+        Разбираем это одним местом на весь кадр: клетка красится сама за
+        себя, а знать ей нужно про весь корабль сразу. Накрыл он чужой
+        корпус — тени под ним не будет вовсе ни на одной клетке, и говорит
+        за него сам накрытый корабль, который краснеет целиком.
+        """
+        self.aimed = {cell.pos for cell in self.cell_group
+                      for point in points or () if cell.field.collidepoint(point)}
+
+        if any(self.board[row][column] for column, row in self.aimed):
+            self.aim = "занято"
+        elif all(cell_free(self.board, column, row) for column, row in self.aimed):
+            self.aim = "пусто"
+        else:
+            self.aim = "рядом"
+
+        # Накрытый корабль краснеет. Решаем здесь, а не в самом корабле:
+        # прицел считает тот, что в руке, а спрайты группа обходит в каком
+        # придётся порядке — остальные красились бы по вчерашнему прицелу
+        for ship in self.ship_group:
+            ship.crossed = bool(ship.cells) and self.aim == "занято" \
+                and not self.aimed.isdisjoint(ship.cells)
 
 
 #: Длины кораблей: один четырёхпалубный, два трёх-, три двух-, четыре одно-
@@ -165,12 +195,20 @@ class Cell(pg.sprite.Sprite):
         self.rect.x = x + 1
         self.rect.y = y + 1
 
+        #: Клетка целиком — по ней и ищут, что под указателем и под кораблём.
+        #: Картинка на пиксель меньше, чтобы между клетками была сетка, и по
+        #: ней выходили щели: середина секции корабля, попав в такую, не
+        #: находила клетки вовсе — ни тени под кораблём, ни самой постановки.
+        #: Ширина корабля кратна клетке, так что попадали туда все секции
+        #: разом, и корабль молча возвращался в панель.
+        self.field = pg.Rect(x, y, size, size)
+
         #: Указатель стоит на этой клетке
         self.pointed = False
 
     def point(self, position):
         """Запомнить, стоит ли на клетке указатель"""
-        self.pointed = bool(self.rect.collidepoint(position))
+        self.pointed = bool(self.field.collidepoint(position))
 
     def update(self, event, points=(), placing=0):
         state = self.placement
@@ -178,7 +216,7 @@ class Cell(pg.sprite.Sprite):
         if placing == 1:
             n = 0
             for i in points:
-                if self.rect.collidepoint(i):
+                if self.field.collidepoint(i):
                     state.hovered_cells.append(self.pos)
                     if n == 0:
                         # Корабль уже клетки на SHIP_SEGMENT_GAP — сдвигаем
@@ -206,13 +244,10 @@ class Cell(pg.sprite.Sprite):
         if self.pointed and not points:
             self.image.fill(CELL_POINTED)
 
-        try:
-            for i in points:
-                if self.rect.collidepoint(i):
-                    self.image.fill((255, 0, 0))
-
-        except AttributeError:
-            pass
+        # Тень корабля в руке: жёлтая — встанет, красная — лёг бы вплотную к
+        # чужому борту. Накрыл корпус — тени нет: за это говорит сам корабль
+        if self.pos in state.aimed and state.aim != "занято":
+            self.image.fill(SHIP_SHADOW if state.aim == "пусто" else SHIP_TOO_CLOSE)
 
 
 #: Зазор между секциями внутри корабля, заложен в размер его картинки
@@ -220,6 +255,15 @@ SHIP_SEGMENT_GAP = 10
 
 #: Толщина обводки корабля под указателем — та же, что у рамки кнопки
 SHIP_POINTED = 3
+
+#: Тень корабля в руке на клетках поля. Жёлтая — та же, что под указателем
+#: везде в игре: клетки свободны, корабль встанет. Красная — встал бы
+#: вплотную к чужому борту, а между кораблями нужна клетка.
+SHIP_SHADOW = HIGHLIGHT
+SHIP_TOO_CLOSE = (255, 0, 0)
+
+#: Корпус, который накрыл собой корабль в руке
+SHIP_CROSSED = (255, 0, 0, 255)
 
 
 
@@ -259,6 +303,9 @@ class Ship(pg.sprite.Sprite):
         #: всё, на что показывают. Прежде корабль в панели никак не отзывался
         #: на указатель, и было не понять, за что берёшься.
         self.pointed = False
+
+        #: Корабль в руке накрыл этот корпус собой
+        self.crossed = False
         self.flip = False
 
         #: Где корабль показывают: его голова догоняет голову rect. Сам
@@ -335,21 +382,29 @@ class Ship(pg.sprite.Sprite):
                 self.hover = False
 
                 # Клетки перекрашиваются только при разборе событий, и без
-                # этого красная подсветка под кораблём висела на поле, пока
-                # игрок не пошевелит мышью
+                # этого подсветка под кораблём висела на поле, пока игрок не
+                # пошевелит мышью
+                state.take_aim(())
                 state.cell_group.update(0)
 
             if self.hover and event.type == pg.KEYDOWN and event.key == pg.K_SPACE:
                 self.rotate()
 
-            try:
-                if self.hover:
-                    state.cell_group.update(0, self.segment_points())
-                    self.rect.x = self.hover_x + event.pos[0]
-                    self.rect.y = self.hover_y + event.pos[1]
+            if self.hover:
+                # Сперва двигаем корабль, потом считаем, что под ним. Прежде
+                # порядок был обратный, и тень отставала на событие: её
+                # считали по месту, с которого корабль уже ушёл.
+                #
+                # Событие без места — это пробел: корабль остаётся где был,
+                # но повернулся, и тень пересчитать всё равно надо
+                spot = getattr(event, "pos", None)
+                if spot is not None:
+                    self.rect.x = self.hover_x + spot[0]
+                    self.rect.y = self.hover_y + spot[1]
 
-            except AttributeError:
-                pass
+                points = self.segment_points()
+                state.take_aim(points)
+                state.cell_group.update(0, points)
 
     def rotate(self):
         """Повернуть корабль на месте: картинка меняет стороны, угол остаётся.
@@ -377,6 +432,16 @@ class Ship(pg.sprite.Sprite):
         # стороны — это и читается как разворот не туда
         self.spin.snap(1)
         self.turn = 1 if self.flip else -1
+
+    def hull(self):
+        """Корпус: красный, если корабль в руке накрыл его собой"""
+        if not self.crossed:
+            return self.image
+
+        hull = pg.Surface(self.rect.size, pg.SRCALPHA)
+        hull.fill(SHIP_CROSSED)
+
+        return hull
 
     def pivot(self):
         """Точка, вокруг которой корабль поворачивается: середина головы.
@@ -441,7 +506,7 @@ class Ship(pg.sprite.Sprite):
         середины поворачиваем на тот же угол: тогда голова остаётся на
         месте, а тело обходит её по дуге.
         """
-        image, angle = self.image, self.turn * 90 * self.spin.at
+        image, angle = self.hull(), self.turn * 90 * self.spin.at
         head = round(self.at_x.at), round(self.at_y.at)
         arm = (self.rect.centerx - self.pivot()[0],
                self.rect.centery - self.pivot()[1])
