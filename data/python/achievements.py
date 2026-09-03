@@ -734,6 +734,14 @@ class Achievements(Screen):
         for _index, (rect, color) in enumerate(rows, start=first):
             draw_panel(self.screen, rect, color, ROW_RADIUS)
 
+        achievement_sprites.draw(self.screen)
+
+        for rect, share in bars:
+            self.paint_bar(rect, share)
+
+        for j in text_achievements:
+            put_text(self.screen, j, self.panel)
+
         # Карточка под курсором обведена жёлтым: иначе не видно, где стоишь, —
         # ни с клавиатуры, ни мышью. Рамка едет отдельно от карточек: она
         # догоняет выбранную, пока список догоняет свою строку, и на месте
@@ -746,14 +754,6 @@ class Achievements(Screen):
                             + round((self.cursor_at.at - self.glide.at) * self.row_step),
                             row_width, self.row_height),
                 CARD_BORDER, border_radius=ROW_RADIUS)
-
-        achievement_sprites.draw(self.screen)
-
-        for rect, share in bars:
-            self.paint_bar(rect, share)
-
-        for j in text_achievements:
-            put_text(self.screen, j, self.panel)
 
         self.screen.set_clip(None)
 
@@ -862,6 +862,12 @@ class Titles(Screen):
         #: Карточка, на которой стоят: по ней ходят стрелки, её нажимает
         #: Enter. Идёт за мышью, поэтому наводиться и жать можно вперемешку.
         self.cursor = 0
+
+        #: Где сейчас рамка выбранной карточки — в пикселях, а не в номере
+        #: карточки. Карточки стоят сеткой, и с конца ряда на начало
+        #: следующего номер шагает на единицу, а рамка — влево и вниз: по
+        #: номеру она проехала бы через середину ряда, чего на экране нет.
+        self.ring_x, self.ring_y = Glide(), Glide()
 
         self.read_titles()
 
@@ -984,6 +990,11 @@ class Titles(Screen):
             else:
                 a, b = column_x[0], top + card[1] + gap
 
+        # Другой размер холста — другая сетка: рамке ехать неоткуда
+        if self.cards:
+            self.ring_x.snap(self.cards[self.cursor][0].x)
+            self.ring_y.snap(self.cards[self.cursor][0].y)
+
     def wear(self, index):
         """Надеть или снять титул этой карточки; закрытый не трогаем"""
         if not 0 <= index < len(self.actions) or self.actions[index] is None:
@@ -995,6 +1006,17 @@ class Titles(Screen):
                       "not" if self.actions[index] == "снять" else number,
                       key="title", add=False)
         self.close("replay")
+
+    def update(self):
+        """Подвинуть рамку к выбранной карточке — раз в кадр"""
+        if not self.cards:
+            return
+
+        passed = self.clock.get_time()
+        goes_to = self.cards[self.cursor][0]
+
+        self.ring_x.step(goes_to.x, passed)
+        self.ring_y.step(goes_to.y, passed)
 
     def on_key(self, key):
         """Стрелки ходят по карточкам, Enter надевает или снимает"""
@@ -1053,20 +1075,25 @@ class Titles(Screen):
         draw_panel(self.screen, self.panel)
 
         # Карточки — под всем, что на них стоит: значок, кнопка, подписи
-        for index, (card, colour, radius) in enumerate(self.cards):
+        for card, colour, radius in self.cards:
             draw_panel(self.screen, card, colour, radius=radius)
-
-            # Карточка, на которой стоят, обведена жёлтым — иначе с
-            # клавиатуры не видно, куда нажмёт Enter
-            if index == self.cursor:
-                pygame.draw.rect(self.screen, HIGHLIGHT, card, CARD_BORDER,
-                                 border_radius=radius)
 
         self.sprites.draw(self.screen)
         self.title_sprites.draw(self.screen)
 
         for button in (*self.apply_buttons, *self.remove_buttons):
             button.paint(self.screen)
+
+        # Карточка, на которой стоят, обведена жёлтым — иначе с клавиатуры не
+        # видно, куда нажмёт Enter. Рамку кладём поверх всего, что на карточке:
+        # значка, кнопки и подписей, — иначе на переезде она ныряет под них и
+        # выныривает обратно.
+        if self.cards:
+            card, _colour, radius = self.cards[self.cursor]
+            pygame.draw.rect(self.screen, HIGHLIGHT,
+                             pygame.Rect(round(self.ring_x.at), round(self.ring_y.at),
+                                         card.width, card.height),
+                             CARD_BORDER, border_radius=radius)
 
         for j in self.text:
             put_text(self.screen, j, self.panel)

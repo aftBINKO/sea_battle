@@ -565,7 +565,13 @@ if board.cursor != len(board.cards) - 1:
     problems.append(f"курсор не пошёл за мышью: {board.cursor}")
 
 # Карточка под курсором обведена жёлтым: иначе с клавиатуры не видно, куда
-# нажмёт Enter
+# нажмёт Enter. Рамка сюда переезжает, а не появляется на месте, — даём ей
+# доехать: спрашивать сразу после движения мыши бессмысленно.
+board.clock = type("Часы", (), {"get_time": lambda self: 16,
+                                "tick": lambda self, fps=0: 16})()
+for _ in range(30):
+    board.update()
+
 canvas.fill((0, 0, 0))
 board.paint()
 card = board.cards[board.cursor][0]
@@ -930,6 +936,75 @@ for title, make in SCREENS:
           f"{' — ' + '; '.join(bad) if bad else ''}")
     problems.extend(f"{title}: {line}" for line in bad)
 
+# Рамка титулов едет к выбранной карточке и лежит поверх всего, что на ней
+# стоит. Карточки — сетка в два столбца, поэтому рамка ведётся по пикселям, а
+# не по номеру: с конца ряда на начало следующего номер шагает на единицу, а
+# рамка идёт влево и вниз.
+print()
+print("=== рамка титулов едет по сетке ===")
+
+page = Titles(canvas, 200, path)
+page.build()
+page.clock = Ticking(FRAME)
+
+#: Куда идём: последняя карточка — она в другом ряду и другом столбце
+page.cursor = len(page.cards) - 1
+goal = page.cards[page.cursor][0]
+
+def ring_corner():
+    """Левый верхний угол нарисованной рамки — по самому кадру.
+
+    Спрашивать переезд бесполезно: он-то может ехать, а рамка — рисоваться
+    по-прежнему на карточке. Первая редакция этой проверки так и делала и
+    прыжок рамки не увидела.
+    """
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    lit = [(x, y)
+           for y in range(page.panel.top, page.panel.bottom)
+           for x in range(page.panel.left, page.panel.right, 4)
+           if tuple(canvas.get_at((x, y))[:3]) == HIGHLIGHT]
+
+    return (min(x for x, _y in lit), min(y for _x, y in lit)) if lit else (-1, -1)
+
+
+way = [ring_corner()]
+for _ in range(6):
+    page.update()
+    way.append(ring_corner())
+
+for _ in range(SETTLED):
+    page.update()
+arrived = ring_corner()
+
+print(f"  рамка шла {way[0]} -> {way[-1]}, доехала до {arrived}, карточка на "
+      f"{goal.topleft}")
+
+if len(set(way)) < 5:
+    problems.append(f"рамка титулов перескакивает: {way}")
+# Скруглённый угол: найденный левый край ниже и правее верхнего на радиус,
+# поэтому сверяем не с самим углом, а с тем, что даёт поставленная сразу
+page.ring_x.snap(goal.x)
+page.ring_y.snap(goal.y)
+at_once = ring_corner()
+
+if arrived != at_once:
+    problems.append(f"рамка титулов встала на {arrived}, "
+                    f"а поставленная сразу — на {at_once}")
+
+# И она поверх содержимого карточки: посередине, где стоят значок и подписи,
+# рамка раньше ныряла под них
+canvas.fill((0, 0, 0))
+page.paint()
+
+seen = sum(1 for x in range(goal.left, goal.right)
+           if tuple(canvas.get_at((x, goal.top + 1))[:3]) == HIGHLIGHT)
+
+print(f"  верх рамки виден на {seen} точках из {goal.width}")
+if seen < goal.width // 2:
+    problems.append(f"рамка титулов уходит под содержимое: {seen} точек")
+
 # Путь за одно и то же время одинаков при любой частоте кадров
 paths = {}
 for fps in (30, 60, 120):
@@ -967,7 +1042,10 @@ def ring_y():
     # достижения, и там её местами просто не видно. Найденное место ниже
     # верха рамки на скругление угла — постоянно, а нам важен ход, а не
     # абсолютная высота.
-    x = page.card_rects[0].left + 1
+    # Середина карточки, а не край: рамка лежит поверх значка и названия, и
+    # мерить надо там, где содержимое есть. По краю она видна всегда — даже
+    # уйдя под содержимое, и проверка тогда ничего не значит.
+    x = page.card_rects[0].centerx
     for y in range(page.list_top, page.list_tail):
         if tuple(canvas.get_at((x, y))[:3]) == HIGHLIGHT:
             return y - page.list_top
@@ -988,8 +1066,13 @@ print(f"  рамка шла {places[0]} -> {places[-1]}, доехала до {ar
 
 if len(set(places)) < 5:
     problems.append(f"рамка перескакивает, а не едет: {places}")
+# Ход только вниз — и заодно это ловит рамку, ушедшую под содержимое: пока
+# она пролегала под значком и названием, посередине карточки её местами
+# просто не было, и вместо верхнего края скан находил нижний. В покое такого
+# не увидеть — там рамка обнимает край карточки, и закрывать её нечем.
 if places != sorted(places):
-    problems.append(f"рамка ходит туда-обратно: {places}")
+    problems.append(f"рамка теряется под содержимым карточки или ходит "
+                    f"туда-обратно: {places}")
 # Доехав, рамка стоит там же, где встала бы поставленная сразу
 page.cursor_at.snap(page.cursor)
 at_once = ring_y()
@@ -997,5 +1080,7 @@ at_once = ring_y()
 if arrived != at_once:
     problems.append(f"доехав, рамка встала на {arrived}, "
                     f"а поставленная сразу — на {at_once}")
+
+
 
 sys.exit(report("экраны достижений", problems))
