@@ -20,6 +20,7 @@ SIGN_IN_WAIT = 6
 SIGN_IN_RETRY = 60
 
 from data.python import storage
+from data.python.draw import set_motion
 from data.python.window import (available_sizes, create_window, current_canvas,
                                 current_fps, match_desktop, set_volume, terminate)
 from data.python.notify import on_achievements
@@ -244,6 +245,10 @@ def run():
 
     pygame.mixer.init()
     set_volume(get_setting(path_config, "volume", 100))
+
+    # Анимации спрашиваем один раз за запуск: дальше их держит сам draw, и
+    # каждый переезд в каждом кадре не лезет за этим в файл
+    set_motion(get_setting(path_config, "animation", True))
 
     # Открываемся во весь экран под нынешний монитор — при первом запуске и
     # после восстановления настроек: и там и там режим с разрешением взялись

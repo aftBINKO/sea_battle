@@ -1,6 +1,7 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
-                   panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, Glide,
+                   panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, moving,
+                   Glide,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -375,6 +376,10 @@ class GameOver(Screen):
 
     def update(self):
         """Досчитать счёт — раз в кадр, по времени, а не по числу кадров"""
+        if not moving():
+            self.shown = self.score * 5  # анимации выключены: счёт готов сразу
+            return
+
         self.shown = min(self.score * 5,
                          self.shown + OVER_COUNT * self.clock.get_time() / 1000)
 

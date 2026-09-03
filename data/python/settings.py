@@ -2,7 +2,8 @@ from .window import (terminate, present, get_events, design_size, available_size
                      match_desktop, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
-    put_sprite, scroll_width, scrolled_row, Glide, Glow, Scrollbar, HIGHLIGHT
+    put_sprite, scroll_width, scrolled_row, set_motion, Glide, Glow, Scrollbar, \
+    HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import Screen
@@ -29,6 +30,7 @@ class Settings(Screen):
     values_theme = SETTING_VALUES["theme"][0]
     values_vsync = [False, True]
     values_smoothing = [False, True]
+    values_animation = [False, True]
 
     #: Настройки, ради которых окно приходится пересоздавать. Тема и
     #: сложность читаются экранами заново, окно из-за них моргать не должно.
@@ -40,7 +42,7 @@ class Settings(Screen):
     #: Режим стоит выше размера: он и решает, можно ли размер выбирать.
     #: Громкость — последней строкой, ниже всего, что про картинку.
     TABS = (
-        ("Геймплей", ("difficulty", "theme")),
+        ("Геймплей", ("difficulty", "theme", "animation")),
         ("Видео и звук", ("screenmode", "screensize", "fps",
                           "vsync", "smoothing", "volume")),
     )
@@ -173,6 +175,8 @@ class Settings(Screen):
             self.values_vsync, bool(get_setting(self.path_config, "vsync", False)), False)
         self.value_smoothing = self.choice(
             self.values_smoothing, bool(get_setting(self.path_config, "smoothing", True)), True)
+        self.value_animation = self.choice(
+            self.values_animation, bool(get_setting(self.path_config, "animation", True)), True)
 
         #: Открытый раздел настроек
         self.tab = 0
@@ -299,7 +303,8 @@ class Settings(Screen):
             "difficulty": self.values_difficulty[self.value_difficulty],
             "theme": self.values_theme[self.value_theme],
             "vsync": self.values_vsync[self.value_vsync],
-            "smoothing": self.values_smoothing[self.value_smoothing]
+            "smoothing": self.values_smoothing[self.value_smoothing],
+            "animation": self.values_animation[self.value_animation]
         }
 
     @property
@@ -318,6 +323,10 @@ class Settings(Screen):
         # Громкость слышна сразу: окно ради неё не пересоздают, а звук
         # должен отозваться на «Применить», а не после перезапуска
         set_volume(values["volume"])
+
+        # Анимации — тем же порядком: экран, с которого их выключили, обязан
+        # замереть сразу, а не после перезапуска
+        set_motion(values["animation"])
 
         # Окно пересоздаём, только если поменялось то, что его задаёт: иначе
         # «Применить» без единой правки гасило экран на пару секунд
@@ -804,6 +813,11 @@ class Settings(Screen):
                       white, white),
             "smoothing": ("Сглаживание: ",
                           self.label(self.values_smoothing[self.value_smoothing]),
+                          white, white),
+            # Плавные переезды списков, подсветки и флота на расстановке.
+            # Выключенные, они встают на место сразу
+            "animation": ("Анимации: ",
+                          self.label(self.values_animation[self.value_animation]),
                           white, white),
         }
 

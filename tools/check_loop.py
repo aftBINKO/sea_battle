@@ -22,7 +22,8 @@ import run
 import pygame
 
 from data.python import notify, window
-from data.python.saves import set_values
+from data.python import draw as drawing
+from data.python.saves import get_setting, set_values
 
 FPS = 200
 
@@ -381,6 +382,38 @@ shown = sum(1 for screen in menus if screen.saw_screensaver)
 print(f"  заставку показали {shown} раз на {len(menus)} меню")
 if shown != 1 or not menus[0].saw_screensaver:
     problems.append(f"заставку показали {shown} раз")
+
+# Настройка анимаций доезжает до draw и при запуске, а не только по
+# «Применить»: выключив её, игрок закрывает игру, и открыться она обязана
+# уже без движения. Заодно видно, что чинилка сохранений её не сбрасывает:
+# в список известных значений эта настройка не входит, как vsync и
+# сглаживание.
+print()
+print("=== выключенные анимации доживают до следующего запуска ===")
+
+drawing.set_motion(True)
+set_values(os.path.join(home, "Sea Battle", "config.json"), {"animation": False})
+
+answers.clear()
+seen.clear()
+menus.clear()
+
+try:
+    run.run()
+except (Done, Quit):
+    pass
+
+kept = get_setting(os.path.join(home, "Sea Battle", "config.json"), "animation", True)
+print(f"  запуск с выключенными анимациями: draw.MOTION {drawing.MOTION}, "
+      f"в сохранении {kept}")
+
+if kept:
+    problems.append("чинилка сохранений сбросила настройку анимаций")
+if drawing.MOTION:
+    problems.append("запуск игры не спросил настройку анимаций")
+
+drawing.set_motion(True)
+
 
 # Список, который открывает плашка с наградой, заведён один раз на весь
 # запуск игры, а окно после «Применить» создаётся заново. Замкнись он на

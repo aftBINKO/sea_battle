@@ -9,6 +9,7 @@ import os
 
 import pygame
 
+from .draw import moving
 from .window import design_size, mouse_spot, set_overlay
 from .assets import custom_font, fit_size, get_font, load_image, play_sound
 
@@ -168,7 +169,10 @@ def draw(surface, size):
         return
 
     if _push["stage"] == "in":
-        _push["offset"] = min(0, _push["offset"] + SPEED * step)
+        # Без анимаций плашка не выезжает, а сразу оказывается на месте:
+        # висит она столько же и уходит так же сразу
+        _push["offset"] = 0 if not moving() \
+            else min(0, _push["offset"] + SPEED * step)
         if _push["offset"] == 0:
             _push["stage"], _push["until"] = "hold", now + HOLD
             play_sound(SOUND)

@@ -884,4 +884,83 @@ if any(colour in (GREY, HIGHLIGHT) for colour in warming):
 if len(set(warming)) != len(warming):
     problems.append(f"цвета раздела на переезде повторяются: {warming}")
 
+# Выключенные анимации гасят движение по всей игре: то, что переезжало,
+# встаёт на место первым же кадром. Держит это одно место — `draw.MOTION`, —
+# и настройка обязана до него доезжать: и с «Применить», и при запуске.
+print()
+print("=== анимации выключаются ===")
+
+from data.python import draw as drawing  # noqa: E402
+from data.python.saves import get_setting  # noqa: E402
+
+page = Settings(canvas, 200, path)
+page.build()
+page.clock = Ticking(TICK)
+
+rows = page.shown()
+motion = {"строка": "animation" in rows}
+
+
+def colours():
+    """Цвета подписей первых двух строк — по ним видно, переезжает ли жёлтое"""
+    return (page.caption_colour(0, rows[0], (255, 255, 255)),
+            page.caption_colour(1, rows[1], (255, 255, 255)))
+
+
+def moved(steps=3):
+    """Провести подсветку с первой строки на вторую и снять первые кадры"""
+    page.cursor = 0
+    page.cursor_at.snap(0)
+    page.cursor = 1
+
+    return [colours() for _ in range(steps) if page.update() is None]
+
+
+motion["с анимациями"] = moved()
+
+# Выключаем настройку так же, как это делает игрок: крутим строку и жмём
+# «Применить»
+while page.values_animation[page.value_animation]:
+    page.cycle("animation", 1)
+
+page.apply()
+
+motion["выключены"] = (drawing.MOTION, get_setting(os.path.join(path, "config.json"), "animation", True))
+motion["без анимаций"] = moved()
+
+# И обратно: настройка возвращает движение, не дожидаясь перезапуска
+while not page.values_animation[page.value_animation]:
+    page.cycle("animation", 1)
+
+page.apply()
+motion["включены"] = drawing.MOTION
+motion["снова с анимациями"] = moved()
+
+print(f"  строка в разделе «{page.TABS[0][0]}»: "
+      f"{'есть' if motion['строка'] else 'НЕТ'}")
+print(f"  выключили: draw.MOTION {motion['выключены'][0]}, "
+      f"в сохранении {motion['выключены'][1]}; включили: {motion['включены']}")
+print(f"  подсветка с анимациями {motion['с анимациями'][0]}, "
+      f"без них {motion['без анимаций'][0]}")
+
+WHITE = (255, 255, 255)
+
+if not motion["строка"]:
+    problems.append(f"строки анимаций нет в разделе: {rows}")
+if motion["выключены"] != (False, False):
+    problems.append(f"выключенные анимации не доехали: draw.MOTION "
+                    f"{motion['выключены'][0]}, в сохранении {motion['выключены'][1]}")
+if motion["включены"] is not True:
+    problems.append("включённые обратно анимации не доехали до draw.MOTION")
+
+# С анимациями подсветка идёт с кадра на кадр, без них стоит на месте сразу
+if len(set(motion["с анимациями"])) != len(motion["с анимациями"]):
+    problems.append(f"с анимациями подсветка не переезжает: {motion['с анимациями']}")
+if set(motion["без анимаций"]) != {(WHITE, HIGHLIGHT)}:
+    problems.append(f"без анимаций подсветка всё равно переезжает: "
+                    f"{motion['без анимаций']}")
+if motion["снова с анимациями"] != motion["с анимациями"]:
+    problems.append(f"включённые обратно анимации идут иначе: "
+                    f"{motion['снова с анимациями']} против {motion['с анимациями']}")
+
 sys.exit(report("экран настроек", problems))

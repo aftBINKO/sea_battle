@@ -6,8 +6,8 @@ from cv2 import VideoCapture  # для воспроизведения заста
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
-    draw_arrow, scrolled_row, blit_text, laid_out, Glide, Glow, ARROW_SIZE, Button, \
-    CONTENT_WIDTH, \
+    draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
+    Button, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
@@ -82,6 +82,9 @@ def band_surface(width):
 
 def arrow_offset():
     """Смещение стрелки, посчитанное от времени, а не от числа кадров"""
+    if not moving():
+        return 0  # анимации выключены: стрелка просто стоит на месте
+
     period = 2 * ARROW_TRAVEL / ARROW_SPEED
     travelled = pygame.time.get_ticks() / 1000 % period * ARROW_SPEED
 
