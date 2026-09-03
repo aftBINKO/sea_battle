@@ -290,9 +290,14 @@ class Achievements(Screen):
         #: и она же идёт за мышью. Обведена жёлтым, как строка настроек.
         self.cursor = 0
 
-        #: Места видимых карточек — по ним курсор находит мышь. Складывает
-        #: отрисовка: до первого кадра их ещё нет.
+        #: Места нарисованных карточек — по ним курсор находит мышь.
+        #: Складывает отрисовка: до первого кадра их ещё нет. Последняя
+        #: в списке — запасная: она нужна переезду и видна не целиком.
         self.card_rects = []
+
+        #: Какому достижению отвечает первая из них. На переезде это не
+        #: self.row: список едет, а строка уже стоит на новом месте
+        self.first_card = 0
 
         #: Первая видимая строка списка и сколько их влезает; считает build
         self.row = 0
@@ -578,9 +583,15 @@ class Achievements(Screen):
         elif event.type == pygame.MOUSEMOTION:
             self.title_page.track(event.pos)
 
-            # Курсор идёт за мышью — как в настройках и на титулах
-            for index, rect in enumerate(self.card_rects, start=self.row):
-                if rect.collidepoint(event.pos):
+            # Курсор идёт за мышью — как в настройках и на титулах.
+            #
+            # Карточку, которая видна не целиком, курсору не отдаём.
+            # Запасная стоит под полосой выполнения и обрезана вместе с
+            # ней: уводя мышь вниз, игрок отправлял обводку на карточку,
+            # которой на экране нет. То же и с верхней на переезде.
+            area = self.list_area()
+            for index, rect in enumerate(self.card_rects, start=self.first_card):
+                if area.contains(rect) and rect.collidepoint(event.pos):
                     self.cursor = index
                     break
 
@@ -756,6 +767,7 @@ class Achievements(Screen):
         self.screen.set_clip(self.list_area())
 
         self.card_rects = [rect for rect, _colour in rows]
+        self.first_card = first
         for _index, (rect, color) in enumerate(rows, start=first):
             draw_panel(self.screen, rect, color, ROW_RADIUS)
 

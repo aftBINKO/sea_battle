@@ -1191,4 +1191,66 @@ warms(page.scrollbar.up.center, page.scrollbar.up,
       SCROLL_ARROW, HIGHLIGHT, "галочка полосы")
 
 
+# Обводка не уходит за нижний край списка. Карточек рисуется на одну больше,
+# чем видно, — запасная нужна переезду, — и стоит она под полосой выполнения,
+# обрезанная вместе с ней. Пока мышь брала и её, курсор, уведённый вниз,
+# перескакивал на достижение, которого на экране нет, и обводка уходила
+# следом.
+print()
+print("=== обводка остаётся на экране ===")
+
+page = Achievements(canvas, 200, path)
+page.build()
+page.clock = Ticking(FRAME)
+canvas.fill((0, 0, 0))
+page.paint()
+
+area = page.list_area()
+spare = page.card_rects[-1]
+lowest = page.card_rects[page.visible - 1]
+
+
+def ring_seen():
+    """Видна ли обводка в области списка — по самому кадру"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return any(tuple(canvas.get_at((x, y))[:3]) == HIGHLIGHT
+               for x in (lowest.centerx,)
+               for y in range(area.top, area.bottom))
+
+
+def look_at(rect):
+    """Навести мышь на середину этой карточки и дать всему доехать"""
+    page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=rect.center))
+    for _ in range(SETTLED):
+        page.update()
+
+
+look_at(lowest)
+under = page.cursor
+seen = ring_seen()
+
+look_at(spare)
+below = page.cursor
+still = ring_seen()
+
+print(f"  карточек {len(page.card_rects)} при {page.visible} видимых; "
+      f"на нижней курсор {under}, обводка {'видна' if seen else 'ПРОПАЛА'}")
+print(f"  увели мышь ниже неё: курсор {below}, "
+      f"обводка {'видна' if still else 'ПРОПАЛА'}")
+
+if len(page.card_rects) <= page.visible:
+    problems.append("запасной карточки нет — проверять нечего")
+if under != page.visible - 1:
+    problems.append(f"на нижней видимой карточке курсор {under}, "
+                    f"а не {page.visible - 1}")
+if not seen:
+    problems.append("обводки не видно и на самой нижней карточке")
+if below != under:
+    problems.append(f"мышь ниже списка увела курсор с {under} на {below}")
+if not still:
+    problems.append("обводка ушла за нижний край списка")
+
+
 sys.exit(report("экраны достижений", problems))
