@@ -917,9 +917,9 @@ for title, make in SCREENS:
     page.build()
 
     where = [page.scrollbar.thumb().y]
-    for frame in range(8):
+    for step_no in range(8):
         move(page, FRAME)
-        if frame == 0:
+        if step_no == 0:
             page.show_row(3)          # событие приходит посреди кадров
         where.append(page.scrollbar.thumb().y)
 
@@ -1004,6 +1004,48 @@ seen = sum(1 for x in range(goal.left, goal.right)
 print(f"  верх рамки виден на {seen} точках из {goal.width}")
 if seen < goal.width // 2:
     problems.append(f"рамка титулов уходит под содержимое: {seen} точек")
+
+# Вкладка не подменяется разом: уходящий список гаснет поверх пришедшего.
+# Снимок для этого берётся прямо с холста — собрать прежний список заново
+# нельзя, отбор уже сменился.
+print()
+print("=== вкладка достижений проявляется ===")
+
+page = Achievements(canvas, 200, path)
+page.build()
+page.clock = Ticking(FRAME)
+
+canvas.fill((0, 0, 0))
+page.paint()
+before = frame()
+
+page.open_tab(1)
+fading = [frame()]
+for _ in range(3):
+    page.update()
+    fading.append(frame())
+
+for _ in range(SETTLED):
+    page.update()
+arrived = frame()
+
+# Собранный сразу на этой вкладке — с ним и должен совпасть доехавший
+at_once = Achievements(canvas, 200, path)
+at_once.tab = 1
+at_once.build()
+at_once.refilter()
+page = at_once
+plain = frame()
+
+print(f"  кадров проявления {len(set(fading))} из {len(fading)}, "
+      f"доехало {'как надо' if arrived == plain else 'не туда'}")
+
+if before in fading:
+    problems.append("вкладка сменилась разом: первый кадр совпал с прежним")
+if len(set(fading)) != len(fading):
+    problems.append("кадры проявления вкладки повторяются")
+if arrived != plain:
+    problems.append("доехав, вкладка не совпала с собранной сразу")
 
 # Путь за одно и то же время одинаков при любой частоте кадров
 paths = {}

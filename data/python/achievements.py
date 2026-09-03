@@ -302,6 +302,11 @@ class Achievements(Screen):
         #: под ней едет плавно, и прыгающая по нему рамка рядом с этим
         #: особенно заметна.
         self.cursor_at = Glide()
+
+        #: Уходящая вкладка: снимок списка, каким он был кадр назад, и доля
+        #: пути от единицы к нулю. Снимок берётся прямо с холста — собрать
+        #: прежний список заново нельзя, отбор уже сменился.
+        self.leaving_tab = None
         self.visible = 1
 
         super().__init__(screen, fps)
@@ -312,6 +317,12 @@ class Achievements(Screen):
             return
 
         self.sound.play()
+
+        # Уходящий список снимаем с холста до того, как сменится отбор: он
+        # там нарисован прошлым кадром, а собрать его заново уже не из чего
+        self.leaving_tab = (self.screen.subsurface(self.list_area()).copy(),
+                            Glide(1))
+
         self.tab = index
         self.refilter()
 
@@ -485,8 +496,16 @@ class Achievements(Screen):
         self.glide.step(self.row, passed)
         self.cursor_at.step(self.cursor, passed)
 
+        if self.leaving_tab is not None and not self.leaving_tab[1].step(0, passed):
+            self.leaving_tab = None
+
         self.scrollbar.follow(self.row, len(self.listed), self.visible,
                               shown=self.glide.at)
+
+    def list_area(self):
+        """Место списка: по нему же его и обрезают при переезде"""
+        return pygame.Rect(0, self.list_top, self.size[0],
+                           max(1, self.list_tail - self.list_top))
 
     def show_row(self, row):
         """Поставить это достижение первым в списке, не выходя за края"""
@@ -727,8 +746,7 @@ class Achievements(Screen):
         # Обрезаем ровно по видимым карточкам, а не по всему месту под
         # список: под последней остаётся немного пустоты, и запасная карточка
         # выглядывала бы в неё, стоя на месте
-        self.screen.set_clip(pygame.Rect(0, self.list_top, self.size[0],
-                                         self.list_tail - self.list_top))
+        self.screen.set_clip(self.list_area())
 
         self.card_rects = [rect for rect, _colour in rows]
         for _index, (rect, color) in enumerate(rows, start=first):
@@ -754,6 +772,14 @@ class Achievements(Screen):
                             + round((self.cursor_at.at - self.glide.at) * self.row_step),
                             row_width, self.row_height),
                 CARD_BORDER, border_radius=ROW_RADIUS)
+
+        # Уходящая вкладка гаснет поверх пришедшей. Прозрачность в квадрате,
+        # как у значений настроек: при простом перекрестном проявлении оба
+        # списка на середине пути видны почти в полную силу и читаются кашей.
+        if self.leaving_tab is not None:
+            picture, glide = self.leaving_tab
+            picture.set_alpha(round(255 * glide.at ** 2))
+            self.screen.blit(picture, self.list_area())
 
         self.screen.set_clip(None)
 

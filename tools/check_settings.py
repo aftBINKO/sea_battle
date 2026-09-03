@@ -791,4 +791,44 @@ if len({pair for pair in midway}) != len(midway):
 if settled != ((255, 255, 255), HIGHLIGHT):
     problems.append(f"доехав, подсветка встала не туда: {settled}")
 
+# Раздел не подменяется разом: уходящий гаснет поверх пришедшего. Снимок для
+# этого берётся прямо с холста — собрать прежние строки заново нельзя, их
+# состояние уже сменилось.
+print()
+print("=== раздел настроек проявляется ===")
+
+page = Settings(canvas, 200, path)
+page.build()
+page.clock = Ticking(TICK)
+
+canvas.fill((0, 0, 0))
+page.paint()
+was = canvas_mark()
+
+page.open_tab(1)
+fading = [canvas_mark()]
+for _ in range(3):
+    page.update()
+    fading.append(canvas_mark())
+
+for _ in range(60):
+    page.update()
+arrived = canvas_mark()
+
+# Собранный сразу на этом разделе — с ним и должен совпасть доехавший
+page = Settings(canvas, 200, path)
+page.tab = 1
+page.build()
+plain = canvas_mark()
+
+print(f"  кадров проявления {len(set(fading))} из {len(fading)}, "
+      f"доехало {'как надо' if arrived == plain else 'не туда'}")
+
+if was in fading:
+    problems.append("раздел сменился разом: первый кадр совпал с прежним")
+if len(set(fading)) != len(fading):
+    problems.append("кадры проявления раздела повторяются")
+if arrived != plain:
+    problems.append("доехав, раздел не совпал с собранным сразу")
+
 sys.exit(report("экран настроек", problems))

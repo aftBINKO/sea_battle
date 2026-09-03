@@ -192,6 +192,11 @@ class Settings(Screen):
         #: Раздел под мышью; открытый и без того белый с чертой
         self.pointed_tab = None
 
+        #: Уходящий раздел: снимок строк, какими они были кадр назад, и доля
+        #: пути от единицы к нулю. Снимок берётся прямо с холста — собрать
+        #: прежние строки заново нельзя, их состояние уже сменилось.
+        self.leaving_tab = None
+
         #: Значения, которые сейчас переезжают: имя настройки -> куда едем,
         #: в какую сторону и что уезжает. Листаются они по кругу, поэтому
         #: ехать по номеру нельзя: с последнего на первый номер прыгает через
@@ -507,10 +512,20 @@ class Settings(Screen):
 
         return True
 
+    def rows_area(self):
+        """Место, где стоят строки раздела: от полосы разделов до опасной зоны"""
+        top = self.TABS_TOP + self.TABS_HEIGHT
+
+        return pygame.Rect(self.panel.left, top,
+                           self.panel.width, max(1, self.danger.top - top))
+
     def update(self):
         """Подвинуть переезжающие значения и подсветку — раз в кадр"""
         passed = self.clock.get_time()
         self.cursor_at.step(self.cursor, passed)
+
+        if self.leaving_tab is not None and not self.leaving_tab[1].step(0, passed):
+            self.leaving_tab = None
 
         for name, (glide, direction, leaving) in list(self.sliding.items()):
             if not glide.step(0, passed):
@@ -613,6 +628,12 @@ class Settings(Screen):
             return
 
         self.sound.play()
+
+        # Уходящий раздел снимаем с холста до того, как сменится: он там
+        # нарисован прошлым кадром, а собрать его заново уже не из чего
+        self.leaving_tab = (self.screen.subsurface(self.rows_area()).copy(),
+                            Glide(1))
+
         self.tab = index
         self.cursor = 0
 
@@ -879,6 +900,14 @@ class Settings(Screen):
             picture = get_font(custom_font(2), 50).render(caption, True, colour)
             picture.set_alpha(alpha)
             self.screen.blit(picture, (x, y))
+
+        # Уходящий раздел гаснет поверх пришедшего. Прозрачность в квадрате,
+        # как и у значений: при простом перекрестном проявлении оба набора
+        # строк на середине пути видны почти в полную силу и читаются кашей.
+        if self.leaving_tab is not None:
+            picture, glide = self.leaving_tab
+            picture.set_alpha(round(255 * glide.at ** 2))
+            self.screen.blit(picture, self.rows_area())
 
 
 class About(Screen):
