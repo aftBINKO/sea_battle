@@ -297,6 +297,14 @@ OVER_TOP = 100
 OVER_TEXT = (25, 35)
 OVER_STEP = (25, 35)
 
+#: С какой скоростью набегает счёт — единиц в секунду. Прежде он рос по
+#: единице за кадр, и на сотне шагов это давало 3.3 секунды при тридцати
+#: кадрах против 0.8 при ста двадцати. Шестьдесят — столько же, сколько
+#: выходило при шестидесяти кадрах: привычная скорость сохранена, но теперь
+#: она одна на все частоты. Тем же способом уже вылечены стрелка меню,
+#: плашка награды и карусель.
+OVER_COUNT = 60
+
 #: Что предлагаем после сюжетной партии: победа ведёт к следующему заданию,
 #: поражение — к тому же самому
 AGAIN_WIN = "Продолжить"
@@ -364,6 +372,11 @@ class GameOver(Screen):
         self.shown = 0
 
         self.menu()
+
+    def update(self):
+        """Досчитать счёт — раз в кадр, по времени, а не по числу кадров"""
+        self.shown = min(self.score * 5,
+                         self.shown + OVER_COUNT * self.clock.get_time() / 1000)
 
     def result_texts(self):
         """Итог партии — надписи по центру экрана"""
@@ -468,10 +481,8 @@ class GameOver(Screen):
         for text in self.texts:
             self.screen.blit(text[0], text[1])
 
-        # Счёт набегает по единице за кадр, пока не дойдёт до итогового
-        if self.shown < self.score * 5:
-            self.shown += 1
-        line = [str(self.shown), self.size[1] // 2, tuned(self.size[1], *OVER_TEXT), 2]
+        line = [str(round(self.shown)), self.size[1] // 2,
+                tuned(self.size[1], *OVER_TEXT), 2]
         text = get_font(custom_font(line[3]), line[2]).render(
             line[0], True, (255, 255, 255))
         self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[1])))

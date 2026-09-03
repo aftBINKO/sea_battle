@@ -71,6 +71,28 @@ from data.python import menu as menu_module
 menu_module.arrow_offset = lambda: 0
 
 
+class SteadyClock:
+    """Часы, у которых каждый кадр длится ровно столько же.
+
+    Настоящие отдают то, сколько кадр занял на самом деле, — и всё, что
+    считается от времени, выходит разным от запуска к запуску: счёт на экране
+    завершения набегает то на столько, то на столько. Заодно и ждать не
+    заставляют: снимок гонит кадры так быстро, как получится.
+    """
+
+    #: Столько же, сколько при шестидесяти кадрах в секунду
+    TICK = 16
+
+    def get_time(self):
+        return self.TICK
+
+    def tick(self, fps=0):
+        return self.TICK
+
+
+pygame.time.Clock = SteadyClock
+
+
 class VideoTab(Settings):
     """Настройки, открытые на втором разделе.
 

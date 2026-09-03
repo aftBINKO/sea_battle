@@ -295,4 +295,67 @@ print(f"  {'завершение':12}: кадров {counters['frames']}, пер
       f"чтений после сборки {counters['reads']}{' — ' + '; '.join(bad) if bad else ''}")
 problems.extend(bad)
 
+# Счёт на экране завершения набегает по времени, а не по числу кадров. Рос
+# он по единице за кадр: сотня шагов занимала 3.3 секунды при тридцати
+# кадрах и 0.8 при ста двадцати. Тем же болели стрелка меню, плашка награды
+# и карусель — это последнее такое место.
+print()
+print("=== счёт набегает по времени, а не по кадрам ===")
+
+from data.python.play import OVER_COUNT
+
+#: Сколько времени даём счёту и какой счёт берём — с запасом, чтобы он не
+#: успел добежать до конца и упереться
+SECOND = 1000
+BIG = 40
+
+
+class Steady:
+    """Часы, у которых кадр длится ровно столько"""
+
+    def __init__(self, passed):
+        self.passed = passed
+
+    def get_time(self):
+        return self.passed
+
+    def tick(self, fps=0):
+        return self.passed
+
+
+def counted(fps):
+    """Докуда добежит счёт за секунду при такой частоте кадров"""
+    page = held["page"]
+    page.clock = Steady(round(1000 / fps))
+    page.shown = 0
+
+    for _ in range(fps):
+        page.update()
+
+    return round(page.shown)
+
+
+held = {}
+_build = GameOver.build
+
+
+def keep(self):
+    held["page"] = self
+    return _build(self)
+
+
+GameOver.build = keep
+try:
+    GameOver(canvas, 200, path, False, BIG, 0, 3)
+except (Done, SystemExit):
+    pass
+finally:
+    GameOver.build = _build
+
+speeds = {fps: counted(fps) for fps in (30, 60, 120)}
+
+print(f"  за секунду счёт добегает до {speeds} при 30, 60 и 120 кадрах")
+if max(speeds.values()) - min(speeds.values()) > OVER_COUNT * 0.1:
+    problems.append(f"скорость счёта зависит от кадров: {speeds}")
+
 sys.exit(report("холостой кадр", problems))
