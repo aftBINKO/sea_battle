@@ -1,4 +1,5 @@
 import pygame as pg
+import math
 import random
 import os
 
@@ -260,10 +261,12 @@ class Ship(pg.sprite.Sprite):
         self.pointed = False
         self.flip = False
 
-        #: Где корабль показывают: середина картинки догоняет середину rect.
-        #: Сам rect стоит там, где корабль есть, — по нему считают клетки под
-        #: ним и попадание мыши; едет только рисунок.
-        self.at_x, self.at_y = Glide(self.rect.centerx), Glide(self.rect.centery)
+        #: Где корабль показывают: его голова догоняет голову rect. Сам
+        #: rect стоит там, где корабль есть, — по нему считают клетки под ним
+        #: и попадание мыши; едет только рисунок.
+        self.at_x, self.at_y = Glide(0), Glide(0)
+        self.at_x.snap(self.pivot()[0])
+        self.at_y.snap(self.pivot()[1])
 
         #: Сколько поворота осталось, от единицы к нулю, и в какую сторону
         #: доворачивать: против часовой при +1, по часовой при -1
@@ -357,26 +360,44 @@ class Ship(pg.sprite.Sprite):
         self.flip = not self.flip
 
         # Картинка уже повёрнута, а показываем мы её доворачивающейся: на
-        # полном остатке она встаёт туда, откуда корабль пошёл. Вставая на
-        # попа, доворачиваем по часовой, ложась — против: так корабль
-        # качается туда-сюда, а не крутится всё время в одну сторону
+        # полном остатке она встаёт туда, откуда корабль пошёл.
+        #
+        # Сторона тут не на выбор. Корабль встаёт на попа, поворачиваясь от
+        # своего прежнего тела к новому — из вправо вниз, то есть по часовой,
+        # — и ложится обратным ходом. Возьми мы другую, он уходил бы прочь
+        # от клеток, которые под ним подсвечены, и возвращался с другой
+        # стороны — это и читается как разворот не туда
         self.spin.snap(1)
-        self.turn = -1 if self.flip else 1
+        self.turn = 1 if self.flip else -1
+
+    def pivot(self):
+        """Точка, вокруг которой корабль поворачивается: середина головы.
+
+        Поворот сохраняет левый верхний угол, а первая палуба квадратная —
+        значит, что вдоль, что поперёк она занимает одно и то же место, и
+        корабль поворачивается именно вокруг неё. Крути мы его вокруг
+        середины, она бы прыгала на полкорабля в тот самый миг, когда
+        картинка меняет стороны.
+        """
+        deck = min(self.rect.size)
+
+        return self.rect.x + deck // 2, self.rect.y + deck // 2
 
     def settle(self):
         """Встать на своё место сразу — без переезда и доворота"""
-        self.at_x.snap(self.rect.centerx)
-        self.at_y.snap(self.rect.centery)
+        head = self.pivot()
+        self.at_x.snap(head[0])
+        self.at_y.snap(head[1])
         self.spin.snap(0)
 
-    def fly_from(self, centre, flip):
+    def fly_from(self, head, flip):
         """Показать корабль там, где он был, и пустить на новое место"""
-        self.at_x.snap(centre[0])
-        self.at_y.snap(centre[1])
+        self.at_x.snap(head[0])
+        self.at_y.snap(head[1])
 
         if flip != self.flip:
             self.spin.snap(1)
-            self.turn = -1 if self.flip else 1
+            self.turn = 1 if self.flip else -1
 
     def move(self, passed):
         """Подвинуть и довернуть рисунок за это время — раз в кадр.
@@ -385,12 +406,14 @@ class Ship(pg.sprite.Sprite):
         указатель, и переезд читался бы как непослушная мышь. Доворот ему
         при этом оставляем — пробел жмут как раз на весу.
         """
+        head = self.pivot()
+
         if self.hover:
-            self.at_x.snap(self.rect.centerx)
-            self.at_y.snap(self.rect.centery)
+            self.at_x.snap(head[0])
+            self.at_y.snap(head[1])
         else:
-            self.at_x.step(self.rect.centerx, passed)
-            self.at_y.step(self.rect.centery, passed)
+            self.at_x.step(head[0], passed)
+            self.at_y.step(head[1], passed)
 
         self.spin.step(0, passed)
 
@@ -404,13 +427,26 @@ class Ship(pg.sprite.Sprite):
         Крутим rotozoom, а не rotate: та кладёт повёрнутые края по пикселям,
         и наискось корабль выходил лесенкой. Сглаживание здесь ровно за тем
         же, за чем оно у стрелок, — только там его делают уменьшением.
-        """
-        image = self.image
-        if self.spin.at:
-            image = pg.transform.rotozoom(image, self.turn * 90 * self.spin.at, 1)
 
-        return image, image.get_rect(center=(round(self.at_x.at),
-                                             round(self.at_y.at)))
+        Повёрнутую картинку pygame отдаёт стоящей на своей середине, а
+        корабль вращается вокруг головы. Значит, и вектор от головы до
+        середины поворачиваем на тот же угол: тогда голова остаётся на
+        месте, а тело обходит её по дуге.
+        """
+        image, angle = self.image, self.turn * 90 * self.spin.at
+        head = round(self.at_x.at), round(self.at_y.at)
+        arm = (self.rect.centerx - self.pivot()[0],
+               self.rect.centery - self.pivot()[1])
+
+        if self.spin.at:
+            image = pg.transform.rotozoom(image, angle, 1)
+
+            turn = math.radians(angle)
+            arm = (arm[0] * math.cos(turn) + arm[1] * math.sin(turn),
+                   -arm[0] * math.sin(turn) + arm[1] * math.cos(turn))
+
+        return image, image.get_rect(center=(round(head[0] + arm[0]),
+                                             round(head[1] + arm[1])))
 
     def segment_points(self):
         """Середины секций корабля в пикселях — по ним ищут клетки под ним"""
@@ -571,7 +607,7 @@ class Customization(Screen):
         """
         places = {}
         for ship in self.placement.ship_group:
-            places.setdefault(ship.length, []).append((ship.rect.center, ship.flip))
+            places.setdefault(ship.length, []).append((ship.pivot(), ship.flip))
 
         return places
 
@@ -751,7 +787,7 @@ class Customization(Screen):
             if not spare:
                 continue  # корабля такой длины на поле не было — ехать неоткуда
 
-            goal = ship.rect.center
+            goal = ship.pivot()
             nearest = min(spare, key=lambda place: (place[0][0] - goal[0]) ** 2
                           + (place[0][1] - goal[1]) ** 2)
             spare.remove(nearest)

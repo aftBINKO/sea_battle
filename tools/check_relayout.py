@@ -500,9 +500,12 @@ print("=== корабль на весу доворачивается ===")
 
 GREEN = (0, 255, 0)
 
+#: Голова корабля — клетка, которую поворот оставляет на месте
+HEAD = "голова"
+
 #: Пустое поле светлой темы — на нём и смотрим углы габарита
 EMPTY = (255, 255, 255)
-spin_boxes, held = [], {}
+spin_boxes, heads, held = [], [], {}
 
 
 def green_trace(game):
@@ -563,6 +566,11 @@ def spin_events():
 
     if WARM + 1 < step <= WARM + 7:
         spin_boxes.append(green_trace(game))
+
+        # Голова стоит на месте весь доворот — значит, корабль накрывает
+        # её на каждом кадре. Крутись он вокруг своей середины, тело
+        # уходило бы от головы прочь и возвращалось с другой стороны
+        heads.append(tuple(canvas.get_at(held["ship"].pivot())[:3]) == GREEN)
         return []
 
     if step == WARM + 8:
@@ -587,6 +595,7 @@ except (Done, SystemExit):
 flat, upright = held.get("лёжа"), held.get("на попа")
 print(f"  след корабля (ширина, высота, пятен): лёжа {flat}, на попа {upright}")
 print(f"  по дороге: {spin_boxes}")
+print(f"  голова накрыта на кадрах: {heads}")
 
 if not flat or not upright:
     problems.append(f"зелёного следа на поле не нашлось: лёжа {flat}, на попа {upright}")
@@ -604,6 +613,10 @@ else:
     if any(box[2] > stays * 1.25 for box in spin_boxes):
         problems.append(f"корабль на довороте раздаётся: пятен {[b[2] for b in spin_boxes]} "
                         f"против {stays} в покое — это растягивание, а не поворот")
+
+    # ...и голову свою при этом не покидает
+    if not all(heads):
+        problems.append(f"корабль уходит от головы: накрыта на кадрах {heads}")
 
     # ...и хоть на одном кадре стоит наискось: у бруска наискось все четыре
     # угла габарита пусты, у растянутого прямоугольника — ни одного, чем бы
