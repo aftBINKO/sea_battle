@@ -626,6 +626,76 @@ else:
                         f"{[b[3] for b in spin_boxes]} из четырёх")
 
 
+# --- однопалубный не поворачивается ----------------------------------------
+
+# Поворачивать его не во что: он квадратный, стороны у него одни и те же.
+# Пока это разрешалось, пробел заставлял его крутиться вокруг себя ни за чем.
+print()
+print("=== однопалубный на пробел не отзывается ===")
+
+alone = []
+
+
+def alone_events():
+    """Берём однопалубный, ведём на поле и жмём пробел"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - 1
+
+    if step == WARM:
+        game.clock = Ticking(TICK)
+        ship = min(game.placement.ship_group, key=lambda one: one.length)
+        held["one"] = ship
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=ship.rect.center,
+                                   button=1),
+                pygame.event.Event(pygame.MOUSEMOTION, pos=game.board_area.center,
+                                   rel=(0, 0), buttons=(1, 0, 0))]
+
+    if step == WARM + 1:
+        alone.append(green_trace(game))
+        return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0,
+                                   unicode=" ")]
+
+    if WARM + 1 < step <= WARM + 6:
+        alone.append(green_trace(game))
+        return []
+
+    if step == WARM + 7:
+        alone.append(("на поле", game.placement.placed_count,
+                      "боком", held["one"].flip))
+        raise Done
+
+    return []
+
+
+set_events(alone_events, "custom_map")
+frame[0] = 0
+holder.clear()
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+standing, after = alone[:-1], alone[-1]
+print(f"  однопалубный длиной {held['one'].length}: след {standing[0]}, "
+      f"дальше {len(set(standing))} разных")
+print(f"  после пробела: {after}")
+
+if standing[0] is None or standing[0][0] != standing[0][1]:
+    problems.append(f"взяли не однопалубный: след {standing[0]}")
+if len(set(standing)) != 1:
+    problems.append(f"однопалубный на пробел зашевелился: {standing}")
+if after[3]:
+    problems.append("однопалубный встал боком")
+if after[1]:
+    problems.append(f"пробел с кораблём в руке разложил флот: на поле {after[1]}")
+
+
 # --- экран не пересобирается сам по себе -----------------------------------
 
 # Каркас пересобирает экран, когда меняется размер холста. Стоит экрану
