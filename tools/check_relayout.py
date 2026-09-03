@@ -496,11 +496,20 @@ print()
 print("=== корабль на весу доворачивается ===")
 
 GREEN = (0, 255, 0)
+
+#: Пустое поле светлой темы — на нём и смотрим углы габарита
+EMPTY = (255, 255, 255)
 spin_boxes, held = [], {}
 
 
-def green_box(game):
-    """Прямоугольник вокруг зелёного следа на поле"""
+def green_trace(game):
+    """Габарит зелёного следа на поле и сколько его вообще на кадре.
+
+    Габарита мало: у корабля, растянутого в свой габарит, он ровно тот же,
+    что у повёрнутого. Первая редакция этой проверки на том и обожглась —
+    поворот заливал углы зелёным, а она докладывала, что всё хорошо. Пятно
+    же при повороте своей площади не меняет, а при растягивании растёт.
+    """
     spots = [(x, y) for x in range(game.board_area.left, game.board_area.right, 2)
              for y in range(game.board_area.top, game.board_area.bottom, 2)
              if tuple(canvas.get_at((x, y))[:3]) == GREEN]
@@ -509,8 +518,18 @@ def green_box(game):
         return None
 
     xs, ys = [spot[0] for spot in spots], [spot[1] for spot in spots]
+    box = pygame.Rect(min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
 
-    return (max(xs) - min(xs), max(ys) - min(ys))
+    # Сколько углов габарита пусты. У бруска наискось пусты все четыре, у
+    # прямоугольника — ни одного: тем и отличается поворот от растягивания.
+    # Поле здесь белое, так что видно и зелёную заливку углов, и чёрную
+    empty = sum(1 for corner in (box.topleft, box.topright,
+                                 box.bottomleft, box.bottomright)
+                if tuple(canvas.get_at((min(max(corner[0], box.left + 4), box.right - 4),
+                                        min(max(corner[1], box.top + 4),
+                                            box.bottom - 4)))[:3]) == EMPTY)
+
+    return (box.width, box.height, len(spots), empty)
 
 
 def spin_events():
@@ -534,12 +553,12 @@ def spin_events():
                                    buttons=(1, 0, 0))]
 
     if step == WARM + 1:
-        held["лёжа"] = green_box(game)
+        held["лёжа"] = green_trace(game)
         return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE, mod=0,
                                    unicode=" ")]
 
     if WARM + 1 < step <= WARM + 7:
-        spin_boxes.append(green_box(game))
+        spin_boxes.append(green_trace(game))
         return []
 
     if step == WARM + 8:
@@ -547,7 +566,7 @@ def spin_events():
             game.move_lit(16)
 
         game.paint()
-        held["на попа"] = green_box(game)
+        held["на попа"] = green_trace(game)
         raise Done
 
     return []
@@ -562,7 +581,7 @@ except (Done, SystemExit):
     pass
 
 flat, upright = held.get("лёжа"), held.get("на попа")
-print(f"  след корабля: лёжа {flat}, на попа {upright}")
+print(f"  след корабля (ширина, высота, пятен): лёжа {flat}, на попа {upright}")
 print(f"  по дороге: {spin_boxes}")
 
 if not flat or not upright:
@@ -570,11 +589,24 @@ if not flat or not upright:
 elif flat[0] <= flat[1] or upright[1] <= upright[0]:
     problems.append(f"корабль не сменил сторону: лёжа {flat}, на попа {upright}")
 else:
-    # Между ними он идёт наискось: след и не тот, и не другой, и меняется
-    if any(box in (flat, upright) or box is None for box in spin_boxes):
+    # Между ними он идёт наискось: габарит и не тот, и не другой, и меняется
+    if any(box is None or box[:2] in (flat[:2], upright[:2]) for box in spin_boxes):
         problems.append(f"корабль перевернулся разом: {spin_boxes}")
-    if len(set(spin_boxes)) != len(spin_boxes):
+    if len({box[:2] for box in spin_boxes}) != len(spin_boxes):
         problems.append(f"след на довороте повторяется: {spin_boxes}")
+
+    # И это поворот, а не растягивание: корабль своей площади не меняет...
+    stays = min(flat[2], upright[2])
+    if any(box[2] > stays * 1.25 for box in spin_boxes):
+        problems.append(f"корабль на довороте раздаётся: пятен {[b[2] for b in spin_boxes]} "
+                        f"против {stays} в покое — это растягивание, а не поворот")
+
+    # ...и хоть на одном кадре стоит наискось: у бруска наискось все четыре
+    # угла габарита пусты, у растянутого прямоугольника — ни одного, чем бы
+    # его ни залили
+    if max(box[3] for box in spin_boxes) != 4:
+        problems.append(f"корабль ни на одном кадре не стоит наискось: пустых углов "
+                        f"{[b[3] for b in spin_boxes]} из четырёх")
 
 
 # --- экран не пересобирается сам по себе -----------------------------------

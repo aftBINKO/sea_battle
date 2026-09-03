@@ -237,8 +237,11 @@ class Ship(pg.sprite.Sprite):
         self.placement = placement
         self.length = length  # сколько палуб, оно же число клеток под кораблём
         self.size = size
-        self.image = pg.Surface((ship_width(size, length), size))
-        self.image.fill((0, 255, 0))
+        # Картинка с прозрачностью: на довороте её крутят, и без альфы
+        # pg.transform.rotate заливает освободившиеся углы цветом самой
+        # картинки — вместо поворота выходило растягивание в квадрат
+        self.image = pg.Surface((ship_width(size, length), size), pg.SRCALPHA)
+        self.image.fill((0, 255, 0, 255))
         self.rect = self.image.get_rect()
         self.rect.x = x
         self.rect.y = y
@@ -397,10 +400,14 @@ class Ship(pg.sprite.Sprite):
         Пока доворот не кончился, картинку крутим: корабль прямоугольный, и
         повёрнутая на девяносто градусов совпадает с той, что была до
         поворота, — а на нуле остаётся сама собой.
+
+        Крутим rotozoom, а не rotate: та кладёт повёрнутые края по пикселям,
+        и наискось корабль выходил лесенкой. Сглаживание здесь ровно за тем
+        же, за чем оно у стрелок, — только там его делают уменьшением.
         """
         image = self.image
         if self.spin.at:
-            image = pg.transform.rotate(image, self.turn * 90 * self.spin.at)
+            image = pg.transform.rotozoom(image, self.turn * 90 * self.spin.at, 1)
 
         return image, image.get_rect(center=(round(self.at_x.at),
                                              round(self.at_y.at)))
