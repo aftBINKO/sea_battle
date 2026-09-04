@@ -11,6 +11,7 @@ from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free
 from .achievements import recount
 from .screen import Screen
+import math
 import pygame as pg
 import os
 import random
@@ -96,6 +97,8 @@ class Battle:
             ships, shots = self.ship_cells_player, self.open_cell_bot
             marked = shots + self.marked_player
 
+        # Клетка помнит, насколько она отстоит от головы корабля: по этому
+        # кольцо и открывается волной, а не разом
         around = []
         # Обходим копию: ниже потопленный корабль вычёркивается из списка, а
         # правка списка на ходу заставляет цикл перескочить через следующий
@@ -103,6 +106,7 @@ class Battle:
             if not all(cell in shots for cell in ship):
                 continue
 
+            head, taken = ship[0], {cell for cell, _far in around}
             for column, row in ship:
                 for dx, dy in NEIGHBOURS:
                     x, y = column + dx, row + dy
@@ -110,8 +114,9 @@ class Battle:
                     # Углы корабля соседят сразу с двумя его палубами, и без
                     # этой проверки такая клетка попадала бы в список дважды
                     if (0 <= x <= 9 and 0 <= y <= 9
-                            and (x, y) not in marked and (x, y) not in around):
-                        around.append((x, y))
+                            and (x, y) not in marked and (x, y) not in taken):
+                        taken.add((x, y))
+                        around.append(((x, y), math.dist((x, y), head) - 1))
 
             ships.remove(ship)
 
@@ -214,6 +219,20 @@ class HitMark(pg.sprite.Sprite):
         """Показать отметку сразу — без наплыва"""
         self.pop.snap(0)
 
+    def move_mark(self, passed):
+        """Подвинуть отметку за это время; False — приехали.
+
+        Очереди она не ждёт: попадание случается по одному, волной
+        открывается только кольцо вокруг потопленного корабля.
+        """
+        return self.pop.step(0, passed)
+
+
+#: Сколько миллисекунд ждёт клетка на каждую клетку расстояния от головы
+#: потопленного корабля. На четырёхпалубном дальний угол ждёт около двух
+#: десятых секунды — волна успевает прочитаться и не заставляет ждать.
+MARK_WAVE = 60
+
 
 #: Насколько отметка крупнее клетки в начале наплыва. Больше половины: на
 #: трети наплыв читается как дрожание, а не как удар.
@@ -252,7 +271,11 @@ class Cell(pg.sprite.Sprite):
         #: Отметка на клетке уже стоит
         self.marked = False
 
-    def stamp(self, image):
+        #: Сколько ещё ждать своей очереди в волне и что за отметка ждёт
+        self.waiting = 0
+        self.pending = None
+
+    def stamp(self, image, wait=0):
         """Поставить отметку выстрела — с наплывом.
 
         Отдельно от простой подмены картинки: подсветка под указателем и
@@ -268,9 +291,32 @@ class Cell(pg.sprite.Sprite):
             return
 
         self.marked = True
-        self.image = image
-        self.pop.snap(1)
+        self.pending = image
+
+        # Кольцо вокруг потопленного корабля открывается волной от его
+        # головы: дальняя клетка ждёт своей очереди и до неё стоит закрытой.
+        # Ждёт только рисунок — поле про эту клетку уже всё знает
+        self.waiting = wait if moving() else 0
         self.battle.popping.append(self)
+
+        if not self.waiting:
+            self.land()
+
+    def land(self):
+        """Опустить отметку на клетку — отсюда и начинается наплыв"""
+        self.image, self.pending = self.pending, None
+        self.pop.snap(1)
+
+    def move_mark(self, passed):
+        """Подвинуть отметку за это время; False — приехали"""
+        if self.waiting:
+            self.waiting = max(0, self.waiting - passed)
+            if self.waiting:
+                return True
+
+            self.land()
+
+        return self.pop.step(0, passed)
 
     def restore(self, image):
         """Вернуть отметку на пересобранное поле — без наплыва.
@@ -281,7 +327,8 @@ class Cell(pg.sprite.Sprite):
         картинку всплыть заново.
         """
         self.marked = True
-        self.image = image
+        self.image, self.pending = image, None
+        self.waiting = 0
         self.pop.snap(0)
 
     def point(self, position):
@@ -319,17 +366,19 @@ class Cell(pg.sprite.Sprite):
                     state.turn += 1
 
         elif mode == AROUND_OWN:
-            for cell in event:
+            for cell, far in event:
                 if self.pos == cell:
                     self.stamp(pg.transform.scale(Cell.miss_image,
-                                                  (self.size - 1, self.size - 1)))
+                                                  (self.size - 1, self.size - 1)),
+                               far * MARK_WAVE)
                     state.marked_player.append(self.pos)
 
         elif mode == AROUND_ENEMY:
-            for cell in event:
+            for cell, far in event:
                 if self.pos == cell:
                     self.stamp(pg.transform.scale(Cell.miss_image,
-                                                  (self.size - 1, self.size - 1)))
+                                                  (self.size - 1, self.size - 1)),
+                               far * MARK_WAVE)
                     state.open_cell_player.append(self.pos)
 
         else:
@@ -786,7 +835,7 @@ class PlayWithBot(Screen):
         super().move_lit(passed)
 
         self.battle.popping = [mark for mark in self.battle.popping
-                               if mark.pop.step(0, passed)]
+                               if mark.move_mark(passed)]
 
     def paint_pops(self):
         """Наплывающие отметки — поверх всего, что на полях.
@@ -803,6 +852,9 @@ class PlayWithBot(Screen):
             return
 
         for mark in self.battle.popping:
+            if not mark.pop.at:
+                continue  # эта отметка ещё ждёт своей очереди в волне
+
             grown = 1 + MARK_POP * mark.pop.at
             image = pg.transform.smoothscale(
                 mark.image, (round(mark.rect.width * grown),

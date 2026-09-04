@@ -1044,10 +1044,17 @@ def expected():
 
     state = game.battle
 
+    # Отметки, которые ещё летят волной: поле про них уже знает, а на экране
+    # их пока нет — кольцо вокруг потопленного корабля открывается от головы
+    # к корме, а не разом. Ждут по полям отдельно: одна и та же клетка на
+    # чужом поле может быть давно открыта
+    own = {cell.pos for cell in game.all_sprites_1 if cell.pending is not None}
+    enemy = {cell.pos for cell in game.all_sprites_2 if cell.pending is not None}
+
     return ({pos for pos in state.open_cell_bot if game.board[pos[1]][pos[0]] == 1},
             {pos for pos in list(state.open_cell_bot) + list(state.marked_player)
-             if game.board[pos[1]][pos[0]] == 0},
-            set(state.open_cell_player),
+             if game.board[pos[1]][pos[0]] == 0} - own,
+            set(state.open_cell_player) - enemy,
             ships)
 
 
@@ -1112,22 +1119,20 @@ play.GameOver = Ended
 #: открыто. Ловится это на потоплениях: кольцо вокруг убитого корабля
 #: задевает и клетки прежнего кольца, и те, куда уже стреляли.
 wasted = []
-plain_stamp = play.Cell.stamp
+plain_land = play.Cell.land
 
 
-def counted_stamp(self, image):
-    """Та же отметка, только считаем всплывшие впустую"""
+def counted_land(self):
+    """Та же посадка отметки, только считаем всплывшие впустую"""
     was = pygame.image.tobytes(self.image, "RGBA")
-    queue = len(self.battle.popping)
 
-    plain_stamp(self, image)
+    plain_land(self)
 
-    if (len(self.battle.popping) > queue
-            and pygame.image.tobytes(self.image, "RGBA") == was):
+    if pygame.image.tobytes(self.image, "RGBA") == was:
         wasted.append(self.pos)
 
 
-play.Cell.stamp = counted_stamp
+play.Cell.land = counted_land
 
 frame[0] = 0
 resize(1366)
@@ -1136,7 +1141,7 @@ try:
 except Done:
     pass
 
-play.Cell.stamp = plain_stamp
+play.Cell.land = plain_land
 
 print(f"  отметок всплыло впустую: {len(wasted)}")
 if wasted:
@@ -1454,6 +1459,130 @@ else:
         problems.append(f"отметка стоит на месте, а не наплывает: {steps}")
 
 
+# --- кольцо открывается волной ---------------------------------------------
+
+# Клетки вокруг потопленного корабля открываются одна за другой, от головы к
+# корме, а не все разом. Считаем по кадру, сколько их уже открылось.
+print()
+print("=== кольцо открывается волной ===")
+
+wave = {"кадры": [], "кольцо": 0}
+
+
+def wave_events():
+    """Топим длинный корабль и смотрим, как открывается кольцо вокруг него"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - 1 - WARM
+    if step < 0:
+        return []
+
+    if step == 0:
+        game.clock = Ticking(TICK)
+        wave["корабль"] = max(game.battle.ship_cells_bot, key=len)
+
+    # Топим корабль палуба за палубой: попадание не отдаёт ход боту
+    decks = wave.get("корабль") or []
+    if step < len(decks):
+        # Перед решающим выстрелом снимаем поле: кольцо ещё закрыто целиком,
+        # и по этим цветам потом видно, какая клетка открылась. Снимать его
+        # позже нельзя — часть кольца уже легла бы и попала в снимок
+        if step == len(decks) - 1:
+            wave["до"] = {one.pos: canvas.get_at(one.rect.center)[:3]
+                          for one in game.all_sprites_2}
+
+        cell = next(one for one in game.all_sprites_2 if one.pos == tuple(decks[step]))
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=cell.rect.center,
+                                   button=1)]
+
+    if step == len(decks):
+        ring = {cell for cell, _far in wave["роздано"]}
+        wave["клетки"] = [one for one in game.all_sprites_2 if one.pos in ring]
+        wave["кольцо"] = len(wave["клетки"])
+
+    if len(decks) <= step <= len(decks) + 12:
+        opened = sum(1 for one in wave["клетки"]
+                     if canvas.get_at(one.rect.center)[:3] != wave["до"][one.pos])
+        wave["кадры"].append(opened)
+        return []
+
+    if step > len(decks) + 12:
+        raise Done
+
+    return []
+
+
+# Кольцо, роздано клеткам на потоплении, нужно знать заранее: к моменту
+# замера корабль из списка живых уже вычеркнут
+plain_around = play.Battle.sunk_around
+
+
+def remembered(self, side=0):
+    ring = plain_around(self, side)
+    if ring and side == 0:
+        wave["роздано"] = ring
+
+    return ring
+
+
+play.Battle.sunk_around = remembered
+
+holder.clear()
+frame[0] = 0
+set_events(wave_events, "play")
+resize(1366)
+
+try:
+    Battle(canvas, 200, path, 300, 3, False, None, "Тест")
+except (Done, SystemExit):
+    pass
+
+# С выключенными анимациями кольцо ждать не должно: игрок, который их
+# выключил, увидел бы, как клетки открываются с запозданием без всякой на то
+# причины
+drawing.set_motion(False)
+quick, wave = wave, {"кадры": [], "кольцо": 0}
+
+holder.clear()
+frame[0] = 0
+try:
+    Battle(canvas, 200, path, 300, 3, False, None, "Тест")
+except (Done, SystemExit):
+    pass
+
+drawing.set_motion(True)
+play.Battle.sunk_around = plain_around
+
+at_once, wave = wave["кадры"], quick
+print(f"  без анимаций: {at_once}")
+if not at_once or len(set(at_once)) != 1:
+    problems.append(f"без анимаций кольцо всё равно открывается волной: {at_once}")
+
+opened = wave["кадры"]
+print(f"  кольцо из {wave['кольцо']} клеток открывается: {opened}")
+
+if wave["кольцо"] < 8:
+    problems.append(f"кольцо всего из {wave['кольцо']} клеток — волну на нём не увидеть")
+elif not opened:
+    problems.append("кольцо не открылось вовсе")
+else:
+    if opened[0] >= wave["кольцо"]:
+        problems.append(f"кольцо открылось разом: первым же кадром {opened[0]} "
+                        f"из {wave['кольцо']}")
+    if opened[-1] != wave["кольцо"]:
+        problems.append(f"кольцо открылось не до конца: {opened[-1]} "
+                        f"из {wave['кольцо']}")
+    if any(later < earlier for earlier, later in zip(opened, opened[1:])):
+        problems.append(f"кольцо то открывается, то закрывается: {opened}")
+    if len(set(opened)) < 3:
+        problems.append(f"кольцо открылось в один шаг, а не волной: {opened}")
+
+
 # Кольцо вокруг потопленного корабля не берёт клетки, на которых отметка уже
 # стоит. Два корабля через клетку делят её кольца между собой, и второе
 # потопление возвращало бы её заново — а на поле она давно открыта.
@@ -1471,7 +1600,7 @@ own.ship_cells_player = [[(1, 1), (1, 2)], [(3, 1)]]
 own.open_cell_bot = [(1, 1), (1, 2)]
 rings["своё, первый"] = own.sunk_around(1)
 
-own.marked_player.extend(rings["своё, первый"])
+own.marked_player.extend(cell for cell, _far in rings["своё, первый"])
 own.open_cell_bot.append((3, 1))
 rings["своё, второй"] = own.sunk_around(1)
 
@@ -1481,12 +1610,15 @@ enemy.ship_cells_bot = [[(1, 1), (1, 2)], [(3, 1)]]
 enemy.open_cell_player = [(1, 1), (1, 2)]
 rings["чужое, первый"] = enemy.sunk_around()
 
-enemy.open_cell_player.extend(rings["чужое, первый"])
+enemy.open_cell_player.extend(cell for cell, _far in rings["чужое, первый"])
 enemy.open_cell_player.append((3, 1))
 rings["чужое, второй"] = enemy.sunk_around()
 
+# Кольцо приходит парами «клетка — насколько ждать»: волна открывает его
+# от головы корабля, а не разом
 for side in ("своё", "чужое"):
-    first, second = rings[f"{side}, первый"], rings[f"{side}, второй"]
+    first = [cell for cell, _far in rings[f"{side}, первый"]]
+    second = [cell for cell, _far in rings[f"{side}, второй"]]
     shared = sorted(set(first) & set(second))
 
     print(f"  {side} поле: первое кольцо {len(first)} клеток, второе {len(second)}, "
