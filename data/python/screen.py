@@ -9,7 +9,7 @@ import os
 
 import pygame
 
-from .window import terminate, present, get_events, design_size
+from .window import terminate, present, get_events, design_size, mouse_spot
 from .assets import get_sound
 from .draw import close_mark, put_sprite, Button, Glow, HIGHLIGHT
 
@@ -155,6 +155,22 @@ class Screen:
             seen.update((id(button), button) for button in found)
 
         return seen.values()
+
+    def follow_pointer(self):
+        """Спросить указатель самим — экран только что открыли.
+
+        Пока экран был закрыт, мышь могла уйти, а событий о том никто не
+        пришлёт: экран открылся бы с подсветкой там, где указателя давно
+        нет. Тем же способом поле расстановки узнаёт свою клетку после
+        растягивания окна.
+
+        Событие делаем сами, а не заводим отдельный путь: подсветку каждый
+        экран считает по-своему, и второй такой счёт разошёлся бы с первым.
+        """
+        spot = mouse_spot()
+        self.light_close(spot)
+        self.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=spot,
+                                       rel=(0, 0), buttons=(0, 0, 0)))
 
     def move_lit(self, passed):
         """Подвинуть подсветку всего, на чём может стоять мышь.
@@ -314,6 +330,7 @@ class Screen:
         self.done = False
 
         self.build()
+        self.follow_pointer()
 
         while True:
             self.update()

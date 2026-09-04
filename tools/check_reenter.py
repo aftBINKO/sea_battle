@@ -13,7 +13,7 @@
 import os
 import sys
 
-from harness import Done, report, resize, set_events, start
+from harness import Done, Ticking, hottest, report, resize, set_events, start
 
 import pygame
 
@@ -124,5 +124,96 @@ About(canvas, 200, os.path.join(path, "config.json"), lambda *values: given.appe
 print(f"  титры: при создании объекта выдано {given or 'ничего'}")
 if given:
     problems.append(f"титры: достижение выдано в конструкторе — {given}")
+
+# Пока экран закрыт, мышь ходит по другим экранам, а событий о том ему никто
+# не пришлёт. Открывшись, он спрашивает указатель сам — иначе светил бы там,
+# где тот стоял в прошлый заход.
+print()
+print("=== открытый заново экран светит по нынешней мыши ===")
+
+from data.python import screen as framework  # noqa: E402
+from data.python.draw import HIGHLIGHT  # noqa: E402
+
+pointer = [(0, 0)]
+framework.mouse_spot = lambda: pointer[0]
+
+turns = [0]
+
+
+def two_frames():
+    """Заход длиной в пару кадров"""
+    turns[0] += 1
+    if turns[0] > 2:
+        raise Done
+
+    return []
+
+
+set_events(two_frames, "settings")
+
+page = Settings(canvas, 200, path)
+page.build()
+
+canvas.fill((0, 0, 0))
+page.paint()
+
+tab = page.tabs[1]
+SPOT = (tab.centerx, tab.centery)
+
+
+def shot():
+    """Кадр экрана"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return canvas.copy()
+
+
+# Заход первый: мышь стоит на закрытом разделе
+pointer[0] = SPOT
+turns[0] = 0
+try:
+    page.menu()
+except (Done, SystemExit):
+    pass
+
+# Подсветку разделов настройки двигают в update, а не в move_lit — гоняем
+# оба, как это делает каркас
+page.clock = Ticking(16)
+for _ in range(60):
+    page.update()
+    page.move_lit(16)
+
+under = shot()
+
+# Ушли, увели мышь и открыли заново — тем же объектом
+pointer[0] = (5, 5)
+turns[0] = 0
+try:
+    page.menu()
+except (Done, SystemExit):
+    pass
+
+# Подсветку разделов настройки двигают в update, а не в move_lit — гоняем
+# оба, как это делает каркас
+page.clock = Ticking(16)
+for _ in range(60):
+    page.update()
+    page.move_lit(16)
+
+away = shot()
+
+# Точку для замера ищем по самому кадру: где именно лежит пиксель буквы,
+# закрашенный целиком, заранее не известно — края сглажены
+spot = hottest(away, under, tab)
+under, away = tuple(under.get_at(spot)[:3]), tuple(away.get_at(spot)[:3])
+
+print(f"  мышь на разделе {under}, вернулись без неё {away}")
+
+if under != HIGHLIGHT:
+    problems.append(f"экран открылся с мышью на разделе, а тот {under} "
+                    f"вместо {HIGHLIGHT}: указателя при открытии не спросили")
+if away == HIGHLIGHT:
+    problems.append("экран открылся с подсветкой там, где мыши уже нет")
 
 sys.exit(report("повторное открытие экрана", problems))
