@@ -1253,4 +1253,98 @@ if not still:
     problems.append("обводка ушла за нижний край списка")
 
 
+# Уходящая вкладка проявляется поверх пришедшей, и снимок для этого берётся
+# прямо с холста. Растяни окно, пока он едет, — и на новый холст лёг бы
+# призрак прежней ширины: пересобранному экрану проявляться неоткуда.
+print()
+print("=== пересобранный экран не тянет за собой прежний ===")
+
+from data.python.settings import Settings  # noqa: E402
+
+for name, make in (("достижения", lambda: Achievements(canvas, 200, path)),
+                   ("настройки", lambda: Settings(canvas, 200, path))):
+    resize(1366, 768)
+    page = make()
+    page.build()
+    page.clock = Ticking(FRAME)
+
+    canvas.fill((0, 0, 0))
+    page.paint()
+    page.open_tab(1)          # снимок прежней вкладки взят, она поехала гаснуть
+
+    # Пересобираем ровно так, как это делает каркас на растянутом окне
+    resize(2048, 768)
+    page.size = play.design_size()
+    page.place_close()
+    page.build()
+
+    def shot(screen):
+        """Отпечаток кадра этого экрана — на всю ширину холста"""
+        canvas.fill((0, 0, 0))
+        screen.paint()
+
+        return hashlib.blake2b(pygame.image.tobytes(
+            canvas.subsurface((0, 0, *screen.size)), "RGB"),
+            digest_size=8).hexdigest()
+
+    after = shot(page)
+
+    # Тот же экран на той же вкладке, но без всякого проявления: вкладку
+    # открываем той же дорогой — она заодно пересобирает отбор строк, —
+    # а снимок уходящей снимаем руками
+    plain = make()
+    plain.build()
+    plain.open_tab(1)
+    plain.leaving_tab = None
+    plain.build()
+    fresh = shot(plain)
+
+    print(f"  {name}: снимок прежней вкладки "
+          f"{'снят' if page.leaving_tab is None else 'ОСТАЛСЯ'}, кадр "
+          f"{'как у собранного сразу' if after == fresh else 'РАСХОДИТСЯ'}")
+
+    if page.leaving_tab is not None:
+        problems.append(f"{name}: снимок прежней вкладки пережил пересборку")
+    if after != fresh:
+        problems.append(f"{name}: пересобранный экран рисует не то же, что "
+                        f"собранный сразу — тянет за собой прежний")
+
+resize(1366, 768)
+
+# Список под рукой может опуститься: ползунок держат мышью, а вкладку
+# переключают клавишей. Пока ползунок об этом не спрашивал, игра падала на
+# делении длины жёлоба на ноль строк.
+print()
+print("=== список опустел, пока тянули ползунок ===")
+
+resize(1366, 768)
+page = Achievements(canvas, 200, path)
+page.build()
+
+canvas.fill((0, 0, 0))
+page.paint()
+
+grabbed = page.scrollbar.press(page.scrollbar.thumb().center)
+page.on_key(pygame.K_TAB) if hasattr(page, "on_key") else page.open_tab(1)
+
+empty = len(page.listed)
+try:
+    led = page.scrollbar.drag(page.scrollbar.track.centery)
+    fell = None
+except Exception as trouble:  # noqa: BLE001 — ловим ровно падение
+    led, fell = None, trouble
+
+print(f"  взяли ползунок ({grabbed}), сменили вкладку: строк {empty}, "
+      f"тянем — {fell if fell else led}")
+
+if grabbed is None:
+    problems.append("ползунок не взялся — тянуть нечего, проверка пустая")
+if empty:
+    problems.append(f"вкладка не опустела: строк {empty} — проверка пустая")
+if fell is not None:
+    problems.append(f"опустевший список роняет перетаскивание: {fell!r}")
+if led is not None:
+    problems.append(f"пустой список ведёт прокрутку на строку {led}")
+
+
 sys.exit(report("экраны достижений", problems))

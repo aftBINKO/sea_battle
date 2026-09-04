@@ -361,6 +361,13 @@ class Settings(Screen):
 
     def build(self):
         """Расставить всё, что привязано к краям, под текущую ширину"""
+        # Снимок уходящего снят с прежнего холста, и годен он, только пока
+        # холст тот же. Пересобирают экран по двум поводам: сменили вкладку —
+        # снимок для того и взят, — и растянули окно, где он лёг бы призраком
+        # прежней ширины.
+        if self.leaving_tab is not None and self.leaving_tab[2] != self.size:
+            self.leaving_tab = None
+
         self.fon = cover("fon_3.png", self.size)
 
         # Версия читается из файла, а файл — с диска: пока строка стояла в
@@ -658,7 +665,7 @@ class Settings(Screen):
         # Уходящий раздел снимаем с холста до того, как сменится: он там
         # нарисован прошлым кадром, а собрать его заново уже не из чего
         self.leaving_tab = (self.screen.subsurface(self.rows_area()).copy(),
-                            Glide(1))
+                            Glide(1), self.size)
 
         self.tab = index
         self.cursor = 0
@@ -936,7 +943,7 @@ class Settings(Screen):
         # как и у значений: при простом перекрестном проявлении оба набора
         # строк на середине пути видны почти в полную силу и читаются кашей.
         if self.leaving_tab is not None:
-            picture, glide = self.leaving_tab
+            picture, glide, _size = self.leaving_tab
             picture.set_alpha(round(255 * glide.at ** 2))
             self.screen.blit(picture, self.rows_area())
 

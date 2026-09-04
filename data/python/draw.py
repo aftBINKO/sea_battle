@@ -1046,9 +1046,19 @@ class Scrollbar:
         return self.row
 
     def drag(self, y):
-        """Куда ведёт движение мыши с зажатым ползунком"""
+        """Куда ведёт движение мыши с зажатым ползунком.
+
+        Спрашиваем ползунок только тогда, когда есть что прокручивать:
+        список под рукой может опустеть, пока его тянут. Так и выходило —
+        взяли ползунок на «Всех» достижениях, нажали Tab, попали на пустых
+        «Выполненных», повели мышь — и игра падала на делении длины жёлоба
+        на ноль строк.
+        """
+        if self.dragging is None or not self.needed():
+            return None
+
         span = self.track.height - self.thumb().height
-        if self.dragging is None or span <= 0:
+        if span <= 0:
             return None
 
         moved = min(max(y - self.dragging - self.track.y, 0), span)

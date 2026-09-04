@@ -330,7 +330,7 @@ class Achievements(Screen):
         # Уходящий список снимаем с холста до того, как сменится отбор: он
         # там нарисован прошлым кадром, а собрать его заново уже не из чего
         self.leaving_tab = (self.screen.subsurface(self.list_area()).copy(),
-                            Glide(1))
+                            Glide(1), self.size)
 
         self.tab = index
         self.refilter()
@@ -387,6 +387,13 @@ class Achievements(Screen):
 
     def build(self):
         """Расставить всё, что зависит от ширины"""
+        # Снимок уходящего снят с прежнего холста, и годен он, только пока
+        # холст тот же. Пересобирают экран по двум поводам: сменили вкладку —
+        # снимок для того и взят, — и растянули окно, где он лёг бы призраком
+        # прежней ширины.
+        if self.leaving_tab is not None and self.leaving_tab[2] != self.size:
+            self.leaving_tab = None
+
         self.fon = cover("fon_4.png", self.size)
 
         # Подложка та же, что на остальных экранах, а список стоит на ней с
@@ -796,7 +803,7 @@ class Achievements(Screen):
         # как у значений настроек: при простом перекрестном проявлении оба
         # списка на середине пути видны почти в полную силу и читаются кашей.
         if self.leaving_tab is not None:
-            picture, glide = self.leaving_tab
+            picture, glide, _size = self.leaving_tab
             picture.set_alpha(round(255 * glide.at ** 2))
             self.screen.blit(picture, self.list_area())
 
