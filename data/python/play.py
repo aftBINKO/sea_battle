@@ -492,14 +492,15 @@ class GameOver(Screen):
 
         self.menu()
 
-    def update(self):
+    def move_lit(self, passed):
         """Досчитать счёт — раз в кадр, по времени, а не по числу кадров"""
+        super().move_lit(passed)
+
         if not moving():
             self.shown = self.score * 5  # анимации выключены: счёт готов сразу
             return
 
-        self.shown = min(self.score * 5,
-                         self.shown + OVER_COUNT * self.clock.get_time() / 1000)
+        self.shown = min(self.score * 5, self.shown + OVER_COUNT * passed / 1000)
 
     def result_texts(self):
         """Итог партии — надписи по центру экрана"""
@@ -1294,10 +1295,12 @@ class Play(Screen):
         """Галочки полосы прокрутки: зажатая листает, пока её держат"""
         return self.scrollbar.up, self.scrollbar.down
 
-    def update(self):
+    def move_lit(self, passed):
         """Подвинуть текст к выбранной строке — раз в кадр"""
-        self.glide.step(self.row, self.clock.get_time())
-        self.scrollbar.move(self.clock.get_time())
+        super().move_lit(passed)
+
+        self.glide.step(self.row, passed)
+        self.scrollbar.move(passed)
         self.offset = self.top - self.glide.at * self.size_text
         self.scrollbar.follow(self.row, len(self.wrapped), self.lines,
                               shown=self.glide.at)

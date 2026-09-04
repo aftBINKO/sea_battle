@@ -540,9 +540,10 @@ class Settings(Screen):
         return pygame.Rect(self.panel.left, top,
                            self.panel.width, max(1, self.danger.top - top))
 
-    def update(self):
+    def move_lit(self, passed):
         """Подвинуть переезжающие значения и подсветку — раз в кадр"""
-        passed = self.clock.get_time()
+        super().move_lit(passed)
+
         self.cursor_at.step(self.cursor, passed)
         self.glow.step(self.lit(), passed)
 
@@ -1188,10 +1189,12 @@ class About(Screen):
         """Галочки полосы прокрутки: зажатая листает, пока её держат"""
         return self.scrollbar.up, self.scrollbar.down
 
-    def update(self):
+    def move_lit(self, passed):
         """Подвинуть столбец к выбранной строке — раз в кадр"""
-        self.glide.step(self.row, self.clock.get_time())
-        self.scrollbar.move(self.clock.get_time())
+        super().move_lit(passed)
+
+        self.glide.step(self.row, passed)
+        self.scrollbar.move(passed)
         self.scrollbar.follow(self.row, len(self.lines), self.visible,
                               shown=self.glide.at)
 

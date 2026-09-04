@@ -234,8 +234,9 @@ class Menu(Screen):
         self.experience = format_xp(self.path_statistic)[0].split("\n")
 
         # Карусель и стрелки раскладываются раз в кадр; после пересборки их
-        # надо разложить сразу, иначе кадр растягивания выйдет со старыми
-        self.update()
+        # надо разложить сразу, иначе кадр растягивания выйдет со старыми.
+        # Нулевое время: раскладываем, никуда не двигая
+        self.move_lit(0)
 
     def add_sprites(self):
         """Что стоит в меню: карусель кнопок, полоса с вырезом и рамка выреза"""
@@ -285,17 +286,18 @@ class Menu(Screen):
         """Стрелки карусели: зажатая листает режимы, пока её держат"""
         return self.left_arrow, self.right_arrow
 
-    def update(self):
+    def move_lit(self, passed):
         """Довезти карусель до выбранной кнопки и разложить всё, что едет"""
+        super().move_lit(passed)
+
         # Путь считаем от времени, а не от числа кадров: по 150 пикселей за
         # кадр карусель на 120 кадрах приезжала вчетверо быстрее, чем на 30
-        self.travel.step(self.n, self.clock.get_time())
+        self.travel.step(self.n, passed)
         self.x = self.travel.at * CAROUSEL_STEP
 
         # Стрелка под мышью не желтеет разом: тем же переездом, что и
         # подписи строк настроек
-        self.glow.step(set() if self.pointed is None else {self.pointed},
-                       self.clock.get_time())
+        self.glow.step(set() if self.pointed is None else {self.pointed}, passed)
 
         band_y = self.size[1] - tuned(self.size[1], 200, 300)
         left = self.size[0] / 2 - CAROUSEL_WIDTH / 2 - self.x
@@ -617,14 +619,16 @@ class Instruction(Screen):
         """Галочки полосы прокрутки: зажатая листает, пока её держат"""
         return self.scrollbar.up, self.scrollbar.down
 
-    def update(self):
+    def move_lit(self, passed):
         """Подвинуть текст к выбранной строке — раз в кадр.
 
         Полосе прокрутки сообщаем то же место: ползунок едет вместе с
         текстом, а не прыгает, пока тот ещё в пути.
         """
-        self.text.move(self.clock.get_time())
-        self.scrollbar.move(self.clock.get_time())
+        super().move_lit(passed)
+
+        self.text.move(passed)
+        self.scrollbar.move(passed)
         self.scrollbar.follow(self.text.row, len(self.text.lines),
                               self.text.visible, shown=self.text.glide.at)
 

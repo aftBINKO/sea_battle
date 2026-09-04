@@ -181,7 +181,7 @@ page.clock = Ticking(TICK)
 
 def arrow_frame():
     """Кадр — и каким цветом легла на экран правая галочка"""
-    page.update()
+    page.move_lit(TICK)
     page.paint()
 
     return on_screen(page, page.right_arrow, 1)
@@ -316,12 +316,10 @@ speed = {}
 for fps in (30, 120):
     page = show(0)
     page.n = len(page.actions)
-    page.clock = type("Часы", (), {"get_time": lambda self, ms=1000 // fps: ms})()
-
     far = CAROUSEL_STEP * page.n
     frames = 0
     while page.x < far and frames < 20 * fps:
-        page.update()
+        page.move_lit(1000 // fps)
         frames += 1
 
     speed[fps] = far / (frames / fps)
@@ -344,7 +342,7 @@ page.n = 1
 
 places = []
 while abs(page.x - CAROUSEL_STEP) > 1 and len(places) < 60:
-    page.update()
+    page.move_lit(TICK)
     places.append(round(page.x))
 
 print(f"  при 30 кадрах пункт проезжает за {len(places)} кадров, "

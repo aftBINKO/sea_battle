@@ -50,6 +50,9 @@ class Probe(play.Play):
 
 
 problems = []
+
+#: Кадр при шестидесяти в секунду
+FRAME = 16
 for width in (1024, 1200, 1366, 1700, 2048):
     resize(width)
     frame[0] = 0
@@ -488,7 +491,7 @@ mouse_put = board.cursor
 # Рамка переезжает, а не появляется на новом месте: даём ей доехать, иначе
 # спрашиваем её о том, чего она ещё не успела
 for _ in range(30):
-    board.update()
+    board.move_lit(FRAME)
 board.paint()
 
 card = board.card_rects[board.cursor - board.row]
@@ -571,7 +574,7 @@ if board.cursor != len(board.cards) - 1:
 board.clock = type("Часы", (), {"get_time": lambda self: 16,
                                 "tick": lambda self, fps=0: 16})()
 for _ in range(30):
-    board.update()
+    board.move_lit(FRAME)
 
 canvas.fill((0, 0, 0))
 board.paint()
@@ -818,7 +821,6 @@ from data.python.menu import Instruction
 from data.python.settings import About
 
 #: Кадр при шестидесяти в секунду и сколько их хватает, чтобы доехать
-FRAME = 16
 SETTLED = 60
 
 resize(1366, 768)
@@ -855,7 +857,7 @@ def move(page, passed):
     напрямую, проверка этого не увидела бы — и первая её редакция не видела.
     """
     page.clock = Ticking(passed)
-    page.update()
+    page.move_lit(FRAME)
 
 
 def snap(page, row):
@@ -972,11 +974,11 @@ def ring_corner():
 
 way = [ring_corner()]
 for _ in range(6):
-    page.update()
+    page.move_lit(FRAME)
     way.append(ring_corner())
 
 for _ in range(SETTLED):
-    page.update()
+    page.move_lit(FRAME)
 arrived = ring_corner()
 
 print(f"  рамка шла {way[0]} -> {way[-1]}, доехала до {arrived}, карточка на "
@@ -1023,11 +1025,11 @@ before = frame()
 page.open_tab(1)
 fading = [frame()]
 for _ in range(3):
-    page.update()
+    page.move_lit(FRAME)
     fading.append(frame())
 
 for _ in range(SETTLED):
-    page.update()
+    page.move_lit(FRAME)
 arrived = frame()
 
 # Собранный сразу на этой вкладке — с ним и должен совпасть доехавший
@@ -1098,11 +1100,11 @@ def ring_y():
 
 places = [ring_y()]
 for _ in range(6):
-    page.update()
+    page.move_lit(FRAME)
     places.append(ring_y())
 
 for _ in range(SETTLED):
-    page.update()
+    page.move_lit(FRAME)
 arrived = ring_y()
 
 print(f"  рамка шла {places[0]} -> {places[-1]}, доехала до {arrived}")
@@ -1147,7 +1149,7 @@ def look(pos, steps=SETTLED):
     """Навести мышь сюда, домотать кадры и вернуть снимок холста"""
     page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=pos))
     for _ in range(steps):
-        page.update()
+        page.move_lit(FRAME)
 
     canvas.fill((0, 0, 0))
     page.paint()
@@ -1171,7 +1173,7 @@ def warms(pos, rect, base, lit, name):
 
     steps = []
     for _ in range(3):
-        page.update()
+        page.move_lit(FRAME)
         canvas.fill((0, 0, 0))
         page.paint()
         steps.append(tuple(canvas.get_at(spot)[:3]))
@@ -1224,7 +1226,7 @@ def look_at(rect):
     """Навести мышь на середину этой карточки и дать всему доехать"""
     page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=rect.center))
     for _ in range(SETTLED):
-        page.update()
+        page.move_lit(FRAME)
 
 
 look_at(lowest)

@@ -181,7 +181,6 @@ except (Done, SystemExit):
 # оба, как это делает каркас
 page.clock = Ticking(16)
 for _ in range(60):
-    page.update()
     page.move_lit(16)
 
 under = shot()
@@ -198,7 +197,6 @@ except (Done, SystemExit):
 # оба, как это делает каркас
 page.clock = Ticking(16)
 for _ in range(60):
-    page.update()
     page.move_lit(16)
 
 away = shot()

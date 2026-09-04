@@ -326,11 +326,10 @@ class Steady:
 def counted(fps):
     """Докуда добежит счёт за секунду при такой частоте кадров"""
     page = held["page"]
-    page.clock = Steady(round(1000 / fps))
     page.shown = 0
 
     for _ in range(fps):
-        page.update()
+        page.move_lit(round(1000 / fps))
 
     return round(page.shown)
 

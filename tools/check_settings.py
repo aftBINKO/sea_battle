@@ -229,7 +229,7 @@ page.cursor = page.shown().index("fps")
 page.clock = type("Часы", (), {"get_time": lambda self: 16,
                                "tick": lambda self, fps=0: 16})()
 for _ in range(30):
-    page.update()
+    page.move_lit(TICK)
 
 lit = page.caption_colour(page.cursor, "fps", (255, 255, 255))
 plain = page.caption_colour(page.cursor + 1, page.shown()[page.cursor + 1], (255, 255, 255))
@@ -379,7 +379,7 @@ page.clock = Ticking(TICK)
 
 def arrow_pixel():
     """Кадр — и каким цветом галочка легла на экран"""
-    page.update()
+    page.move_lit(TICK)
     page.paint()
 
     return canvas.get_at((arrow.x + spot[0], arrow.y + spot[1]))[:3]
@@ -533,12 +533,10 @@ page.cycle("fps", 1)
 # «Применить» осталась бы погашенной — она загорается не разом
 on_the_way = [canvas_mark()]
 for _ in range(3):
-    page.update()
     page.move_lit(TICK)
     on_the_way.append(canvas_mark())
 
 for _ in range(60):
-    page.update()
     page.move_lit(TICK)
 arrived = canvas_mark()
 
@@ -775,12 +773,12 @@ page.cursor = 1
 
 midway = []
 for _ in range(3):
-    page.update()
+    page.move_lit(TICK)
     midway.append((page.caption_colour(0, rows[0], (255, 255, 255)),
                    page.caption_colour(1, rows[1], (255, 255, 255))))
 
 for _ in range(30):
-    page.update()
+    page.move_lit(TICK)
 
 settled = (page.caption_colour(0, rows[0], (255, 255, 255)),
            page.caption_colour(1, rows[1], (255, 255, 255)))
@@ -814,11 +812,11 @@ was = canvas_mark()
 page.open_tab(1)
 fading = [canvas_mark()]
 for _ in range(3):
-    page.update()
+    page.move_lit(TICK)
     fading.append(canvas_mark())
 
 for _ in range(60):
-    page.update()
+    page.move_lit(TICK)
 arrived = canvas_mark()
 
 # Собранный сразу на этом разделе — с ним и должен совпасть доехавший
@@ -856,7 +854,7 @@ def look(pos):
     """Навести мышь сюда, домотать переезд и вернуть снимок холста"""
     page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=pos))
     for _ in range(60):
-        page.update()
+        page.move_lit(TICK)
 
     canvas.fill((0, 0, 0))
     page.paint()
@@ -875,7 +873,7 @@ page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=closed.center))
 
 warming = []
 for _ in range(3):
-    page.update()
+    page.move_lit(TICK)
     canvas.fill((0, 0, 0))
     page.paint()
     warming.append(tuple(canvas.get_at(spot)[:3]))
@@ -919,7 +917,7 @@ def moved(steps=3):
     page.cursor_at.snap(0)
     page.cursor = 1
 
-    return [colours() for _ in range(steps) if page.update() is None]
+    return [colours() for _ in range(steps) if page.move_lit(TICK) is None]
 
 
 motion["с анимациями"] = moved()

@@ -502,13 +502,14 @@ class Achievements(Screen):
         """Галочки полосы прокрутки: зажатая листает, пока её держат"""
         return self.scrollbar.up, self.scrollbar.down
 
-    def update(self):
+    def move_lit(self, passed):
         """Подвинуть список к выбранной строке — раз в кадр.
 
         Полосе прокрутки сообщаем то же самое: ползунок едет вместе со
         списком, а не прыгает на место, пока тот ещё в пути.
         """
-        passed = self.clock.get_time()
+        super().move_lit(passed)
+
         self.glide.step(self.row, passed)
         self.cursor_at.step(self.cursor, passed)
         self.scrollbar.move(passed)
@@ -1059,12 +1060,13 @@ class Titles(Screen):
                       key="title", add=False)
         self.close("replay")
 
-    def update(self):
+    def move_lit(self, passed):
         """Подвинуть рамку к выбранной карточке — раз в кадр"""
+        super().move_lit(passed)
+
         if not self.cards:
             return
 
-        passed = self.clock.get_time()
         goes_to = self.cards[self.cursor][0]
 
         self.ring_x.step(goes_to.x, passed)

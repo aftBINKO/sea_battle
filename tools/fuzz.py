@@ -1,6 +1,10 @@
 """Случайные клики, клавиши и растягивания по всем экранам подряд.
 
-Ищем не картинку, а падения: необработанные исключения на любом экране.
+Ищем падения — необработанные исключения на любом экране — и застрявшие
+анимации: увели мышь, дали всему доехать, и кадр обязан замереть. Экран,
+который дёргается сам по себе, тут и попадётся, на каком бы поводе он это
+ни делал.
+
 Сид и число кадров задаются аргументами: `python tools/fuzz.py 3 800`.
 """
 import os
@@ -59,29 +63,100 @@ from data.python.achievements import Achievements, Titles
 from data.python.custom_map import Customization
 from data.python.menu import Statistic, Instruction
 from data.python.play import Play, GameOver, PlayWithBot
+from data.python import menu as menu_module
 from data.python import play as play_module
 from data.python.settings import Settings, About
 
 play_module.BOT_SHOT_DELAY = 0  # бот стреляет каждый кадр, а не раз в 450 мс
 
 fps = 200
+
+#: Живой экран последнего прохода — по нему и смотрим, замер ли он
+holder = {}
+
+
+def watched(make):
+    """Тот же экран, только он запоминает себя, когда рисуется.
+
+    Ловим на отрисовке, а не при создании: бой, с которого ушли крестиком
+    ещё на расстановке, полей и клеток не заводит вовсе — рисовать в нём
+    нечего, и замирать нечему.
+
+    Главное меню стенд собирает готовой сборкой, а не классом: его берём
+    как есть — оно рисуется всегда.
+    """
+    if not isinstance(make, type):
+        def built(*values, **named):
+            screen = make(*values, **named)
+            holder["screen"] = screen
+
+            return screen
+
+        return built
+
+    class Watched(make):
+        def paint(self):
+            holder["screen"] = self
+            super().paint()
+
+    return Watched
+
+
+def shot(screen):
+    """Один кадр экрана — тем же ходом, каким его гоняет каркас"""
+    screen.move_lit(16)
+    canvas.fill((0, 0, 0))
+    screen.paint()
+
+    return pygame.image.tobytes(canvas, "RGB")
+
+
+def frozen(screen):
+    """Замирает ли экран: увели мышь, дали доехать, сняли два кадра подряд.
+
+    На это время останавливаем то, что движется не само по себе, а по делу:
+    выстрелы бота — это ход партии, а стрелка под каруселью качается всё
+    время, пока меню открыто, и замереть не должна вовсе.
+
+    Кадр гоняем целиком, вместе с отрисовкой: часть экранов считает в ней
+    подсветку кнопок, и без отрисовки она так и осталась бы вчерашней.
+    """
+    play_module.BOT_SHOT_DELAY = 10 ** 9
+    swinging, menu_module.arrow_offset = menu_module.arrow_offset, lambda: 0
+
+    screen.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0), rel=(0, 0),
+                                     buttons=(0, 0, 0)))
+    for _ in range(400):
+        shot(screen)
+
+    first, second = shot(screen), shot(screen)
+
+    play_module.BOT_SHOT_DELAY = 0
+    menu_module.arrow_offset = swinging
+
+    return first == second
+
+
 screens = [
-    ("меню", lambda: make_menu(canvas, fps, path).menu()),
-    ("настройки", lambda: Settings(canvas, fps, path).menu()),
-    ("титры", lambda: About(canvas, fps, os.path.join(path, "config.json")).menu()),
-    ("достижения", lambda: Achievements(canvas, fps, path).menu()),
-    ("титулы", lambda: Titles(canvas, fps, path).menu()),
-    ("статистика", lambda: Statistic(canvas, fps, path).menu()),
-    ("обучение", lambda: Instruction(canvas, fps, path).menu()),
-    ("задания", lambda: Play(canvas, fps, path).menu()),
-    ("завершение", lambda: GameOver(canvas, fps, path, True, 14, 300, 3)),
-    ("расстановка", lambda: Customization(canvas, fps, path, True).result()),
-    ("бой", lambda: PlayWithBot(canvas, fps, path, 300, 3, True, None, "Игрок")),
+    ("меню", lambda: watched(make_menu)(canvas, fps, path).menu()),
+    ("настройки", lambda: watched(Settings)(canvas, fps, path).menu()),
+    ("титры", lambda: watched(About)(canvas, fps,
+                                 os.path.join(path, "config.json")).menu()),
+    ("достижения", lambda: watched(Achievements)(canvas, fps, path).menu()),
+    ("титулы", lambda: watched(Titles)(canvas, fps, path).menu()),
+    ("статистика", lambda: watched(Statistic)(canvas, fps, path).menu()),
+    ("обучение", lambda: watched(Instruction)(canvas, fps, path).menu()),
+    ("задания", lambda: watched(Play)(canvas, fps, path).menu()),
+    ("завершение", lambda: watched(GameOver)(canvas, fps, path, True, 14, 300, 3)),
+    ("расстановка", lambda: watched(Customization)(canvas, fps, path, True).result()),
+    ("бой", lambda: watched(PlayWithBot)(canvas, fps, path, 300, 3, True, None,
+                                     "Игрок")),
 ]
 
 problems = []
 for name, make in screens:
     frame[0] = 0
+    holder.clear()  # экран прошлого прохода уже закрыт и спрайты отпустил
     resize(1366)
     runs = 0
     try:
@@ -94,5 +169,22 @@ for name, make in screens:
         problems.append(f"{name}: {type(error).__name__}: {error}")
         print(f"  {name}: ПАДЕНИЕ {type(error).__name__}: {error}")
         traceback.print_exc()
+
+    screen = holder.get("screen")
+    if screen is None:
+        problems.append(f"{name}: экран не поймался — замирать нечему")
+        continue
+
+    try:
+        still = frozen(screen)
+    except Exception as error:  # noqa: BLE001 — падение на успокоении тоже ошибка
+        problems.append(f"{name}: на успокоении {type(error).__name__}: {error}")
+        print(f"  {name}: ПАДЕНИЕ НА УСПОКОЕНИИ {type(error).__name__}: {error}")
+        traceback.print_exc()
+        continue
+
+    print(f"  {name}: после ввода {'замер' if still else 'ДЁРГАЕТСЯ'}")
+    if not still:
+        problems.append(f"{name}: кадр меняется сам по себе после ввода")
 
 sys.exit(report(f"случайный ввод (сид {SEED})", problems))

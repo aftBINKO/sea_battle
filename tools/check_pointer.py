@@ -101,7 +101,6 @@ def frame(page, spot):
 
     for _ in range(SETTLE):
         page.move_lit(16)
-        page.update()
 
     canvas.fill((0, 0, 0))
     page.paint()
