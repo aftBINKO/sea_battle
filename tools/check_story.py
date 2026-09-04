@@ -214,6 +214,15 @@ except (Done, SystemExit):
     pass
 
 fight = seen["self"]
+
+# Рамка хода не вспыхивает, а разгорается: даём ей доехать, иначе поймаем
+# её на полпути и сверим полусветлый цвет с полным
+for _ in range(80):
+    fight.move_lit(16)
+
+canvas.fill((0, 0, 0))
+fight.paint()
+
 for name, layout, want in (("чужое (ходим мы)", fight.layout_bot, play.TURN_COLOR),
                            ("своё", fight.layout, fight.t[1])):
     edge = layout.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2)

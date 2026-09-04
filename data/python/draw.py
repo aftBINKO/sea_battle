@@ -686,9 +686,13 @@ class Glow:
             if not glide.step(1 if key in lit else 0, passed) and key not in lit:
                 del self.shares[key]
 
+    def share(self, key):
+        """Насколько разгорелось это место: от нуля до единицы"""
+        return self.shares[key].at if key in self.shares else 0.0
+
     def colour(self, key, base, lit=HIGHLIGHT):
         """Цвет места: от своего к цвету подсветки — насколько разгорелось"""
-        share = self.shares[key].at if key in self.shares else 0.0
+        share = self.share(key)
 
         return tuple(round(was + (up - was) * share) for was, up in zip(base, lit))
 
@@ -1367,7 +1371,7 @@ class BoardLayout:
 
         self.draw_frame(surface, color)
 
-    def draw_frame(self, surface, color):
+    def draw_frame(self, surface, color, share=1.0):
         """Рамка поля вместе с двумя линиями сетки, что лежат вплотную к ней.
 
         Рамку ведём снаружи сетки: клетки рисуются поверх неё и на пиксель
@@ -1377,12 +1381,33 @@ class BoardLayout:
         нулевую. Она принадлежит сетке, но лежит впритык к рамке, и красить
         их порознь нельзя: без неё между рамкой и первой клеткой сквозил
         фон, а рамка хода перекрашивала поле, оставляя её белой.
-        """
-        pygame.draw.rect(surface, color,
-                         self.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2), BOARD_BORDER)
 
-        pygame.draw.line(surface, color, (self.x, self.y), (self.x, self.y + self.size))
-        pygame.draw.line(surface, color, (self.x, self.y), (self.x + self.size, self.y))
+        `share` — насколько рамка горит. Гаснущую собираем на прозрачном
+        листе и кладём целиком: pygame.draw о прозрачности цвета на обычной
+        поверхности не знает, и вполовину погасшая рамка вышла бы сплошной.
+        """
+        if share >= 1:
+            self.frame_lines(surface, color, (0, 0))
+            return
+
+        if share <= 0:
+            return
+
+        box = self.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2)
+        sheet = pygame.Surface(box.size, pygame.SRCALPHA)
+
+        self.frame_lines(sheet, color, (-box.x, -box.y))
+        sheet.set_alpha(round(255 * share))
+        surface.blit(sheet, box)
+
+    def frame_lines(self, surface, color, shift):
+        """Сама рамка и две линии сетки при ней, сдвинутые на `shift`"""
+        box = self.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2).move(shift)
+        pygame.draw.rect(surface, color, box, BOARD_BORDER)
+
+        x, y = self.x + shift[0], self.y + shift[1]
+        pygame.draw.line(surface, color, (x, y), (x, y + self.size))
+        pygame.draw.line(surface, color, (x, y), (x + self.size, y))
 
 
 #: Шире 16:9 содержимое не растягиваем. Поле в высоту не растёт, поэтому

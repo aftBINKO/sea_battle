@@ -19,7 +19,8 @@ from data.python import window
 from data.python import draw as drawing
 from data.python import custom_map, play
 from data.python.custom_map import SHIP_TOO_CLOSE
-from data.python.draw import (mark_glyph, CELL_POINTED, HIGHLIGHT, MARK_BOT,
+from data.python.draw import (mark_glyph, BOARD_BORDER, CELL_POINTED, HIGHLIGHT,
+                              MARK_BOT,
                               MARK_HIT, MARK_INSET)
 
 path, canvas = start()
@@ -396,6 +397,91 @@ if len(set(warming)) != len(warming):
     problems.append(f"цвета кубика на переезде повторяются: {warming}")
 
 
+#: Кадров на разгон. Настоящие часы каркаса первые кадры отдают ноль, а
+#: два кадра подряд успевают уложиться в одну миллисекунду — и тогда
+#: между ними ничего не движется. Дальше ставим свои, ровные
+WARM = 3
+
+# --- кубик проворачивается -------------------------------------------------
+
+# Кубик от нажатия проворачивается на пол-оборота: бросок — единственное, что
+# тут просится в движение. Меряем по кадру: наискось след кубика шире, чем у
+# него же, стоящего ровно.
+print()
+print("=== кубик проворачивается ===")
+
+rolled = []
+
+
+def die_events():
+    """Жмём кубик и смотрим на его след кадр за кадром"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - 1 - WARM
+    if step < 0:
+        return []
+
+    if step == 0:
+        game.clock = Ticking(TICK)
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN,
+                                   pos=game.shuffle_button.center, button=1)]
+
+    if 1 <= step <= 6:
+        rolled.append(die_box(game))
+        return []
+
+    if step == 7:
+        for _ in range(200):
+            game.move_lit(TICK)
+
+        game.paint()
+        rolled.append(die_box(game))
+        raise Done
+
+    return []
+
+
+def die_box(game):
+    """Габарит следа кубика на кадре"""
+    room = game.shuffle_button.inflate(24, 24)
+    ink = [(x, y) for x in range(room.left, room.right)
+           for y in range(room.top, room.bottom)
+           if tuple(canvas.get_at((x, y))[:3]) != tuple(game.t[0])]
+
+    if not ink:
+        return None
+
+    return (max(x for x, _ in ink) - min(x for x, _ in ink),
+            max(y for _, y in ink) - min(y for _, y in ink))
+
+
+holder.clear()
+frame[0] = 0
+random.seed(1)
+set_events(die_events, "custom_map")
+resize(1366)
+
+try:
+    Probe(canvas, 200, path, True)
+except (Done, SystemExit):
+    pass
+
+turning, still = rolled[:-1], rolled[-1]
+print(f"  след кубика на обороте {turning}, в покое {still}")
+
+if None in rolled:
+    problems.append("кубика на кадре не нашлось")
+elif not any(box[0] > still[0] for box in turning):
+    problems.append(f"кубик не проворачивается: след {turning} против {still} в покое")
+elif len({box for box in turning}) < 3:
+    problems.append(f"кубик дёрнулся, а не провернулся: {turning}")
+
+
 # --- флот едет к своим местам ----------------------------------------------
 
 # По кубику флот раскладывается заново. Прежде корабли оказывались на новых
@@ -409,10 +495,6 @@ import hashlib
 
 FLYING = 6
 
-#: Кадров на разгон. Настоящие часы каркаса первые кадры отдают ноль, а
-#: два кадра подряд успевают уложиться в одну миллисекунду — и тогда
-#: между ними ничего не движется. Дальше ставим свои, ровные
-WARM = 3
 
 
 def board_mark(game):
@@ -1411,6 +1493,99 @@ elif waited < TOGETHER:
                     f"ходят как будто разом")
 elif waited < BOT_PAUSE * 0.7:
     problems.append(f"бот ответил через {waited} мс, а пауза {BOT_PAUSE} мс")
+
+
+# --- рамка хода перетекает -------------------------------------------------
+
+# Рамка обводит поле, по которому сейчас стреляют. Ход переходит — она гаснет
+# на одном поле и разгорается на другом, а не перескакивает: с паузой бота
+# это стало видимым событием, а не отметкой об итоге.
+print()
+print("=== рамка хода перетекает ===")
+
+edges = []
+play.BOT_SHOT_DELAY = BOT_PAUSE
+
+
+def edge_colour(layout):
+    """Цвет рамки поля на кадре"""
+    box = layout.rect.inflate(BOARD_BORDER * 2, BOARD_BORDER * 2)
+
+    return tuple(canvas.get_at((box.centerx, box.y + 1))[:3])
+
+
+def frame_events():
+    """Стреляем мимо и смотрим, как ход переходит к боту"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    step = frame[0] - 1 - WARM
+    if step < 0:
+        return []
+
+    if step == 0:
+        game.clock = Ticking(TICK)
+        for _ in range(200):
+            game.move_lit(TICK)  # рамка доехала до чужого поля
+
+        game.paint()
+        edges.append(("до выстрела", edge_colour(game.layout_bot),
+                      edge_colour(game.layout)))
+
+        empty = next(cell for cell in game.all_sprites_2
+                     if game.board_bot[cell.pos[1]][cell.pos[0]] == 0
+                     and cell.pos not in game.battle.open_cell_player)
+
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=empty.rect.center,
+                                   button=1)]
+
+    if 1 <= step <= 4:
+        edges.append((f"кадр {step}", edge_colour(game.layout_bot),
+                      edge_colour(game.layout)))
+        return []
+
+    if step == 5:
+        for _ in range(200):
+            game.move_lit(TICK)
+
+        game.paint()
+        edges.append(("доехало", edge_colour(game.layout_bot),
+                      edge_colour(game.layout)))
+        raise Done
+
+    return []
+
+
+holder.clear()
+frame[0] = 0
+set_events(frame_events, "play")
+resize(1366)
+
+try:
+    Battle(canvas, 200, path, 300, 3, False, None, "Тест")
+except (Done, SystemExit):
+    pass
+
+play.BOT_SHOT_DELAY = 0
+
+for name, enemy, own in edges:
+    print(f"  {name:12s} чужое {enemy}, своё {own}")
+
+lit, plain = tuple(play.TURN_COLOR), edges[0][2]
+midway = [(enemy, own) for name, enemy, own in edges[1:-1]]
+
+if edges[0][1] != lit:
+    problems.append(f"до выстрела рамка на чужом поле {edges[0][1]}, а ждали {lit}")
+if edges[-1][1:] != (plain, lit):
+    problems.append(f"доехав, рамки {edges[-1][1:]}, а ждали {(plain, lit)}")
+if any(lit in pair or plain in pair for pair in midway):
+    problems.append(f"рамка перескочила, а не перетекла: {midway}")
+if len({pair for pair in midway}) != len(midway):
+    problems.append(f"цвета рамки на переходе повторяются: {midway}")
 
 
 # --- отметка выстрела наплывает --------------------------------------------

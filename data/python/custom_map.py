@@ -256,6 +256,11 @@ SHIP_SEGMENT_GAP = 10
 #: Толщина обводки корабля под указателем — та же, что у рамки кнопки
 SHIP_POINTED = 3
 
+#: На сколько градусов проворачивается кубик от нажатия. Пол-оборота: на
+#: полном обороте он читается как дрожание — пять точек стоят так, что через
+#: каждые девяносто градусов кубик выглядит прежним.
+DIE_TURN = 180
+
 #: Тень корабля в руке на клетках поля. Жёлтая — та же, что под указателем
 #: везде в игре: клетки свободны, корабль встанет. Красная — встал бы
 #: вплотную к чужому борту, а между кораблями нужна клетка.
@@ -644,6 +649,10 @@ class Customization(Screen):
         #: как вкладка или стрелка, и перетекает так же
         self.shuffle_glow = Glow()
 
+        #: Сколько оборота осталось кубику. Нажатый, он проворачивается: это
+        #: кубик, и бросок его — единственное, что тут просится в движение
+        self.shuffle_spin = Glide(0)
+
     def place_buttons(self):
         """Кнопки — по нижнему краю экрана"""
         footer = self.height - self.footer_height // 2
@@ -746,6 +755,7 @@ class Customization(Screen):
         """
         super().move_lit(passed)
         self.shuffle_glow.step({"die"} if self.shuffle_lit else set(), passed)
+        self.shuffle_spin.step(0, passed)
 
         for ship in self.placement.ship_group:
             ship.move(passed)
@@ -771,8 +781,11 @@ class Customization(Screen):
                 pg.draw.rect(self.screen, HIGHLIGHT, spot, SHIP_POINTED)
         self.sprites.draw(self.screen)
 
-        self.screen.blit(die_glyph(self.shuffle_glow.colour("die", self.t[1])),
-                         self.shuffle_button)
+        die = die_glyph(self.shuffle_glow.colour("die", self.t[1]))
+        if self.shuffle_spin.at:
+            die = pg.transform.rotozoom(die, -DIE_TURN * self.shuffle_spin.at, 1)
+
+        self.screen.blit(die, die.get_rect(center=self.shuffle_button.center))
 
         for button in (self.reset, self.go):
             button.paint(self.screen)
@@ -836,6 +849,8 @@ class Customization(Screen):
 
     def shuffle(self):
         """Разложить весь флот случайно"""
+        self.shuffle_spin.snap(1)
+
         fleet = random_layout()
         if fleet is None:
             return  # расстановка не сложилась, оставляем поле как было

@@ -1,7 +1,7 @@
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, moving,
-                   Glide,
+                   Glide, Glow,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
                    MARK_INSET)
@@ -677,6 +677,11 @@ class PlayWithBot(Screen):
         self.last_shot = pg.time.get_ticks()
         self.last_turn = self.battle.turn
 
+        #: Насколько горит рамка хода на своём и на чужом поле. Ход переходит
+        #: не мгновенно для глаза: рамка гаснет на одном поле и разгорается на
+        #: другом — видно само событие, а не только его итог
+        self.turn_glow = Glow()
+
         self.add_cell()
         try:
             self.menu()
@@ -832,8 +837,13 @@ class PlayWithBot(Screen):
             self.sound.play()
 
     def move_lit(self, passed):
-        """Крестик, кнопки — и отметки, которые ещё наплывают"""
+        """Крестик, кнопки, рамка хода — и отметки, которые ещё наплывают"""
         super().move_lit(passed)
+
+        active = self.active_board()
+        self.turn_glow.step({board for board, one in (("свой", self.layout),
+                                                      ("чужой", self.layout_bot))
+                             if one is active}, passed)
 
         self.battle.popping = [mark for mark in self.battle.popping
                                if mark.move_mark(passed)]
@@ -952,11 +962,10 @@ class PlayWithBot(Screen):
 
         active = self.active_board()
 
-        for layout, caption in ((self.layout, self.name), (self.layout_bot, "Противник")):
+        for layout, caption, side in ((self.layout, self.name, "свой"),
+                                      (self.layout_bot, "Противник", "чужой")):
             layout.draw(self.screen, self.t[1], self.font)
-
-            if layout is active:
-                layout.draw_frame(self.screen, TURN_COLOR)
+            layout.draw_frame(self.screen, TURN_COLOR, self.turn_glow.share(side))
 
             # Подпись по центру своего поля и выше подписей столбцов
             text = self.title_font.render(caption, True, self.t[1])
