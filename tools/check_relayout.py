@@ -9,6 +9,7 @@
 """
 import random
 import sys
+import time
 
 from harness import TICK, Done, Ticking, report, resize, set_events, start
 
@@ -938,6 +939,9 @@ for name, shuffled in (("полный флот", True), ("неполный фл�
 # --- бой -------------------------------------------------------------------
 
 random.seed(int(sys.argv[1]) if len(sys.argv) > 1 else 1)
+#: Настоящая пауза бота — на ней держится проверка ниже. Всё остальное
+#: гоняем без неё: партия целиком в проверке иначе тянулась бы минуту
+BOT_PAUSE = play.BOT_SHOT_DELAY
 play.BOT_SHOT_DELAY = 0  # бот стреляет каждый кадр, а не раз в 450 мс
 
 board, positions = play.Bot(3, [[0] * 10 for _ in range(10)]).result()
@@ -1324,6 +1328,89 @@ if len(solid.get("после растягивания") or []) != 1:
     problems.append(f"после пересборки курсор на {solid.get('после растягивания')}, "
                     f"ждали одну клетку под мышью")
 
+
+
+# --- бот держит паузу ------------------------------------------------------
+
+# Пауза перед ходом бота отсчитывается с того мига, как ход перешёл. Пока её
+# считали от прошлого выстрела самого бота, она успевала выйти, пока игрок
+# целился, — и бот отвечал в тот же кадр, в котором игрок промахнулся.
+print()
+print("=== бот отвечает не в тот же кадр ===")
+
+answer = {}
+play.BOT_SHOT_DELAY = BOT_PAUSE
+
+
+def pause_events():
+    """Долго целимся, промахиваемся и ждём ответа"""
+    frame[0] += 1
+
+    game = holder.get("self")
+    if game is None:
+        frame[0] = 0
+        return []
+
+    if frame[0] < WARM:
+        return []
+
+    # Целимся дольше, чем длится сама пауза: с этого и начиналась беда
+    if "прицел" not in answer:
+        answer["прицел"] = pygame.time.get_ticks()
+        return []
+
+    if "выстрел" not in answer:
+        if pygame.time.get_ticks() - answer["прицел"] < BOT_PAUSE * 1.5:
+            time.sleep(0.005)
+            return []
+
+        empty = next(cell for cell in game.all_sprites_2
+                     if game.board_bot[cell.pos[1]][cell.pos[0]] == 0
+                     and cell.pos not in game.battle.open_cell_player)
+        answer["выстрел"] = pygame.time.get_ticks()
+
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=empty.rect.center,
+                                   button=1)]
+
+    if game.battle.open_cell_bot:
+        answer["ответ"] = pygame.time.get_ticks()
+        raise Done
+
+    if pygame.time.get_ticks() - answer["выстрел"] > BOT_PAUSE * 4:
+        raise Done  # бот не ответил вовсе — скажем об этом ниже
+
+    time.sleep(0.005)
+    return []
+
+
+holder.clear()
+frame[0] = 0
+set_events(pause_events, "play")
+resize(1366)
+
+try:
+    Battle(canvas, 200, path, 300, 3, False, None, "Тест")
+except (Done, SystemExit):
+    pass
+
+play.BOT_SHOT_DELAY = 0
+
+aimed = answer.get("выстрел", 0) - answer.get("прицел", 0)
+waited = answer.get("ответ", 0) - answer.get("выстрел", 0)
+
+print(f"  пауза {BOT_PAUSE} мс: игрок целился {aimed} мс, бот ответил через {waited} мс")
+
+#: Меньше этого ход бота сливается с ходом игрока. Своё число, а не доля
+#: паузы: возьми мы долю, проверка подстроилась бы под любую — хоть под ноль
+TOGETHER = 200
+
+if "ответ" not in answer:
+    problems.append(f"бот не ответил за {BOT_PAUSE * 4} мс")
+elif waited < TOGETHER:
+    problems.append(f"бот ответил через {waited} мс после хода игрока — "
+                    f"ходят как будто разом")
+elif waited < BOT_PAUSE * 0.7:
+    problems.append(f"бот ответил через {waited} мс, а пауза {BOT_PAUSE} мс")
 
 
 # --- отметка выстрела наплывает --------------------------------------------

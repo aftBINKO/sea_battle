@@ -675,6 +675,7 @@ class PlayWithBot(Screen):
         self.ships = self.build_ships(self.ship_cells)
 
         self.last_shot = pg.time.get_ticks()
+        self.last_turn = self.battle.turn
 
         self.add_cell()
         try:
@@ -869,6 +870,16 @@ class PlayWithBot(Screen):
         Победу проверяем до хода, чтобы бот не стрелял по решённой партии.
         """
         state = self.battle
+
+        # Паузу отсчитываем с того мига, как ход перешёл, а не с прошлого
+        # выстрела бота. Пока игрок целился, она успевала выйти, и бот
+        # отвечал в тот же кадр, в котором игрок промахнулся: ходили как
+        # будто вдвоём разом. Своя серия попаданий у бота при этом идёт
+        # по-прежнему — ход в ней не меняется
+        if state.turn != self.last_turn:
+            self.last_turn = state.turn
+            self.last_shot = pg.time.get_ticks()
+
         if state.hits_by_player < 20 and state.hits_by_bot < 20 and state.turn % 2 == 1 and (
                 pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
             shot = self.bot.shoot(state.open_cell_bot)
