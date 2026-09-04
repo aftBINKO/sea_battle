@@ -467,6 +467,10 @@ def shuffle_events():
     return []
 
 
+# Раскладку закрепляем: сколько кораблей встанет поперёк — дело случая, а
+# проверка ждёт, что хоть один довернётся
+random.seed(1)
+
 set_events(shuffle_events, "custom_map")
 frame[0] = 0
 holder.clear()  # прежний экран уже закрыт и спрайты отпустил
@@ -1103,12 +1107,41 @@ class Ended:
 set_events(battle_events, "play")
 play.GameOver = Ended
 
+#: Отметки, всплывшие впустую: клетка пошла всплывать, а картинка на ней та
+#: же самая. Игрок прочитал бы это как новую отметку там, где давно всё
+#: открыто. Ловится это на потоплениях: кольцо вокруг убитого корабля
+#: задевает и клетки прежнего кольца, и те, куда уже стреляли.
+wasted = []
+plain_stamp = play.Cell.stamp
+
+
+def counted_stamp(self, image):
+    """Та же отметка, только считаем всплывшие впустую"""
+    was = pygame.image.tobytes(self.image, "RGBA")
+    queue = len(self.battle.popping)
+
+    plain_stamp(self, image)
+
+    if (len(self.battle.popping) > queue
+            and pygame.image.tobytes(self.image, "RGBA") == was):
+        wasted.append(self.pos)
+
+
+play.Cell.stamp = counted_stamp
+
 frame[0] = 0
 resize(1366)
 try:
     Battle(canvas, 200, path, 300, 3, False, None, "Тест")
 except Done:
     pass
+
+play.Cell.stamp = plain_stamp
+
+print(f"  отметок всплыло впустую: {len(wasted)}")
+if wasted:
+    problems.append(f"отметка всплывает на уже открытых клетках: "
+                    f"{sorted(set(wasted))[:6]} ({len(wasted)} за партию)")
 
 print(f"  бой: {checked[0]} сверок за партию, пересборок {resizes[0]}, "
       f"выстрелов игрока {len(holder['self'].battle.open_cell_player)}, "
@@ -1419,6 +1452,54 @@ else:
         problems.append(f"отметка на наплыве растёт: {steps}")
     if len({box[0] for box in steps}) < len(steps) - 1:
         problems.append(f"отметка стоит на месте, а не наплывает: {steps}")
+
+
+# Кольцо вокруг потопленного корабля не берёт клетки, на которых отметка уже
+# стоит. Два корабля через клетку делят её кольца между собой, и второе
+# потопление возвращало бы её заново — а на поле она давно открыта.
+print()
+print("=== кольцо вокруг потопленного не берёт открытые клетки ===")
+
+rings = {}
+
+# Своё поле: обведённые клетки не попадают в open_cell_bot — бот по ним ещё
+# может выстрелить, — и живут отдельным списком
+own = play.Battle()
+# Первый корабль двухпалубный: клетка наискось от него соседит сразу с
+# двумя палубами и без отсева попала бы в кольцо дважды
+own.ship_cells_player = [[(1, 1), (1, 2)], [(3, 1)]]
+own.open_cell_bot = [(1, 1), (1, 2)]
+rings["своё, первый"] = own.sunk_around(1)
+
+own.marked_player.extend(rings["своё, первый"])
+own.open_cell_bot.append((3, 1))
+rings["своё, второй"] = own.sunk_around(1)
+
+# Чужое поле: там обведённые ложатся в те же open_cell_player
+enemy = play.Battle()
+enemy.ship_cells_bot = [[(1, 1), (1, 2)], [(3, 1)]]
+enemy.open_cell_player = [(1, 1), (1, 2)]
+rings["чужое, первый"] = enemy.sunk_around()
+
+enemy.open_cell_player.extend(rings["чужое, первый"])
+enemy.open_cell_player.append((3, 1))
+rings["чужое, второй"] = enemy.sunk_around()
+
+for side in ("своё", "чужое"):
+    first, second = rings[f"{side}, первый"], rings[f"{side}, второй"]
+    shared = sorted(set(first) & set(second))
+
+    print(f"  {side} поле: первое кольцо {len(first)} клеток, второе {len(second)}, "
+          f"общих {shared or 'нет'}")
+
+    if not first or not second:
+        problems.append(f"{side} поле: кольцо пустое — проверять нечего")
+    if shared:
+        problems.append(f"{side} поле: кольцо снова берёт открытые клетки {shared}")
+    for name, ring in (("первом", first), ("втором", second)):
+        if len(ring) != len(set(ring)):
+            problems.append(f"{side} поле: в {name} кольце повторы — "
+                            f"{len(ring)} клеток на {len(set(ring))} разных")
 
 
 # Две партии не мешают друг другу: ход боя лежит в объекте, а не переменными

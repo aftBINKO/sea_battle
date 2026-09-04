@@ -82,11 +82,19 @@ class Battle:
         side 0 — корабли бота под выстрелами игрока, иначе наоборот.
         Потопленный корабль вычёркивается из списка, поэтому обводится он
         ровно один раз.
+
+        Клетку, на которой отметка уже стоит, не возвращаем: обводить её
+        нечем, а отметка на ней всплывала бы заново — и на соседней клетке
+        прежнего потопленного, и на той, куда стреляли раньше. На своём
+        поле обведённые не попадают в open_cell_bot — бот по ним ещё может
+        выстрелить, — поэтому их и держит отдельный список.
         """
         if side == 0:
             ships, shots = self.ship_cells_bot, self.open_cell_player
+            marked = shots
         else:
             ships, shots = self.ship_cells_player, self.open_cell_bot
+            marked = shots + self.marked_player
 
         around = []
         # Обходим копию: ниже потопленный корабль вычёркивается из списка, а
@@ -98,7 +106,11 @@ class Battle:
             for column, row in ship:
                 for dx, dy in NEIGHBOURS:
                     x, y = column + dx, row + dy
-                    if 0 <= x <= 9 and 0 <= y <= 9 and (x, y) not in shots:
+
+                    # Углы корабля соседят сразу с двумя его палубами, и без
+                    # этой проверки такая клетка попадала бы в список дважды
+                    if (0 <= x <= 9 and 0 <= y <= 9
+                            and (x, y) not in marked and (x, y) not in around):
                         around.append((x, y))
 
             ships.remove(ship)
@@ -237,19 +249,39 @@ class Cell(pg.sprite.Sprite):
         #: Сколько наплыва осталось у отметки на этой клетке
         self.pop = Glide(0)
 
+        #: Отметка на клетке уже стоит
+        self.marked = False
+
     def stamp(self, image):
         """Поставить отметку выстрела — с наплывом.
 
         Отдельно от простой подмены картинки: подсветка под указателем и
         восстановление отметок после пересборки поля меняют её без всякого
         наплыва — там ничего не случилось, там просто перерисовали.
+
+        Дважды одну клетку не отмечаем. Обведённую вокруг потопленного
+        корабля бот может обстрелять и позже — отметка на ней та же самая, и
+        всплывать заново ей незачем: игрок прочитал бы это как новое
+        попадание туда, где давно всё открыто.
         """
+        if self.marked:
+            return
+
+        self.marked = True
         self.image = image
         self.pop.snap(1)
         self.battle.popping.append(self)
 
-    def settle(self):
-        """Показать отметку сразу — без наплыва"""
+    def restore(self, image):
+        """Вернуть отметку на пересобранное поле — без наплыва.
+
+        Она уже стояла: поле собрали заново под новую ширину окна, а не
+        выстрелили. Клетку при этом помечаем отмеченной — иначе выстрел по
+        ней или кольцо вокруг потопленного корабля заставили бы ту же самую
+        картинку всплыть заново.
+        """
+        self.marked = True
+        self.image = image
         self.pop.snap(0)
 
     def point(self, position):
@@ -669,8 +701,8 @@ class PlayWithBot(Screen):
                 HitMark(self.battle, cell.pos, cell.size, cell.rect.x, cell.rect.y,
                         self.battle.bot_hit_group).settle()
             else:
-                cell.image = pg.transform.scale(Cell.miss_image,
-                                                (cell.size - 1, cell.size - 1))
+                cell.restore(pg.transform.scale(Cell.miss_image,
+                                                (cell.size - 1, cell.size - 1)))
 
         # Поле противника: и попадания, и промахи лежат на самой клетке
         for cell in self.all_sprites_2:
@@ -678,9 +710,9 @@ class PlayWithBot(Screen):
                 continue
 
             hit = self.board_bot[cell.pos[1]][cell.pos[0]] == 1
-            cell.image = (mark_glyph(MARK_HIT, cell.size - 1) if hit
-                          else pg.transform.scale(Cell.miss_image,
-                                                  (cell.size - 1, cell.size - 1)))
+            cell.restore(mark_glyph(MARK_HIT, cell.size - 1) if hit
+                         else pg.transform.scale(Cell.miss_image,
+                                                 (cell.size - 1, cell.size - 1)))
 
         # Отметки на пересобранном поле уже стоят: они не случились только
         # что, а пережили растягивание окна — наплывать им незачем
