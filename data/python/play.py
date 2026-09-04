@@ -308,13 +308,21 @@ class Cell(pg.sprite.Sprite):
         self.pop.snap(1)
 
     def move_mark(self, passed):
-        """Подвинуть отметку за это время; False — приехали"""
+        """Подвинуть отметку за это время; False — приехали.
+
+        Дождавшись своей очереди, отметка тут же трогается остатком этого же
+        кадра, а не всем им целиком: иначе волна шла бы рывками по кадру, и
+        на тридцати кадрах в секунду это было бы вдвое грубее, чем на
+        шестидесяти.
+        """
         if self.waiting:
-            self.waiting = max(0, self.waiting - passed)
+            waited = min(self.waiting, passed)
+            self.waiting -= waited
             if self.waiting:
                 return True
 
             self.land()
+            passed -= waited
 
         return self.pop.step(0, passed)
 

@@ -357,4 +357,100 @@ print(f"  за секунду счёт добегает до {speeds} при 30,
 if max(speeds.values()) - min(speeds.values()) > OVER_COUNT * 0.1:
     problems.append(f"скорость счёта зависит от кадров: {speeds}")
 
+# Каждая анимация за одно и то же время уезжает одинаково далеко, сколько бы
+# кадров в это время ни уместилось. Считать шаг от кадра, а не от времени —
+# ошибка, на которой в этой игре обжигались дважды: стрелка меню и плашка с
+# наградой летели вчетверо быстрее на ста двадцати кадрах, чем на тридцати.
+print()
+print("=== за одно время — одинаково далеко ===")
+
+from data.python import custom_map, play  # noqa: E402
+from data.python.draw import Button, Glide, Glow, Scrollbar  # noqa: E402
+
+#: Сколько времени отмеряем каждой частоте и какие частоты берём
+SPAN = 240
+RATES = (30, 60, 120, 200)
+
+
+def driven(rate, step):
+    """Прогнать SPAN миллисекунд кадрами такой частоты"""
+    size = 1000 // rate
+    passed = 0
+
+    while passed < SPAN:
+        tick = min(size, SPAN - passed)  # ровно SPAN каждой частоте, без перебора
+        step(tick)
+        passed += tick
+
+
+def sweep(name, start, read):
+    """Куда доедет эта анимация за SPAN при каждой из частот"""
+    seen = {}
+    for rate in RATES:
+        one = start()
+        driven(rate, one)
+        seen[rate] = round(read(), 4)
+
+    spread = max(seen.values()) - min(seen.values())
+    print(f"  {name:24s} {seen}")
+
+    if spread:
+        problems.append(f"{name}: за {SPAN} мс уезжает по-разному — {seen}")
+
+
+held = {}
+
+
+def glide_start():
+    held["glide"] = Glide(0)
+
+    return lambda ms: held["glide"].step(10, ms)
+
+
+def glow_start():
+    held["glow"] = Glow()
+
+    return lambda ms: held["glow"].step({"один"}, ms)
+
+
+def button_start():
+    one = held["button"] = Button("Проверка")
+    one.hover = True
+
+    return one.move
+
+
+def ship_start():
+    place = custom_map.Placement()
+    one = held["ship"] = custom_map.Ship(place, 44, 4, 300, 200, place.ship_group)
+    one.rotate()
+    one.rect.x, one.rect.y = 800, 500
+
+    return one.move
+
+
+def mark_start():
+    one = held["mark"] = play.Cell(play.Battle(), (0, 0), 50, 0, 0, (0, 0, 0))
+    one.stamp(pygame.Surface((49, 49)), 120)  # отметка из середины волны
+
+    return one.move_mark
+
+
+def bar_start():
+    one = held["bar"] = Scrollbar()
+    one.place(0, 0, 200, 18)
+    one.follow(0, 30, 5)
+    one.pointed = "thumb"
+
+    return one.move
+
+
+sweep("переезд списка", glide_start, lambda: held["glide"].at)
+sweep("подсветка", glow_start, lambda: held["glow"].share("один"))
+sweep("заливка кнопки", button_start, lambda: held["button"].lit.at)
+sweep("полёт корабля", ship_start, lambda: held["ship"].at_x.at)
+sweep("доворот корабля", ship_start, lambda: held["ship"].spin.at)
+sweep("наплыв отметки", mark_start, lambda: held["mark"].pop.at)
+sweep("ползунок под мышью", bar_start, lambda: held["bar"].glow.share("thumb"))
+
 sys.exit(report("холостой кадр", problems))
