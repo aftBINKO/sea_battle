@@ -286,21 +286,33 @@ def mark_glyph(colours, size=MARK_SIZE, inset=0):
 #: Готовые значки по цвету, стороне и размеру: их всего несколько, а
 #: пересобирать их каждый кадр — это сжатие вчетверо на каждый
 _arrow_glyphs = {}
+
+#: Сколько значков стрелок держим. Подсветка гоняет стрелку через полсотни
+#: оттенков, и каждый оседал бы в кэше навсегда. Собрать её заново — сотые
+#: доли миллисекунды, так что чистить не жалко.
+ARROW_CACHE = 200
 _mark_glyphs = {}
 _heart_glyphs = {}
 _die_glyphs = {}
 
 
 def die_glyph(colour, size=DIE_SIZE):
-    """Игральный кубик: скруглённая рамка и пять точек"""
-    key = (tuple(colour), size)
-    if key not in _die_glyphs:
+    """Игральный кубик: скруглённая рамка и пять точек.
+
+    Собираем его белым, а цвет даём умножением. Рисуется он в двенадцать раз
+    крупнее и сжимается с усреднением — это два десятка миллисекунд, и
+    подсветка, гоняющая кубик через полсотни оттенков, тратила бы их на
+    каждый кадр: кадр стоил под тридцать миллисекунд вместо трёх. Тем же
+    умножением кубик доставался тёмной теме и до всякой подсветки.
+    """
+    if size not in _die_glyphs:
+        white = (255, 255, 255)
         stretch = size * DIE_SCALE / DIE_SIZE
         side = round(size * DIE_SCALE)
         sheet = pygame.Surface((side, side), pygame.SRCALPHA)
 
         inset = DIE_INSET * stretch
-        pygame.draw.rect(sheet, colour,
+        pygame.draw.rect(sheet, white,
                          (inset, inset, side - 2 * inset, side - 2 * inset),
                          round(DIE_BORDER * stretch),
                          border_radius=round(DIE_RADIUS * stretch))
@@ -308,16 +320,16 @@ def die_glyph(colour, size=DIE_SIZE):
         # Пятёрка: четыре точки по углам и одна в середине
         middle, spread = side / 2, DIE_SPREAD * stretch
         for x, y in ((-1, -1), (1, -1), (0, 0), (-1, 1), (1, 1)):
-            pygame.draw.circle(sheet, colour,
+            pygame.draw.circle(sheet, white,
                                (middle + x * spread, middle + y * spread),
                                DIE_PIP * stretch)
 
         if DIE_SOFT:
             sheet = pygame.transform.gaussian_blur(sheet, DIE_SOFT)
 
-        _die_glyphs[key] = pygame.transform.smoothscale(sheet, (size, size))
+        _die_glyphs[size] = pygame.transform.smoothscale(sheet, (size, size))
 
-    return _die_glyphs[key]
+    return tinted(_die_glyphs[size], colour)
 
 
 def heart_glyph(colour, size=HEART_SIZE):
@@ -373,6 +385,9 @@ def arrow_glyph(direction, colour, vertical=False, size=ARROW_SIZE, edge=ARROW_E
 
         for pen, ink in pens:
             pygame.draw.lines(sheet, ink, False, points, max(1, round(pen)))
+
+        if len(_arrow_glyphs) >= ARROW_CACHE:
+            _arrow_glyphs.clear()
 
         _arrow_glyphs[key] = pygame.transform.smoothscale(sheet, (size, size))
 

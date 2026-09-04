@@ -453,4 +453,50 @@ sweep("доворот корабля", ship_start, lambda: held["ship"].spin.at)
 sweep("наплыв отметки", mark_start, lambda: held["mark"].pop.at)
 sweep("ползунок под мышью", bar_start, lambda: held["bar"].glow.share("thumb"))
 
+# Подсветка гоняет значок через полсотни оттенков. Кубик рисуется в
+# двенадцать раз крупнее и сжимается с усреднением — собери мы его на каждый
+# оттенок заново, кадр стоил бы под тридцать миллисекунд вместо трёх. Он
+# собирается белым один раз, а цвет получает умножением.
+print()
+print("=== значки не пересобираются на каждый оттенок ===")
+
+from data.python.draw import die_glyph, arrow_glyph  # noqa: E402
+from data.python import draw as drawing  # noqa: E402
+
+SHADES = [(255, 210 + shade, shade) for shade in range(0, 45)]
+
+drawing._die_glyphs.clear()
+for shade in SHADES:
+    die_glyph(shade)
+
+dice = len(drawing._die_glyphs)
+
+drawing._arrow_glyphs.clear()
+for shade in SHADES:
+    arrow_glyph(1, shade)
+
+arrows = len(drawing._arrow_glyphs)
+
+print(f"  {len(SHADES)} оттенков: кубиков собрано {dice}, стрелок {arrows} "
+      f"(край {drawing.ARROW_CACHE})")
+
+#: Кубик держим один на размер: цвет ему дают умножением, а не сборкой
+if dice > 1:
+    problems.append(f"кубик собирается на каждый оттенок: {dice} штук на "
+                    f"{len(SHADES)} цветов")
+
+if arrows > drawing.ARROW_CACHE:
+    problems.append(f"значков стрелок {arrows} при крае {drawing.ARROW_CACHE}")
+
+# И кэш стрелок не растёт без края: гоняем оттенков больше, чем он держит
+for size in (18, 25, 50):
+    for shade in SHADES:
+        arrow_glyph(1, shade, size=size)
+        arrow_glyph(-1, shade, size=size)
+
+print(f"  после {len(SHADES) * 6} сборок в кэше {len(drawing._arrow_glyphs)}")
+if len(drawing._arrow_glyphs) > drawing.ARROW_CACHE:
+    problems.append(f"кэш стрелок разросся до {len(drawing._arrow_glyphs)} "
+                    f"при крае {drawing.ARROW_CACHE}")
+
 sys.exit(report("холостой кадр", problems))
