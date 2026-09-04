@@ -584,6 +584,14 @@ def justified(font, line, limit, color):
     Строку из одного слова и строку, которая и так шире отведённого, отдаём
     как есть: разгонять там нечего, а во втором случае зазор вышел бы
     отрицательным и слова наехали бы друг на друга.
+
+    Слова ставим по нижнему краю, а не по верхнему. Картинку слова pygame
+    наращивает кверху под букву, которая лезет выше прочих — «й» с дужкой,
+    «ё» с точками, заглавную, — и линия письма в ней оказывается тем ниже,
+    чем выше самая высокая буква. Поставленные по верху, слова с такими
+    буквами съезжали вниз на пару пикселей: в «высокотехнологичный протез»
+    это было видно простым глазом. Заодно строка перестала обрезаться снизу:
+    высоты шрифта на такую картинку не хватает.
     """
     key = (font, line, limit, color)
     if key in _justified:
@@ -595,7 +603,10 @@ def justified(font, line, limit, color):
     if len(words) < 2 or ink >= limit:
         sheet = font.render(line, True, color)
     else:
-        sheet = pygame.Surface((limit, font.get_height()), pygame.SRCALPHA)
+        pictures = [font.render(word, True, color) for word in words]
+        height = max(font.get_height(), *(one.get_height() for one in pictures))
+
+        sheet = pygame.Surface((limit, height), pygame.SRCALPHA)
         space, extra = divmod(limit - ink, len(words) - 1)
 
         # Шире этого пробелы не разгоняем. Строку, из которой длинное слово
@@ -609,8 +620,8 @@ def justified(font, line, limit, color):
             space, extra = widest, 0
 
         x = 0
-        for index, word in enumerate(words):
-            sheet.blit(font.render(word, True, color), (x, 0))
+        for index, (word, picture) in enumerate(zip(words, pictures)):
+            sheet.blit(picture, (x, height - picture.get_height()))
             x += font.size(word)[0] + space + (1 if index < extra else 0)
 
     if len(_justified) >= JUSTIFY_CACHE:

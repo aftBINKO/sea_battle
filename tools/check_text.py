@@ -486,4 +486,69 @@ if loose:
                     f"обычного на {loose[0][0]} px при потолке {ALLOWED} "
                     f"(колонка {loose[0][1]}, «{loose[0][2]}»)")
 
+# Слова выключенной строки стоят на одной линии письма. Картинку слова
+# pygame наращивает кверху под самую высокую букву — «й» с дужкой, «ё» с
+# точками, заглавную, — и слово с такой буквой, поставленное по верху
+# картинки, съезжает вниз на пару пикселей.
+#
+# Берём два слова: одно с высокой буквой, другое без неё. Ставим их рядом и
+# сверяем с той же парой, набранной одним куском, — так выглядит правильно.
+print()
+print("=== слова стоят на одной линии письма ===")
+
+from data.python.draw import justified  # noqa: E402
+
+PAIR = "заказал высокотехнологичный"
+
+#: Колонка заведомо шире пары: в тесной строке выключка не разгоняет
+#: слова вовсе, а отдаёт строку одним куском — проверять было бы нечего
+COLUMN = None  # считаем ниже, когда узнаем шрифт
+
+
+def bottoms(picture):
+    """Низ чернил слева и справа от просвета между словами.
+
+    Просвет ищем только внутри чернил: строка кончается раньше правого края,
+    и пустое поле за ней шире любого пробела — сунься мы туда, оба слова
+    оказались бы по одну сторону, и проверка ничего бы не значила.
+    """
+    height = picture.get_height()
+    blank = {x for x in range(picture.get_width())
+             if not picture.subsurface((x, 0, 1, height)).get_bounding_rect().height}
+
+    ink = [x for x in range(picture.get_width()) if x not in blank]
+    widest, run, edge = 0, 0, 0
+    for x in range(ink[0], ink[-1] + 1):
+        run = run + 1 if x in blank else 0
+        if run > widest:
+            widest, edge = run, x
+
+    split = edge - widest // 2
+    left = picture.subsurface((0, 0, split, height)).get_bounding_rect()
+    right = picture.subsurface((split, 0, picture.get_width() - split,
+                                height)).get_bounding_rect()
+
+    # Считаем от низа картинки: сама высота у выключенной строки и у набранной
+    # одним куском одна и та же, а вот отсчёт сверху сбивает лишний ряд
+    return height - left.bottom, height - right.bottom
+
+
+COLUMN = help_page.font.size(PAIR)[0] + 120
+
+spread = justified(help_page.font, PAIR, COLUMN, WHITE)
+whole = help_page.font.render(PAIR, True, WHITE)
+
+print(f"  «{PAIR}»: высота выключенной {spread.get_height()}, "
+      f"одним куском {whole.get_height()}")
+print(f"  низ чернил от низа картинки: выключено {bottoms(spread)}, "
+      f"одним куском {bottoms(whole)}")
+
+if spread.get_height() != whole.get_height():
+    problems.append(f"выключенная строка {spread.get_height()} px высотой, "
+                    f"а набранная одним куском {whole.get_height()} — "
+                    f"буквы обрежет")
+if bottoms(spread) != bottoms(whole):
+    problems.append(f"слова в выключенной строке не на одной линии письма: "
+                    f"{bottoms(spread)} против {bottoms(whole)} одним куском")
+
 sys.exit(report("текстовые экраны", problems))
