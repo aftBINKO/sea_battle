@@ -442,13 +442,43 @@ class Button:
         self.rect = pygame.Rect(0, 0, width, height)
 
         #: Нажимается ли кнопка сейчас и стоит ли на ней мышь
-        self.active = True
+        self._active = True
         self.hover = False
+
+        #: Насколько кнопка зажжена: единица — живая, ноль — погашена.
+        #: Гаснет и загорается тем же переездом, что и заливка под мышью
+        self.awake = Glide(1)
+
+        #: Рисовали ли её хоть раз. Первое «погасить» приходит до первой
+        #: отрисовки — экран сам решает, живая кнопка или нет, — и загораться
+        #: ей неоткуда: она такой и открылась
+        self.shown = False
 
         #: Насколько густа заливка под мышью: от нуля до единицы. Кнопка
         #: наливается и пустеет тем же переездом, каким разгораются
         #: вкладки и стрелки, — иначе она одна на экране мигала бы
         self.lit = Glide(0)
+
+    @property
+    def active(self):
+        """Нажимается ли кнопка. Гаснет она не разом, а переездом.
+
+        Само нажатие при этом переключается сразу: погашенная не сработает
+        уже в том кадре, в котором погасла, — едет только рисунок.
+        """
+        return self._active
+
+    @active.setter
+    def active(self, alive):
+        alive = bool(alive)
+        if alive == self._active:
+            return
+
+        self._active = alive
+
+        # До первой отрисовки переезжать неоткуда: кнопка такой и открылась
+        if not self.shown:
+            self.awake.snap(1 if alive else 0)
 
     @staticmethod
     def fitted(caption, face, size, width, height):
@@ -493,11 +523,13 @@ class Button:
         self.hover = self.active and bool(self.rect.collidepoint(position))
 
     def move(self, passed):
-        """Налить или опустошить заливку за это время — раз в кадр"""
+        """Налить заливку и разжечь кнопку за это время — раз в кадр"""
         self.lit.step(1 if self.hover else 0, passed)
+        self.awake.step(1 if self._active else 0, passed)
 
     def paint(self, surface):
         """Рамка, подпись и — под мышью — лёгкая заливка"""
+        self.shown = True
         face = pygame.Surface(self.rect.size, pygame.SRCALPHA)
 
         # Заливка ложится прямо на экран, а не в лист с подписью. В листе
@@ -527,8 +559,9 @@ class Button:
         blit_text(face, self.font, self.caption, spot.topleft, self.text,
                   shadow=self.shadow)
 
-        if not self.active:
-            face.set_alpha(BUTTON_DIM)
+        # Погашенная кнопка бледнее живой, а на переезде — между ними
+        if self.awake.at < 1:
+            face.set_alpha(round(BUTTON_DIM + (255 - BUTTON_DIM) * self.awake.at))
 
         surface.blit(face, self.rect)
 

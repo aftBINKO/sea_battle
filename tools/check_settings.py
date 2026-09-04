@@ -529,13 +529,17 @@ page.clock = Ticking(16)
 was = canvas_mark()
 page.cycle("fps", 1)
 
+# Кадр гоняем так же, как каркас: кнопки двигает move_lit, и без него
+# «Применить» осталась бы погашенной — она загорается не разом
 on_the_way = [canvas_mark()]
 for _ in range(3):
     page.update()
+    page.move_lit(TICK)
     on_the_way.append(canvas_mark())
 
 for _ in range(60):
     page.update()
+    page.move_lit(TICK)
 arrived = canvas_mark()
 
 # Собранный на этом же значении сразу — переезда там нет и в помине
@@ -551,8 +555,10 @@ print(f"  кадров в пути {len(set(on_the_way))} из {len(on_the_way)}
 
 if len(set(on_the_way)) != len(on_the_way):
     problems.append("кадры переезда значения повторяются — оно подменяется на месте")
-if was in on_the_way:
-    problems.append("после листания кадр не изменился")
+# Первый кадр после нажатия — ещё прежний, и так и надо: переезд
+# начинается оттуда, где значение стояло. Дальше кадр обязан пойти
+if was in on_the_way[1:]:
+    problems.append("после листания кадр вернулся к прежнему")
 if arrived != at_once:
     problems.append("доехавшее значение не совпало с поставленным сразу")
 
@@ -962,5 +968,85 @@ if set(motion["без анимаций"]) != {(WHITE, HIGHLIGHT)}:
 if motion["снова с анимациями"] != motion["с анимациями"]:
     problems.append(f"включённые обратно анимации идут иначе: "
                     f"{motion['снова с анимациями']} против {motion['с анимациями']}")
+
+# «Применить» гаснет, пока настройки не тронуты, и загорается, когда их
+# тронули. Прежде это был один кадр — рядом с заливкой, которая под мышью
+# набирается плавно, скачок читался как подмена картинки.
+print()
+print("=== погашенная кнопка загорается ===")
+
+page = Settings(canvas, 200, path)
+page.build()
+page.clock = Ticking(TICK)
+
+button = page.apply_button
+SPOT = (button.rect.centerx, button.rect.top + 2)  # рамка кнопки
+
+
+def shade():
+    """Цвет рамки на кадре"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return tuple(canvas.get_at(SPOT)[:3])
+
+
+#: Как выглядит погашенная и как живая — спрашиваем у самой кнопки, чтобы не
+#: переписывать сюда её прозрачность
+first = shade()
+
+button.awake.snap(0)
+dim = shade()
+button.awake.snap(1)
+lively = shade()
+button.awake.snap(0)
+
+print(f"  на открытии {first}, погашенная {dim}, живая {lively}")
+
+# Открылась погашенной — такой и нарисовалась, без вспышки на первом кадре
+if first != dim:
+    problems.append(f"на открытии «Применить» {first}, а погашенная {dim} — "
+                    f"кнопка мигнула живой")
+
+page.cycle("volume", 1)  # настройку тронули — кнопке пора загораться
+
+# Первый кадр пропускаем: что кнопка ожила, экран узнаёт в отрисовке — она
+# идёт после того, как кнопки подвинули, — и трогается кнопка со следующего
+# кадра
+page.move_lit(TICK)
+shade()
+
+rising = [shade() for _ in range(4) if page.move_lit(TICK) is None]
+for _ in range(80):
+    page.move_lit(TICK)
+
+arrived = shade()
+
+print(f"  загорается {rising} -> {arrived}")
+
+if any(colour in (dim, lively) for colour in rising):
+    problems.append(f"кнопка загорелась разом: {rising}")
+if len(set(rising)) != len(rising):
+    problems.append(f"цвета на загорании повторяются: {rising}")
+if arrived != lively:
+    problems.append(f"загоревшись, кнопка {arrived}, а живая {lively}")
+
+# С выключенными анимациями — тот же кадр
+drawing.set_motion(False)
+
+page = Settings(canvas, 200, path)
+page.build()
+page.clock = Ticking(TICK)
+button = page.apply_button
+page.cycle("volume", 1)
+page.move_lit(TICK)
+
+at_once = shade()
+drawing.set_motion(True)
+
+print(f"  без анимаций: {at_once}")
+if at_once != lively:
+    problems.append(f"без анимаций кнопка загорается не сразу: {at_once}, "
+                    f"а живая {lively}")
 
 sys.exit(report("экран настроек", problems))
