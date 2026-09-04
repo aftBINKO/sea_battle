@@ -411,4 +411,79 @@ for name in sorted(glob.glob(os.path.join("data", "missions", "*.json"))):
         problems.append(f"{os.path.basename(name)}: абзацев {len(written)}, "
                         f"а концов {sum(task.tails)} — разрывы потерялись")
 
+# Выключка не разносит слова по строке. Строку, из которой длинное слово
+# ушло на следующую, разгон растягивал на полколонки: слова плыли порознь, и
+# глаз читал это как сбитую строку. Теперь пробелы шире потолка не растут, а
+# строка кончается раньше правого края.
+#
+# Меряем по картинке строки: самый широкий просвет между чернилами. Сравниваем
+# с той же строкой, набранной обычными пробелами: просвет между словами шире
+# самого пробела на боковые отступы букв, и знать их заранее неоткуда.
+print()
+print("=== выключка не разносит слова ===")
+
+from data.python.draw import wrap_paragraphs  # noqa: E402
+
+
+def widest_gap(picture):
+    """Самый широкий просвет между чернилами строки"""
+    height = picture.get_height()
+    empty = [x for x in range(picture.get_width())
+             if not picture.subsurface((x, 0, 1, height)).get_bounding_rect().height]
+
+    ink = [x for x in range(picture.get_width()) if x not in set(empty)]
+    if not ink:
+        return 0
+
+    widest = run = 0
+    for x in range(ink[0], ink[-1]):
+        run = run + 1 if x in set(empty) else 0
+        widest = max(widest, run)
+
+    return widest
+
+
+#: Все тексты, какие в игре выключают по ширине
+STORIES = []
+for story in sorted(glob.glob(os.path.join("data", "missions", "*.json"))):
+    with open(story, encoding="utf-8") as source:
+        STORIES += json.load(source)["mission"].split(chr(10))
+
+with open(os.path.join("data", "txt", "instruction.txt"), encoding="utf-8") as source:
+    STORIES += source.read().split(chr(10))
+
+page = Instruction(canvas, 200, path)
+page.build()
+font = page.font
+space = font.size(" ")[0]
+
+#: Насколько просвет между словами может превысить тот же просвет обычными
+#: пробелами. Полтора пробела — своё число, а не пересказ потолка из игры:
+#: возьми мы его оттуда, проверка подстроилась бы под любой разгон и
+#: молчала бы, даже когда слова разносит через всю строку.
+ALLOWED = round(1.5 * space) + 2
+
+loose = []
+for limit in (430, 500, 660, 780):
+    for line, tail in zip(*wrap_paragraphs(STORIES, font, limit)[::2]):
+        if tail or len(line.split()) < 2:
+            continue
+
+        drawn = widest_gap(laid_out(font, line, limit, WHITE, tail))
+        plain = widest_gap(font.render(line, True, WHITE))
+
+        if drawn - plain > ALLOWED:
+            loose.append((drawn - plain, limit, line.strip()[:40]))
+
+loose.sort(reverse=True)
+print(f"  пробел {space} — просвет между словами шире обычного "
+      f"не больше чем на {ALLOWED} px")
+print(f"  строк с разносом сверх потолка: {len(loose)}"
+      + (f", худшая на {loose[0][0]} px — {loose[0][2]}" if loose else ""))
+
+if loose:
+    problems.append(f"выключка разносит слова: {len(loose)} строк, худшая шире "
+                    f"обычного на {loose[0][0]} px при потолке {ALLOWED} "
+                    f"(колонка {loose[0][1]}, «{loose[0][2]}»)")
+
 sys.exit(report("текстовые экраны", problems))
