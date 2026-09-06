@@ -335,7 +335,9 @@ def place_spots(page):
     return [("корабль", next(iter(page.placement.ship_group)).rect, AWAY, True),
             ("клетка поля", page.layout.cell_rect(9, 9), AWAY, True),
             ("кнопка «Сброс»", page.reset.rect, AWAY, True),
-            ("кнопка «В бой»", page.go.rect, AWAY, True),
+            # «В бой» на пустом поле погашена: флот не расставлен, нажимать
+            # нечего — и отзываться на указатель ей незачем
+            ("кнопка «В бой», погашенная", page.go.rect, AWAY, False),
             ("кубик перемешивания", page.shuffle_button, AWAY, True),
             ("крестик", page.close_button.rect, AWAY, True)]
 
@@ -536,5 +538,98 @@ print(f"  доля заливки за кадр: у кнопок экрана {s
 if shares != {step}:
     problems.append(f"кнопки экрана двигают не по разу за кадр: {shares}, "
                     f"а за кадр набирается {step}")
+
+# Подложка под крестиком переливается вместе с ним. Считанная по яркости
+# чернил, она переключалась с белой на чёрную одним кадром: сам крестик
+# разгорался плавно, а под ним вспыхивала тёмная плашка.
+print()
+print("=== подложка крестика переливается ===")
+
+# Экран берём тот, где крестик тёмный: подложку под ним считают по яркости
+# чернил, и переключается она только на тёмном. На светлых экранах она
+# чёрная с обоих концов, и ловить там нечего — тёмный крестик у
+# расстановки на светлой теме
+placing = {}
+
+
+def catch_place():
+    """Расстановка, доведённая до кадра"""
+    frames = [0]
+
+    def events():
+        frames[0] += 1
+        if frames[0] > 2:
+            raise Done
+
+        return []
+
+    set_events(events, "custom_map")
+
+    class Probe(custom_map.Customization):
+        def map_draw(self):
+            placing["page"] = self
+            super().map_draw()
+
+    try:
+        Probe(canvas, 200, path, True)
+    except (Done, SystemExit):
+        pass
+
+    return placing["page"]
+
+
+page = catch_place()
+cross = page.close_button.rect
+
+print(f"  крестик расстановки цвета {page.close_colour}")
+
+def crossing(steps):
+    """Кадры крестика, пока он разгорается: сам квадрат целиком.
+
+    Точку в нём не выбираем: подложка лежит под буквой и рамкой, а где
+    именно её видно — зависит от рисунка. Смотрим на весь квадрат и на то,
+    насколько сильно он меняется за кадр.
+    """
+    page.clock = Ticking(16)
+    page.light_close(AWAY)
+    for _ in range(SETTLE):
+        page.move_lit(16)
+
+    seen = []
+    page.light_close(cross.center)
+
+    for _ in range(steps):
+        page.move_lit(16)
+        canvas.fill((0, 0, 0))
+        page.paint()
+        seen.append(canvas.subsurface(cross).copy())
+
+    return seen
+
+
+def widest_jump(was, now):
+    """Насколько сильнее всего изменился хоть один пиксель между кадрами"""
+    return max(max(abs(a - b) for a, b in zip(was.get_at((x, y))[:3],
+                                              now.get_at((x, y))[:3]))
+               for x in range(was.get_width()) for y in range(was.get_height()))
+
+
+# Кадров берём с запасом: считанная по чернилам подложка переключалась только
+# к концу разгорания, ближе к полной яркости
+frames = crossing(20)
+jumps = [widest_jump(was, now) for was, now in zip(frames, frames[1:])]
+
+print(f"  крестик разгорается за {len(frames)} кадров, "
+      f"наибольший скачок пикселя за кадр {max(jumps)}")
+
+#: Больше этого за кадр не меняется ни один пиксель крестика. Своё число:
+#: переключись подложка с белой на чёрную, скачок был бы под две сотни
+STEADY = 60
+
+if not any(jumps):
+    problems.append("крестик не разгорается вовсе — проверять нечего")
+if max(jumps) > STEADY:
+    problems.append(f"крестик скачет на {max(jumps)} за кадр — подложка "
+                    f"переключается разом, а не переливается")
 
 sys.exit(report("указатель на нажимаемом", problems))

@@ -787,6 +787,11 @@ class Customization(Screen):
 
         self.screen.blit(die, die.get_rect(center=self.shuffle_button.center))
 
+        # «В бой» гаснет, пока флот не расставлен: нажатие вхолостую молча
+        # ничего не делало, и по кнопке этого было не понять. Считаем в
+        # отрисовке — корабли ставят, не пересобирая экран
+        self.go.active = self.placement.placed_count == 10
+
         for button in (self.reset, self.go):
             button.paint(self.screen)
 

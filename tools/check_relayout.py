@@ -1009,6 +1009,12 @@ for name, shuffled in (("полный флот", True), ("неполный фл�
     if started is not shuffled:
         bad.append(f"«В бой» при {name}: экран "
                    f"{'закрылся' if started else 'остался открыт'}")
+
+    # Живой кнопка бывает ровно тогда, когда флот расставлен: нажатие
+    # вхолостую молча ничего не делало, и по кнопке этого было не понять
+    if game.go.active is not shuffled:
+        bad.append(f"«В бой» при {name}: кнопка "
+                   f"{'жива' if game.go.active else 'погашена'}")
     if hands:
         bad.append(f"«В бой» при {name}: клик подхватил {hands} корабля")
 

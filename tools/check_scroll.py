@@ -1349,4 +1349,42 @@ if led is not None:
     problems.append(f"пустой список ведёт прокрутку на строку {led}")
 
 
+# Ползунок не покидает свой жёлоб. Показ отстаёт от строки — на то и
+# переезд, — и на смене вкладки оставался от прежнего, длинного списка:
+# ползунок на долю секунды уезжал ниже жёлоба и возвращался.
+print()
+print("=== ползунок не уезжает из жёлоба ===")
+
+with sqlite3.connect(os.path.join(path, "achievements.sqlite")) as con:
+    con.execute("UPDATE achievements SET progress = 1 WHERE id <= 4")
+
+resize(1366, 768)
+page = Achievements(canvas, 200, path)
+page.build()
+page.clock = Ticking(FRAME)
+
+canvas.fill((0, 0, 0))
+page.paint()
+
+page.show_row(page.rows_below())  # уехали в конец длинного списка
+for _ in range(3):
+    page.move_lit(FRAME)
+
+away = []
+for tab in (1, 0, 1):
+    page.open_tab(tab)
+    for _ in range(6):
+        page.paint()
+        thumb, track = page.scrollbar.thumb(), page.scrollbar.track
+        if not track.contains(thumb):
+            away.append((tab, tuple(thumb), tuple(track)))
+
+        page.move_lit(FRAME)
+
+print(f"  вкладки переключены трижды, ползунок вне жёлоба: {len(away)} раз"
+      + (f" — {away[0]}" if away else ""))
+
+if away:
+    problems.append(f"ползунок уезжает из жёлоба на смене вкладки: {away[0]}")
+
 sys.exit(report("экраны достижений", problems))

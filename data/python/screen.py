@@ -11,7 +11,7 @@ import pygame
 
 from .window import terminate, present, get_events, design_size, mouse_spot
 from .assets import get_sound
-from .draw import close_mark, put_sprite, Button, Glow, HIGHLIGHT
+from .draw import close_mark, contrast, put_sprite, Button, Glow, HIGHLIGHT
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
@@ -109,7 +109,7 @@ class Screen:
         #: сейчас. Перерисовываем его только на смену цвета: картинка
         #: собирается заново, а в покое цвет не меняется вовсе
         self.close_glow = Glow()
-        self.close_shade = self.close_colour
+        self.close_shade = None
 
         if self.close_colour is not None:
             self.close_button = pygame.sprite.Sprite()
@@ -198,11 +198,17 @@ class Screen:
             return
 
         self.close_glow.step({"close"} if self.close_hover else set(), passed)
-        shade = self.close_glow.colour("close", self.close_colour, HIGHLIGHT)
 
-        if shade != self.close_shade:
-            self.close_shade = shade
-            self.close_button.image = close_mark(shade)
+        # Подложку ведём той же долей, что и сам крестик: считанная по его
+        # цвету, она переключалась с белой на чёрную одним кадром
+        share = self.close_glow.share("close")
+        shade = self.close_glow.colour("close", self.close_colour, HIGHLIGHT)
+        plate = tuple(round(was + (up - was) * share) for was, up
+                      in zip(contrast(self.close_colour), contrast(HIGHLIGHT)))
+
+        if (shade, plate) != self.close_shade:
+            self.close_shade = (shade, plate)
+            self.close_button.image = close_mark(shade, plate=plate)
 
     def place_close(self):
         """Крестик прижат к правому верхнему углу"""

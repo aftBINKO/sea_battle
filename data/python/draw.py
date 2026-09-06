@@ -146,11 +146,17 @@ def contrast(colour):
     return (0, 0, 0, CLOSE_PLATE) if light else (255, 255, 255, CLOSE_PLATE)
 
 
-def close_mark(colour, size=CLOSE_SIZE):
-    """Крестик: подложка, рамка и буква X её же цветом"""
+def close_mark(colour, size=CLOSE_SIZE, plate=None):
+    """Крестик: подложка, рамка и буква X её же цветом.
+
+    Подложку можно задать своей. Считанная по цвету, она переключается с
+    белой на чёрную разом — по яркости чернил, — и на разгорающемся крестике
+    это выглядело вспышкой: сам он переливался, а подложка под ним
+    менялась одним кадром.
+    """
     mark = pygame.Surface((size, size), pygame.SRCALPHA)
 
-    pygame.draw.rect(mark, contrast(colour), mark.get_rect(),
+    pygame.draw.rect(mark, plate or contrast(colour), mark.get_rect(),
                      border_radius=CLOSE_RADIUS)
     pygame.draw.rect(mark, colour, mark.get_rect(), CLOSE_BORDER,
                      border_radius=CLOSE_RADIUS)
@@ -1023,14 +1029,19 @@ class Scrollbar:
         return max(0, self.total - self.visible)
 
     def thumb(self):
-        """Ползунок: длиной в видимую долю списка, на месте прокрутки"""
+        """Ползунок: длиной в видимую долю списка, на месте прокрутки.
+
+        Показ прижимаем к краям списка. Он отстаёт от строки — на то и
+        переезд, — и на смене вкладки остаётся от прежнего, длинного:
+        ползунок уезжал ниже жёлоба и возвращался, когда переезд догонял.
+        """
         height = max(self.track.width,
                      round(self.track.height * self.visible / self.total))
+        share = min(1.0, max(0.0, self.shown / max(1, self.last())))
 
         return pygame.Rect(
             self.track.x,
-            self.track.y + round((self.track.height - height)
-                                 * self.shown / max(1, self.last())),
+            self.track.y + round((self.track.height - height) * share),
             self.track.width, height)
 
     def press(self, pos):

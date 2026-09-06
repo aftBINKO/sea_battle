@@ -336,13 +336,24 @@ class Achievements(Screen):
         self.refilter()
 
     def refilter(self):
-        """Пересобрать список под открытую вкладку, встав на его начало"""
+        """Пересобрать список под открытую вкладку, встав на его начало.
+
+        Показ ставим сразу, без переезда: список другой, и ехать по нему
+        неоткуда. Пока он доезжал от места в прежнем списке, ползунок
+        оказывался ниже своего жёлоба — прежняя строка в новом, коротком
+        списке далеко за концом.
+        """
         fits = TABS[self.tab][1]
         self.listed = [row for row in self.achievements
                        if fits(row[self.columns["progress"]])]
 
         self.cursor = 0
         self.show_row(0)
+
+        self.glide.snap(self.row)
+        self.cursor_at.snap(self.cursor)
+        self.scrollbar.follow(self.row, len(self.listed), self.visible,
+                              shown=self.glide.at)
 
     def rows_below(self):
         """Докуда доходит прокрутка списка"""
