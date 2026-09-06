@@ -539,22 +539,28 @@ if shares != {step}:
     problems.append(f"кнопки экрана двигают не по разу за кадр: {shares}, "
                     f"а за кадр набирается {step}")
 
-# Подложка под крестиком переливается вместе с ним. Считанная по яркости
-# чернил, она переключалась с белой на чёрную одним кадром: сам крестик
-# разгорался плавно, а под ним вспыхивала тёмная плашка.
+# Подсветка переливается, а не скачет. Меряем по кадру: пока место под мышью
+# разгорается, ни один его пиксель не меняется рывком.
+#
+# Так поймалась подложка под крестиком: сам он переливался в жёлтый плавно, а
+# подложку берут по яркости чернил, и на светлой теме, где крестик чёрный,
+# она переключалась с белой на чёрную одним кадром — скачок в полторы сотни.
 print()
-print("=== подложка крестика переливается ===")
+print("=== подсветка переливается, а не скачет ===")
 
-# Экран берём тот, где крестик тёмный: подложку под ним считают по яркости
-# чернил, и переключается она только на тёмном. На светлых экранах она
-# чёрная с обоих концов, и ловить там нечего — тёмный крестик у
-# расстановки на светлой теме
-placing = {}
+#: Больше этого за кадр не меняется ни один пиксель. Своё число: переключись
+#: что-нибудь разом, скачок был бы под две сотни, а самый резкий переезд —
+#: первый шаг с белого на жёлтый — даёт около сорока
+SMOOTH = 60
+
+#: Кадров разгорания и через сколько пикселей смотрим: подсветка садится за
+#: полтора десятка кадров, а рывок виден на любом пикселе
+STEPS, EVERY = 14, 3
 
 
-def catch_place():
-    """Расстановка, доведённая до кадра"""
-    frames = [0]
+def watch_place(theme):
+    """Расстановка на этой теме, доведённая до кадра"""
+    held, frames = {}, [0]
 
     def events():
         frames[0] += 1
@@ -567,69 +573,86 @@ def catch_place():
 
     class Probe(custom_map.Customization):
         def map_draw(self):
-            placing["page"] = self
+            held["page"] = self
             super().map_draw()
 
     try:
-        Probe(canvas, 200, path, True)
+        Probe(canvas, 200, path, theme)
     except (Done, SystemExit):
         pass
 
-    return placing["page"]
+    return held["page"]
 
 
-page = catch_place()
-cross = page.close_button.rect
-
-print(f"  крестик расстановки цвета {page.close_colour}")
-
-def crossing(steps):
-    """Кадры крестика, пока он разгорается: сам квадрат целиком.
-
-    Точку в нём не выбираем: подложка лежит под буквой и рамкой, а где
-    именно её видно — зависит от рисунка. Смотрим на весь квадрат и на то,
-    насколько сильно он меняется за кадр.
-    """
+def biggest_jump(page, spot, room):
+    """Наибольший скачок пикселя за кадр, пока место под мышью разгорается"""
     page.clock = Ticking(16)
-    page.light_close(AWAY)
-    for _ in range(SETTLE):
-        page.move_lit(16)
 
-    seen = []
-    page.light_close(cross.center)
-
-    for _ in range(steps):
+    def frame(where):
+        page.light_close(where)
+        page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=where, rel=(0, 0),
+                                       buttons=(0, 0, 0)))
         page.move_lit(16)
         canvas.fill((0, 0, 0))
         page.paint()
-        seen.append(canvas.subsurface(cross).copy())
 
-    return seen
+        return canvas.subsurface(room).copy()
+
+    for _ in range(SETTLE):
+        frame(AWAY)
+
+    seen = [frame(spot) for _ in range(STEPS)]
+    worst = 0
+
+    for was, now in zip(seen, seen[1:]):
+        for x in range(0, room.width, EVERY):
+            for y in range(0, room.height, EVERY):
+                worst = max(worst, max(abs(a - b) for a, b in
+                                       zip(was.get_at((x, y))[:3],
+                                           now.get_at((x, y))[:3])))
+
+    return worst
 
 
-def widest_jump(was, now):
-    """Насколько сильнее всего изменился хоть один пиксель между кадрами"""
-    return max(max(abs(a - b) for a, b in zip(was.get_at((x, y))[:3],
-                                              now.get_at((x, y))[:3]))
-               for x in range(was.get_width()) for y in range(was.get_height()))
+lit = Settings(canvas, 200, path)
+lit.build()
+canvas.fill((0, 0, 0))
+lit.paint()
 
+first = lit.shown()[0]
+places = [("настройки, раздел", lit, lit.tabs[1]),
+          ("настройки, стрелка", lit, lit.arrows["right_" + first]),
+          ("настройки, кнопка", lit, lit.developers.rect),
+          ("настройки, крестик", lit, lit.close_button.rect)]
 
-# Кадров берём с запасом: считанная по чернилам подложка переключалась только
-# к концу разгорания, ближе к полной яркости
-frames = crossing(20)
-jumps = [widest_jump(was, now) for was, now in zip(frames, frames[1:])]
+board = Achievements(canvas, 200, path)
+board.build()
+canvas.fill((0, 0, 0))
+board.paint()
 
-print(f"  крестик разгорается за {len(frames)} кадров, "
-      f"наибольший скачок пикселя за кадр {max(jumps)}")
+places += [("достижения, вкладка", board, board.tabs[1]),
+           ("достижения, галочка полосы", board, board.scrollbar.down),
+           ("достижения, ползунок", board, board.scrollbar.thumb())]
 
-#: Больше этого за кадр не меняется ни один пиксель крестика. Своё число:
-#: переключись подложка с белой на чёрную, скачок был бы под две сотни
-STEADY = 60
+# Расстановка — на обеих темах: крестик и кубик там красят цветом темы, и
+# подложку под чёрным крестиком считают иначе, чем под белым
+for theme, what in ((True, "светлая"), (False, "тёмная")):
+    place = watch_place(theme)
+    places += [(f"расстановка ({what}), кубик", place,
+                place.shuffle_button.inflate(20, 20)),
+               (f"расстановка ({what}), крестик", place, place.close_button.rect)]
 
-if not any(jumps):
-    problems.append("крестик не разгорается вовсе — проверять нечего")
-if max(jumps) > STEADY:
-    problems.append(f"крестик скачет на {max(jumps)} за кадр — подложка "
-                    f"переключается разом, а не переливается")
+for name, page, room in places:
+    jump = biggest_jump(page, room.center, room)
+    print(f"  {name}: наибольший скачок за кадр {jump}")
+
+    if not jump:
+        # Кадры разгорания одинаковы: подсветка встала на место первым же
+        # из них, то есть переключилась разом
+        problems.append(f"{name}: за кадры разгорания кадр не поменялся — "
+                        f"подсветка встаёт разом")
+    elif jump > SMOOTH:
+        problems.append(f"{name}: скачок {jump} за кадр — подсветка "
+                        f"переключается разом, а не переливается")
 
 sys.exit(report("указатель на нажимаемом", problems))
