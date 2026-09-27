@@ -8,9 +8,27 @@
 import os
 import sys
 import tempfile
+import webbrowser
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+
+#: Ссылки, которые игра открыла бы в браузере, — вместо самого браузера.
+#:
+#: Значки в титрах открывают страницы, и проверкам до них дотянуться легко:
+#: фаззер за прогон кликает по титрам сотни раз. Заглушку ставили себе лишь
+#: две проверки из всех, и у того, кто их гонял, браузер открывал вкладку за
+#: вкладкой. Ставим её здесь — стенд импортирует каждая проверка, — а те, кому
+#: важно, что ссылку позвали, смотрят в этот список или ставят свою.
+opened_links = []
+
+
+def _no_browser(url, *args, **kwargs):
+    opened_links.append(url)
+    return True
+
+
+webbrowser.open = webbrowser.open_new = webbrowser.open_new_tab = _no_browser
 
 import pygame
 
@@ -141,6 +159,32 @@ def make_menu(canvas, fps, path):
     from data.python.menu import Menu
 
     return Menu(canvas, fps, path, "Игрок", offline=True)
+
+
+def click_events(spot, button=1):
+    """Нажатие и отпускание на одном месте — как жмут кнопку на самом деле.
+
+    Кнопки срабатывают по отпусканию, а не по нажатию, поэтому одного
+    нажатия проверке мало: им кнопка только заряжается и щёлкает.
+    """
+    # Место дают как придётся: точкой, прямоугольником, кнопкой или спрайтом
+    spot = getattr(spot, "rect", spot)
+    place = getattr(spot, "center", spot)
+
+    return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button, pos=place),
+            pygame.event.Event(pygame.MOUSEBUTTONUP, button=button, pos=place)]
+
+
+def click(page, spot, button=1):
+    """Нажать и отпустить мышь на этом месте, отдав события экрану.
+
+    Для проверок, которые зовут handle() сами, без цикла кадра. Заряженное
+    место цикл гасит на отпускании — здесь это делаем мы.
+    """
+    for event in click_events(spot, button):
+        page.handle(event)
+        if event.type == pygame.MOUSEBUTTONUP:
+            page.armed = None
 
 
 def hottest(before, after, rect):

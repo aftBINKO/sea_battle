@@ -326,29 +326,18 @@ def design_size(path_config=None):
     return _view
 
 
-#: Пока идёт партия, ширина холста не меняется. Поле и корабли — это
-#: две сотни спрайтов с координатами в пикселях и с состоянием, которое
-#: по одной раскладке не восстановить; пересобрать их посреди боя нельзя.
-#: Окно тянуть при этом можно — картинка просто масштабируется, а по краям
-#: остаются поля, как раньше было везде.
-_locked = False
+def screen_mode():
+    """Режим, в котором открыто окно сейчас: окно, безрамочное, полный экран.
 
-
-def lock_view(locked=True):
-    """Запретить (или снова разрешить) холсту менять ширину за окном"""
-    global _locked
-
-    _locked = locked
-    if not locked:
-        _fit_view()
+    Спрашивает экран настроек: F11 меняет режим мимо него, а строка «Режим
+    экрана» показывала бы прежнее.
+    """
+    return _screenmode
 
 
 def _fit_view():
     """Пересчитать используемую ширину холста под текущее окно"""
     global _view
-
-    if _locked:
-        return _view
 
     window_width, window_height = _window.get_size()
 
@@ -510,12 +499,51 @@ def create_window(path):
     desktops = pygame.display.get_desktop_sizes()
     height = max(design_height(_window.get_height()),
                  *(design_height(desktop[1]) for desktop in desktops or [(0, 0)]))
-    _canvas = pygame.Surface((round(height * MAX_ASPECT), height))
+
+    # Холст только растёт, но не пересоздаётся под меньший размер: на него
+    # ссылается каждый открытый экран, и новая поверхность оставила бы их
+    # рисовать в никуда. Пока окно пересоздавали лишь между экранами, это
+    # сходило с рук; по F11 режим меняют на ходу, посреди партии.
+    #
+    # Лишнее ничему не мешает: холст и заводят с запасом, а _fit_view берёт
+    # от него ровно столько, сколько нужно окну.
+    room = (round(height * MAX_ASPECT), height)
+    if _canvas is None:
+        _canvas = pygame.Surface(room)
+    elif _canvas.get_width() < room[0] or _canvas.get_height() < room[1]:
+        _canvas = pygame.Surface((max(room[0], _canvas.get_width()),
+                                  max(room[1], _canvas.get_height())))
     _smooth = get_setting(path_config, "smoothing", True)
     _fps = int(fps)
     _fit_view()
 
     return _canvas, _fps
+
+
+def toggle_fullscreen():
+    """Полный экран по F11 — и обратно в окно.
+
+    Из полного экрана уходим в оконный, из любого другого — в полный, тем
+    разрешением, что выставлено в настройках: своего разрешения у F11 нет,
+    иначе игра помнила бы про экран две разные вещи.
+
+    Режим пишем в настройки, а не держим до перезапуска: иначе на экране
+    настроек стояло бы одно, а на мониторе было другое.
+
+    Возвращает, вышло ли переключить: до создания окна переключать нечего.
+    """
+    if _path_config is None or _window is None:
+        return False
+
+    ahead = "window" if _screenmode == "fullscreen" else "fullscreen"
+    set_values(_path_config, {"screenmode": ahead})
+
+    # Тем же путём, что и «Применить»: окно пересоздаётся по настройкам, а
+    # холст при этом остаётся прежней поверхностью — экраны рисуют в него же
+    # и подхватят новый размер, как подхватывают растянутое мышью окно
+    create_window(os.path.dirname(_path_config))
+
+    return True
 
 
 def window_size():
@@ -635,6 +663,14 @@ def get_events():
             _focused = True
         elif event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
             _focused = False
+
+        # Полный экран по F11 — на любом экране игры. Ловим здесь, а не в
+        # самих экранах: их полтора десятка, и каждому пришлось бы объяснять
+        # одно и то же, а забывший об этом экран стал бы единственным, где
+        # клавиша молчит.
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+            toggle_fullscreen()
+            continue
 
         if event.type == pygame.VIDEORESIZE:
             width, height = fit_window_size(event.w, event.h)

@@ -7,11 +7,13 @@
 Заодно смотрим, что корабль берут с поля одной левой кнопкой: пока проверяли
 просто нажатие, его снимали и правой, и колесом мыши.
 """
+import os
 import random
 import sys
 import time
 
-from harness import TICK, Done, Ticking, report, resize, set_events, start
+from harness import (TICK, Done, Ticking, click_events, report, resize,
+                     set_events, start)
 
 import pygame
 
@@ -19,9 +21,15 @@ from data.python import window
 from data.python import draw as drawing
 from data.python import custom_map, play
 from data.python.custom_map import SHIP_TOO_CLOSE
+from data.python.saves import set_values
 from data.python.draw import (mark_glyph, BOARD_BORDER, CELL_POINTED, HIGHLIGHT,
-                              MARK_BOT,
-                              MARK_HIT, MARK_INSET)
+                              hit_mark, GREEN_ON_DARK, MARK_RED, MARK_INSET)
+
+#: Отметки на тёмной теме — на ней здесь и заводят бои. Плитка попадания бота
+#: цвета корпусов, а те идут за темой, значит зелёный тут чистый; плитка
+#: попадания игрока красная, и крест на ней цвета поля, то есть чёрный
+MARK_BOT = (GREEN_ON_DARK, MARK_RED)
+MARK_HIT = hit_mark((0, 0, 0))
 
 path, canvas = start()
 problems = []
@@ -428,8 +436,7 @@ def die_events():
 
     if step == 0:
         game.clock = Ticking(TICK)
-        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN,
-                                   pos=game.shuffle_button.center, button=1)]
+        return click_events(game.shuffle_button)
 
     if 1 <= step <= 6:
         rolled.append(die_box(game))
@@ -519,8 +526,7 @@ def shuffle_events():
 
     if step == WARM:
         game.clock = Ticking(TICK)
-        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN,
-                                   pos=game.shuffle_button.center, button=1)]
+        return click_events(game.shuffle_button)
 
     if WARM < step <= WARM + FLYING:
         flight.append(board_mark(game))
@@ -587,8 +593,6 @@ if arrived != at_once:
 print()
 print("=== корабль на весу доворачивается ===")
 
-GREEN = (0, 255, 0)
-
 #: Голова корабля — клетка, которую поворот оставляет на месте
 HEAD = "голова"
 
@@ -607,7 +611,7 @@ def green_trace(game):
     """
     spots = [(x, y) for x in range(game.board_area.left, game.board_area.right, 2)
              for y in range(game.board_area.top, game.board_area.bottom, 2)
-             if tuple(canvas.get_at((x, y))[:3]) == GREEN]
+             if tuple(canvas.get_at((x, y))[:3]) == game.green]
 
     if not spots:
         return None
@@ -659,7 +663,7 @@ def spin_events():
         # Голова стоит на месте весь доворот — значит, корабль накрывает
         # её на каждом кадре. Крутись он вокруг своей середины, тело
         # уходило бы от головы прочь и возвращалось с другой стороны
-        heads.append(tuple(canvas.get_at(held["ship"].pivot())[:3]) == GREEN)
+        heads.append(tuple(canvas.get_at(held["ship"].pivot())[:3]) == game.green)
         return []
 
     if step == WARM + 8:
@@ -850,7 +854,29 @@ def aim_events():
                      middle(game, (3, 4)),
                      sum(1 for one in game.placement.ship_group if one.crossed))
 
+    # Однопалубный за край не свесить — он в одну клетку. Берём трёхпалубный
+    # и уводим его за правый край: часть секций клеток не найдёт, поставить
+    # его туда нельзя, и тень обязана краснеть
     if step == 10:
+        return [pygame.event.Event(pygame.MOUSEBUTTONUP, button=1,
+                                   pos=game.layout.cell_rect(8, 8).center)]
+
+    if step == 11:
+        three = next(one for one in game.placement.ship_group
+                     if one.length == 3 and not one.installed_map)
+        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=three.rect.center)]
+
+    if step == 12:
+        return [pygame.event.Event(pygame.MOUSEMOTION,
+                                   pos=game.layout.cell_rect(9, 1).center,
+                                   rel=(0, 0), buttons=(1, 0, 0))]
+
+    if step == 13:
+        aim["за краем"] = (game.placement.aim, edge(game, (9, 1)),
+                           len(game.placement.aimed))
+
+    if step == 14:
         raise Done
 
     return []
@@ -870,7 +896,12 @@ for name in ("вода", "борт", "корпус"):
     print(f"  {name}: прицел {got[0] if got else '—'}, клетка {got[1] if got else '—'}, "
           f"корпус {got[2] if got else '—'}, красных корпусов {got[3] if got else '—'}")
 
-WATER, HULL = (255, 255, 255), (0, 255, 0)
+over = aim.get("за краем")
+print(f"  за краем: прицел {over[0] if over else '—'}, клетка "
+      f"{over[1] if over else '—'}, клеток под кораблём {over[2] if over else '—'}")
+
+#: Вода и корпус на светлой теме — на ней и стоят эти бои
+WATER, HULL = (255, 255, 255), drawing.GREEN_ON_LIGHT
 
 if aim.get("стоит на") != [(3, 4), (4, 4), (5, 4), (6, 4)]:
     problems.append(f"четырёхпалубный встал не туда: {aim.get('стоит на')} — "
@@ -891,6 +922,17 @@ else:
         if aim[name][2:] != (HULL, 0):
             problems.append(f"{name}: корпус {aim[name][2]} при {aim[name][3]} красных, "
                             f"а краснеть ему не с чего")
+
+    # Свесившийся за край: клетки нашлись не под всеми секциями, и тень такая
+    # же красная, как у всякого места, куда корабль не встанет
+    if over is None:
+        problems.append("корабль за край не заводился — проверять нечего")
+    else:
+        if over[2] >= 3:
+            problems.append(f"корабль не свесился за край: клеток под ним "
+                            f"{over[2]} из трёх — проверка прошла вхолостую")
+        elif over[:2] != ("мимо", SHIP_TOO_CLOSE):
+            problems.append(f"за краем поля тень {over[:2]}, а ждали красную")
 
 
 # --- экран не пересобирается сам по себе -----------------------------------
@@ -987,8 +1029,7 @@ for name, shuffled in (("полный флот", True), ("неполный фл�
         if frame[0] == 1 and shuffled:
             return [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE)]
         if frame[0] == 2:
-            return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
-                                       pos=holder["self"].go.rect.center)]
+            return click_events(holder["self"].go)
         if frame[0] > 6:
             raise Done
 
@@ -1091,7 +1132,7 @@ class Battle(play.PlayWithBot):
                 drawn["игрок"] += 1
                 drawn["размеры"].add(cell.image.get_width())
                 drawn["клетки"].add(cell.size - 1)
-                if not same_as_drawn(cell, MARK_HIT):
+                if not same_as_drawn(cell, MARK_HIT, MARK_INSET):
                     drawn["не свои"].add("попадание игрока")
 
         for mark in self.battle.bot_hit_group:
@@ -1299,7 +1340,8 @@ def solid_events():
             line = [canvas.get_at((middle, y))[:3] for y in range(body.top + 2, body.bottom - 2)]
 
         solid["палуб"] = len(longest)
-        solid["дырок"] = sum(1 for colour in line if tuple(colour) != (0, 255, 0))
+        solid["дырок"] = sum(1 for colour in line
+                             if tuple(colour) != game.battle.green)
         solid["точек"] = len(line)
 
         # Стреляем в ту же клетку: обстрелянную курсор красить не должен —
@@ -1926,5 +1968,195 @@ print(f"  первая: ход {first.turn}, выстрелов {len(first.open_
       f"выстрелов {len(second.open_cell_player)}, отметок {len(second.bot_hit_group)} — "
       f"{'не пересекаются' if not separate else '; '.join(separate)}")
 problems.extend(separate)
+
+# --- корабль в руке переживает пересборку -----------------------------------
+
+# Пересборка заводит флот заново, и корабль из руки уходил в панель: игрок
+# оставался с пустой рукой, не отпустив кнопки. Мышью такое было не устроить —
+# окно тянут той же мышью, которой держат корабль, — а F11 переключает экран
+# одной клавишей.
+print()
+print("=== корабль в руке переживает пересборку ===")
+
+
+def dragged(how, turned):
+    """Взять корабль, пересобрать экран и попробовать его поставить"""
+    set_values(os.path.join(path, "config.json"),
+               {"screenmode": "window", "screensize": "1280x720"})
+    window.create_window(path)
+    resize(1366)  # своя ширина: иначе пересборка мышью ниже могла не случиться
+
+    held, step, seen = {}, [0], {}
+
+    def events():
+        step[0] += 1
+        game = held.get("page")
+        if game is None:
+            return []
+
+        if step[0] == 3:
+            # Берём двухпалубный, а не самый длинный: тот стоит в списке
+            # первым, и рука, взявшая «любой свободный», досталась бы тому же
+            # кораблю — подмену длины так было бы не заметить
+            ship = next(one for one in game.placement.ship_group if one.length == 2)
+            return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                       pos=ship.rect.center)]
+
+        if step[0] == 4:
+            spot = game.layout.cell_rect(3, 4)
+            out = [pygame.event.Event(pygame.MOUSEMOTION, pos=spot.center,
+                                      rel=(0, 0), buttons=(1, 0, 0))]
+            if turned:
+                out.append(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_SPACE))
+
+            return out
+
+        if step[0] == 5:
+            hands = [one for one in game.placement.ship_group if one.hover]
+            seen["до"] = (len(hands), hands[0].flip, hands[0].length)
+            seen["вёрстка"] = (game.width, game.height)
+
+            # Указатель стоит там, где корабль: рука ищет его у системы
+            pygame.mouse.set_pos(game.layout.cell_rect(3, 4).center)
+
+            if how == "клавишей":
+                window.toggle_fullscreen()
+            else:
+                resize(1024)
+
+            return []
+
+        if step[0] == 6:
+            hands = [one for one in game.placement.ship_group if one.hover]
+            seen["после"] = (len(hands), hands[0].flip if hands else None,
+                             hands[0].length if hands else None)
+
+            # Доворота в полёте нет: корабль был повёрнут ещё до
+            # пересборки, и крутиться у игрока на глазах ему не с чего.
+            # Место при этом не меряем — корабль в руке идёт за мышью без
+            # переезда, и оно совпадает всегда
+            if hands:
+                seen["крутится"] = hands[0].spin.at
+
+            seen["пересобрано"] = (game.width, game.height) != seen["вёрстка"]
+            spot = game.layout.cell_rect(3, 4)
+
+            return [pygame.event.Event(pygame.MOUSEMOTION, pos=spot.center,
+                                       rel=(0, 0), buttons=(1, 0, 0))]
+
+        if step[0] == 7:
+            spot = game.layout.cell_rect(3, 4)
+
+            return [pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=spot.center)]
+
+        if step[0] == 9:
+            seen["поставлено"] = game.placement.placed_count
+            raise Done
+
+        return []
+
+    set_events(events, "custom_map")
+
+    class Probe(custom_map.Customization):
+        def paint(self):
+            held["page"] = self
+            super().paint()
+
+    try:
+        Probe(canvas, 200, path, True)
+    except (Done, SystemExit):
+        pass
+
+    return seen
+
+
+for how in ("мышью", "клавишей"):
+    for turned in (False, True):
+        seen = dragged(how, turned)
+        what = "повёрнутый" if turned else "лёжа"
+
+        print(f"  {how}, {what}: в руке было {seen['до'][0]}, стало "
+              f"{seen['после'][0]}; поворот {seen['до'][1]} -> {seen['после'][1]}; "
+              f"поставлено {seen['поставлено']}")
+
+        # Если экран не пересобрался, проверять нечего: мы смотрели бы на
+        # тот же самый корабль, который никто и не трогал
+        if not seen["пересобрано"]:
+            problems.append(f"пересборка {how} ({what}): экран не пересобрался "
+                            f"— проверка прошла вхолостую")
+
+        if seen["после"][0] != 1:
+            problems.append(f"пересборка {how} ({what}): корабль выпал из руки")
+        elif seen["после"][1:] != seen["до"][1:]:
+            problems.append(f"пересборка {how} ({what}): в руке оказался другой "
+                            f"корабль — было {seen['до'][1:]}, стало {seen['после'][1:]}")
+        if seen.get("крутится"):
+            problems.append(f"пересборка {how} ({what}): корабль в руке "
+                            f"доворачивается на {seen['крутится']:.2f} — "
+                            f"поворот показывают заново, хотя он давно сделан")
+        if seen["поставлено"] != 1:
+            problems.append(f"пересборка {how} ({what}): корабль после неё не "
+                            f"ставится — расставлено {seen['поставлено']}")
+
+# --- отметки одного размера -------------------------------------------------
+
+# Своё попадание и чужое стоят на одном экране рядом, и крест у них обязан
+# быть один. Своя отметка рисовалась в плитку на 11 пикселей меньше клетки, а
+# чужая — в клетку целиком крестом от угла до угла: два креста разного
+# размера читались как разные знаки.
+#
+# Обе берём тем же путём, каким их ставит игра: свою заводит HitMark, чужую
+# клетка на выстреле. Считать по mark_glyph самим было бы проверкой самой
+# себя — разошлись-то не рисунки, а места, откуда их зовут.
+print()
+print("=== крест один на обоих полях ===")
+
+
+def cross_box(image, tile):
+    """Габарит креста и толщина пера: всё, что на плитке не её заливкой"""
+    spots = [(x, y) for x in range(image.get_width())
+             for y in range(image.get_height())
+             if tuple(image.get_at((x, y))[:3]) != tuple(tile)
+             and image.get_at((x, y))[3] > 200]
+
+    if not spots:
+        return None, 0
+
+    left, right = min(x for x, _y in spots), max(x for x, _y in spots)
+    top, bottom = min(y for _x, y in spots), max(y for _x, y in spots)
+    middle = (top + bottom) // 2
+
+    return ((right - left + 1, bottom - top + 1),
+            sum(1 for _x, y in spots if y == middle))
+
+
+#: Клетки, на которых сверяем: поле подстраивается под окно, и мелкая клетка
+#: с крупной округляются по-разному
+MARK_CELLS = (34, 46, 70)
+
+for cell_size in MARK_CELLS:
+    for theme, what in ((True, "светлая"), (False, "тёмная")):
+        battle = play.Battle(drawing.green_for(theme), drawing.cross_for(theme))
+        field = (255, 255, 255) if theme else (0, 0, 0)
+
+        mine = cross_box(play.HitMark(battle, (0, 0), cell_size, 0, 0).image,
+                         battle.green)
+
+        cell = play.Cell(battle, (0, 0), cell_size, 0, 0, field)
+        cell.update([[1] * 10 for _ in range(10)],
+                    pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                       pos=cell.rect.center))
+        if cell.pending is not None:
+            cell.land()
+
+        theirs = cross_box(cell.image, drawing.MARK_RED)
+
+        print(f"  клетка {cell_size}, {what} тема: свой крест {mine[0]} пером "
+              f"{mine[1]}, чужой {theirs[0]} пером {theirs[1]}")
+
+        if mine != theirs:
+            problems.append(f"клетка {cell_size}, {what} тема: свой крест "
+                            f"{mine[0]} пером {mine[1]}, а чужой {theirs[0]} "
+                            f"пером {theirs[1]}")
 
 sys.exit(report("пересборка поля", problems))

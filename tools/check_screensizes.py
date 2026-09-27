@@ -10,7 +10,7 @@
 import os
 import sys
 
-from harness import report, start
+from harness import click_events, report, start
 
 import pygame
 
@@ -429,8 +429,8 @@ kept = (get_setting(config, window.WINDOW_SIZE_KEY, "нет"),
 
 danger = settings_module.Settings(canvas, 200, path)
 danger.build()
-danger.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=3,
-                                 pos=danger.recovery_settings.rect.center))
+for event in click_events(danger.recovery_settings, button=3):
+    danger.handle(event)
 
 after = get_values(config, "screenmode", "screensize", "theme")
 left = (get_setting(config, window.WINDOW_SIZE_KEY, "нет"),
@@ -444,5 +444,70 @@ if left != ("нет", "нет"):
     problems.append(f"после кнопки окно осталось записанным как {left}")
 if after[2] != SETTING_VALUES["theme"][1]:
     problems.append(f"после кнопки тема {after[2]}, а настройки должны быть эталонными")
+
+# --- полный экран по F11 ----------------------------------------------------
+
+# F11 уводит в полный экран и обратно в окно. Ловится клавиша в get_events —
+# там же, где переводятся координаты мыши, — поэтому проверяем не сам
+# переключатель, а настоящий путь: кладём событие в очередь и спрашиваем
+# события так, как их спрашивает каждый экран.
+print()
+print("=== F11 уводит в полный экран и обратно ===")
+
+#: Разрешение, выставленное в настройках: в полный экран уходят именно им
+FULL_SIZE = "1280x720"
+
+set_values(config, {"screenmode": "window", "screensize": FULL_SIZE})
+canvas, _fps = window.create_window(path)
+held = canvas
+
+
+def press_f11():
+    """Нажать F11 так, как её нажимает игрок: событием в очереди"""
+    pygame.event.clear()
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F11,
+                                         mod=0, unicode=""))
+    passed = window.get_events()
+
+    return get_values(config, "screenmode")[0], passed
+
+
+ways = []
+for step, wanted in (("из окна", "fullscreen"),
+                     ("из полного экрана", "window")):
+    mode, passed = press_f11()
+    ways.append((step, mode, len(passed), window._window.get_size()))
+
+    print(f"  {step}: режим {mode}, окно {window._window.get_size()}, "
+          f"до экрана дошло событий {len(passed)}")
+
+    if mode != wanted:
+        problems.append(f"F11 {step}: режим {mode}, ждали {wanted}")
+    if passed:
+        problems.append(f"F11 {step}: до экрана дошло {len(passed)} событий — "
+                        f"клавиша должна оставаться в get_events")
+
+    # Холст экранам отдан один раз, и подменять его нельзя: они рисуют в него
+    # из своих полей, а F11 жмут посреди партии
+    if window._canvas is not held:
+        problems.append(f"F11 {step}: холст подменили — открытые экраны "
+                        f"остались бы рисовать в прежнюю поверхность")
+
+# В полный экран уходим тем разрешением, что стоит в настройках. Если до
+# полного экрана дело не дошло вовсе, про это уже сказано выше — здесь молчим,
+# а не падаем на пустом списке
+full = next((size for _step, mode, _passed, size in ways if mode == "fullscreen"), None)
+if full is not None and full != tuple(map(int, FULL_SIZE.split("x"))):
+    problems.append(f"F11 открыл полный экран размером {full}, а в настройках "
+                    f"{FULL_SIZE}")
+
+# Из безрамочного — тоже в полный экран, а не обратно в окно
+set_values(config, {"screenmode": "noframe"})
+window.create_window(path)
+mode, _passed = press_f11()
+
+print(f"  из безрамочного: режим {mode}")
+if mode != "fullscreen":
+    problems.append(f"F11 из безрамочного: режим {mode}, ждали fullscreen")
 
 sys.exit(report("окно и разрешения", problems))

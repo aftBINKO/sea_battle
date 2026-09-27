@@ -7,7 +7,8 @@ from threading import Thread
 from . import storage
 from .screen import Screen
 from .window import terminate, present, get_events, design_size
-from .draw import (tuned, create_sprite, put_sprite, draw_panel, panel_rect, put_text, Glide,
+from .draw import (tuned, blit_text, create_sprite, put_sprite, draw_panel, panel_rect,
+                   put_text, Glide,
                    scroll_width, scrolled_row, Button, BUTTON_HEIGHT, BUTTON_WIDTH,
                    Scrollbar, Glow, ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
                    ROW_HEIGHT)
@@ -320,12 +321,17 @@ class Achievements(Screen):
 
         super().__init__(screen, fps)
 
-    def open_tab(self, index):
-        """Открыть вкладку: список другой, значит и место в нём другое"""
+    def open_tab(self, index, sound=True):
+        """Открыть вкладку: список другой, значит и место в нём другое.
+
+        Молча — когда щелчок уже прозвучал: по вкладке им отвечают на
+        нажатие, а открывается она по отпусканию мыши.
+        """
         if index == self.tab:
             return
 
-        self.sound.play()
+        if sound:
+            self.sound.play()
 
         # Уходящий список снимаем с холста до того, как сменится отбор: он
         # там нарисован прошлым кадром, а собрать его заново уже не из чего
@@ -576,28 +582,37 @@ class Achievements(Screen):
 
     def handle(self, event):
         """Титульная по кнопке, список — колесом, стрелками и полосой"""
-        if event.type == pygame.MOUSEBUTTONDOWN:
-            if event.button == 1 and self.title_page.hit(event.pos):
-                self.sound.play()
+        # Кнопка и вкладки срабатывают по отпусканию, полоса прокрутки — по
+        # нажатию: за ползунок берутся, чтобы вести, а не чтобы отпустить
+        if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+            if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                self.scrollbar.release()
+
+            if event.button != 1:
+                # Колесо не щёлкает: щелчок на каждый зубец стал бы треском
+                if event.type == pygame.MOUSEBUTTONDOWN and event.button in (4, 5):
+                    self.scroll(-1 if event.button == 4 else 1)
+
+                return
+
+            if self.clicked(event, self.title_page, sound=self.sound):
                 self.close("titles")
-            elif event.button == 1 and any(tab.collidepoint(event.pos) for tab in self.tabs):
-                self.open_tab(next(index for index, tab in enumerate(self.tabs)
-                                   if tab.collidepoint(event.pos)))
-            elif event.button == 1:
+                return
+
+            for index, tab in enumerate(self.tabs):
+                # Щёлкает вкладка, которая правда откроется: на своей же
+                # щелчок означал бы, что что-то произошло
+                if self.clicked(event, tab,
+                                sound=None if index == self.tab else self.sound):
+                    self.open_tab(index, sound=False)
+                    return
+
+            if event.type == pygame.MOUSEBUTTONDOWN:
                 row = self.scrollbar.press(event.pos)
                 if row is not None:
                     # Взявшись за ползунок, никуда не едем — но щёлкаем:
                     # игрок должен слышать, что взялся
                     self.sound.play() if row == self.row else self.step(row)
-
-            # Колесо не щёлкает: щелчок на каждый зубец превратился бы в треск
-            elif event.button == 4:
-                self.scroll(-1)
-            elif event.button == 5:
-                self.scroll(1)
-
-        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
-            self.scrollbar.release()
 
         elif event.type == pygame.MOUSEMOTION:
             self.title_page.track(event.pos)
@@ -747,12 +762,17 @@ class Achievements(Screen):
             y += self.row_step
 
         # Полоса вкладок: открытая белая и подчёркнута, закрытая серая, а под
-        # мышью — жёлтая. Ровно так же устроены разделы настроек
+        # мышью — жёлтая. Ровно так же устроены разделы настроек.
+        #
+        # С тенью: подложка приглушает фотографию вдвое, а на светлом её
+        # месте — золото кубка — приглушённое остаётся серым в те же
+        # полтона, что и закрытая вкладка. Она пропадала там начисто, да и
+        # белой открытой оставалось немногим больше.
         for index, (rect, (title, _fits)) in enumerate(zip(self.tabs, TABS)):
             colour = (255, 255, 255) if index == self.tab else \
                 self.glow.colour(index, (128, 128, 128))
-            caption = get_font(custom_font(1), TABS_TEXT).render(title, True, colour)
-            self.screen.blit(caption, caption.get_rect(midleft=(rect.x, rect.centery)))
+            blit_text(self.screen, get_font(custom_font(1), TABS_TEXT), title,
+                      (rect.x, rect.centery), colour, anchor="midleft")
 
             if index == self.tab:
                 pygame.draw.line(self.screen, colour, (rect.x, rect.bottom - 6),
@@ -760,10 +780,10 @@ class Achievements(Screen):
 
         # Пустая вкладка выглядела бы поломкой: список есть, а в нём ничего
         if not self.listed:
-            empty = get_font(custom_font(1), 40).render(TABS_EMPTY, True, (128, 128, 128))
-            self.screen.blit(empty, empty.get_rect(
-                center=(self.content_x + self.content_width // 2,
-                        (self.list_top + self.list_bottom) // 2)))
+            blit_text(self.screen, get_font(custom_font(1), 40), TABS_EMPTY,
+                      (self.content_x + self.content_width // 2,
+                       (self.list_top + self.list_bottom) // 2),
+                      (128, 128, 128), anchor="center")
 
         self.title_page.paint(self.screen)
 
@@ -1117,19 +1137,20 @@ class Titles(Screen):
                 button.track(event.pos)
             return
 
-        if not (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1):
+        if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) \
+                or event.button != 1:
             return
 
+        # Кнопки карточек срабатывают по отпусканию: титул надевают нарочно,
+        # и промахнувшееся нажатие можно увести с кнопки
         for button, number in self.apply_buttons.items():
-            if button.hit(event.pos):
-                self.sound.play()
+            if self.clicked(event, button, sound=self.sound):
                 set_statistic(self.path_statistic, number, key="title", add=False)
                 self.close("replay")
                 return
 
         for button in self.remove_buttons:
-            if button.hit(event.pos):
-                self.sound.play()
+            if self.clicked(event, button, sound=self.sound):
                 set_statistic(self.path_statistic, "not", key="title", add=False)
                 self.close("replay")
                 return

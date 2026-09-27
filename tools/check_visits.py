@@ -6,7 +6,8 @@
 import os
 import sys
 
-from harness import SCREENS, Done, report, resize, set_events, start
+from harness import (SCREENS, Done, click_events, report, resize, set_events,
+                     start)
 
 import pygame
 
@@ -125,8 +126,9 @@ def link_events():
         return []
 
     clicked[0] = True
-    return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
-                               pos=holder["page"].thank.rect.center)]
+
+    # Нажатием и отпусканием разом: значок срабатывает по отпусканию
+    return click_events(holder["page"].thank)
 
 
 set_events(link_events, "settings")

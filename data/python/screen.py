@@ -10,7 +10,7 @@ import os
 import pygame
 
 from .window import terminate, present, get_events, design_size, mouse_spot
-from .assets import get_sound
+from .assets import get_sound, play_sound
 from .draw import close_mark, contrast, put_sprite, Button, Glow, HIGHLIGHT
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
@@ -39,6 +39,21 @@ REPEAT_RATE = 55
 #: экранах. Расстановка и бой держали его выше и правее — из экрана в экран
 #: он прыгал, и мимо него промахивались.
 CLOSE_OFFSET = (100, 50)
+
+
+def click_with(sound):
+    """Щёлкнуть тем, что дали: готовым звуком или файлом по пути.
+
+    Экраны держат щелчки по-разному — у каркаса это Sound из кэша, у
+    расстановки и боя путь к ogg, — а звонить в них приходится из одного
+    места. Разбираться, что именно дали, лучше здесь, чем на каждом вызове.
+
+    None — молчим: так говорят «нажатие ни к чему не приведёт».
+    """
+    if sound is None:
+        return
+
+    play_sound(sound) if isinstance(sound, str) else sound.play()
 
 
 class HeldQuiet:
@@ -95,6 +110,11 @@ class Screen:
 
         #: Разбирается ли сейчас повтор удержания. По нему молчит щелчок.
         self.repeating = False
+
+        #: Место, на котором сейчас держат мышь. Кнопки срабатывают по
+        #: отпусканию, и заряженное нажатием место ждёт здесь, пока мышь не
+        #: отпустят: отпустили на нём же — сработало, увели — передумали.
+        self.armed = None
 
         # Звук держим объектом: раньше каждый экран заводил свой, а иные
         # читали ogg заново на каждый клик. Из кэша — там ему заодно ставят
@@ -155,6 +175,55 @@ class Screen:
             seen.update((id(button), button) for button in found)
 
         return seen.values()
+
+    @staticmethod
+    def spot_hit(spot, position):
+        """Попадает ли точка в место: кнопку, спрайт или прямоугольник.
+
+        Кнопку спрашиваем её же способом: погашенная мышь не ловит. Экран
+        может дать вместо кнопки её прямоугольник — тогда попадание считают
+        без оглядки на то, зажжена она или нет. Так сделано у «Применить»:
+        она гаснет только на вид, а вхолостую нажатие отсекает сам confirm.
+        """
+        if isinstance(spot, Button):
+            return spot.hit(position)
+
+        rect = getattr(spot, "rect", spot)
+
+        return bool(rect.collidepoint(position))
+
+    def clicked(self, event, spot, sound=None, button=1):
+        """Сработало ли нажатие на этом месте. Считаем по отпусканию мыши.
+
+        Нажатие только заряжает место и щёлкает — ответ слышен сразу, как и
+        раньше, — а само действие проходит, когда мышь отпустят там же, где
+        нажали. Уведя её с кнопки, нажатие берут назад: так ведут себя
+        кнопки везде, и промах по «Начать новую игру» перестал быть
+        приговором.
+
+        Звук даёт зовущий, и даёт его только тогда, когда нажатие правда к
+        чему-то приведёт: щелчок означает, что что-то произошло. Тем же
+        правилом молчит упор у стрелок и закрытая кнопка карусели.
+
+        Стрелки, которые листают, пока их держат, сюда не идут: они и
+        должны работать нажатием, иначе повтор нечему было бы начинать.
+        """
+        if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) \
+                or event.button != button:
+            return False
+
+        if not self.spot_hit(spot, event.pos):
+            return False
+
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            self.armed = spot
+            click_with(sound)
+            return False
+
+        # Сверяем сам объект, а не его вид: экран мог пересобраться прямо
+        # под держащей мышью — растянули окно, сменилась вкладка, — и
+        # начатое нажатие относится к местам, которых уже нет
+        return self.armed is spot
 
     def follow_pointer(self):
         """Спросить указатель самим — экран только что открыли.
@@ -300,21 +369,31 @@ class Screen:
 
     # --- каркас ----------------------------------------------------------
 
+    def close_sound(self):
+        """Чем крестик отвечает на нажатие; им же выходят с клавиши.
+
+        У расстановки это свой щелчок, у боя и завершения — подтверждение:
+        уйти оттуда решают, а не щёлкают мимоходом.
+        """
+        return self.sound
+
     def closes(self, event):
         """Закрывает ли экран это событие: крестик или клавиша выхода"""
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            return (self.close_button is not None
-                    and bool(self.close_button.rect.collidepoint(event.pos)))
+        if self.close_button is not None and self.clicked(
+                event, self.close_button, sound=self.close_sound()):
+            return True
 
         return event.type == pygame.KEYDOWN and event.key in self.close_keys
 
     def on_close(self, event):
-        """Что сделать перед выходом. По умолчанию — щёлкнуть.
+        """Что сделать перед выходом.
 
-        Крючок нужен потому, что экраны расходятся: на титрах Esc всегда
-        выходил молча, а крестик щёлкал.
+        Крестик к этому времени уже прозвучал: щёлкает он на нажатии, а
+        закрывает по отпусканию. Здесь остаётся выход с клавиши — и то, что
+        экраны делают уходя: расстановка помечает, что флот бросили.
         """
-        self.sound.play()
+        if event.type == pygame.KEYDOWN:
+            click_with(self.close_sound())
 
     def menu(self):
         """Крутить экран, пока его не закроют; вернуть self.outcome.
@@ -329,6 +408,10 @@ class Screen:
         # в настройки, они открывались снова и снова.
         self.outcome = None
         self.done = False
+
+        # Тем же объектом открывают и второй раз: заряженное место с
+        # прошлого захода сработало бы от первого же отпускания мыши
+        self.armed = None
 
         self.build()
         self.follow_pointer()
@@ -351,6 +434,13 @@ class Screen:
 
                 self.hold(event)
                 self.handle(event)
+
+                # Отпустили — заряженное место своё отслужило, чем бы дело
+                # ни кончилось. Иначе нажатие, которое передумали, осталось
+                # бы висеть и сработало от следующего отпускания мыши
+                if event.type == pygame.MOUSEBUTTONUP:
+                    self.armed = None
+
                 if self.done:
                     return self.outcome
 

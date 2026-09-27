@@ -13,8 +13,8 @@
 import os
 import sys
 
-from harness import (HEIGHTS, TICK, WIDTHS, Done, Ticking, hottest, report,
-                     resize, set_events, start)
+from harness import (HEIGHTS, TICK, WIDTHS, Done, Ticking, click_events,
+                     hottest, report, resize, set_events, start)
 
 import pygame
 
@@ -179,7 +179,11 @@ def wheel(up, position):
 
 
 def click(position, button=1):
-    page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button, pos=position))
+    """Нажать и отпустить: кнопки и вкладки срабатывают по отпусканию"""
+    for event in click_events(position, button):
+        page.handle(event)
+        if event.type == pygame.MOUSEBUTTONUP:
+            page.armed = None
 
 
 # Колесо крутит молча: щелчок на каждый зубец складывался в треск, стоило
@@ -1046,5 +1050,95 @@ print(f"  без анимаций: {at_once}")
 if at_once != lively:
     problems.append(f"без анимаций кнопка загорается не сразу: {at_once}, "
                     f"а живая {lively}")
+
+# --- F11 мимо этого экрана --------------------------------------------------
+
+# F11 переключает полный экран на любом экране игры, в том числе на этом:
+# окно меняется, режим ложится в файл, а строка «Режим экрана» показывала бы
+# прежнее. Хуже того, «Применить» записало бы прежнее обратно — игра осталась
+# бы в полном экране с настройкой «окно».
+print()
+print("=== экран настроек идёт за F11 ===")
+
+from data.python import window as window_module  # noqa: E402
+from data.python.saves import get_values  # noqa: E402
+
+config = os.path.join(path, "config.json")
+set_values(config, {"screenmode": "window", "screensize": "1280x720"})
+canvas, _fps = window_module.create_window(path)
+
+page = Settings(canvas, 200, path)
+page.build()
+page.clock = Ticking(TICK)
+
+
+def hit_f11():
+    """Нажать F11 так, как её нажимает игрок, и дать экрану ход кадра"""
+    pygame.event.clear()
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_F11,
+                                         mod=0, unicode=""))
+    window_module.get_events()
+    page.move_lit(TICK)
+
+    return (get_values(config, "screenmode")[0], window_module.screen_mode(),
+            page.values_screenmode[page.value_screenmode])
+
+
+for step, wanted in (("первое F11", "fullscreen"), ("второе F11", "window")):
+    saved, opened, shown = hit_f11()
+
+    print(f"  {step}: в файле {saved}, окно {opened}, строка {shown}, "
+          f"разрешение спрашивают {page.chooses_size}")
+
+    if not saved == opened == shown == wanted:
+        problems.append(f"{step}: в файле {saved}, окно {opened}, строка "
+                        f"{shown}, а ждали везде {wanted}")
+
+    # «Применить» после F11 не загорается: применять нечего — режим уже и в
+    # окне, и в файле. Загоревшись, оно ещё и пересоздало бы окно впустую
+    if page.changed:
+        problems.append(f"{step}: «Применить» загорелось, хотя F11 уже "
+                        f"поставил режим и в окно, и в файл")
+
+    # От режима зависит, крутится ли строка разрешения: её спрашивают только
+    # в полноэкранном
+    if page.chooses_size != (wanted == "fullscreen"):
+        problems.append(f"{step}: разрешение "
+                        f"{'спрашивают' if page.chooses_size else 'не спрашивают'} "
+                        f"при режиме {wanted}")
+
+# Выбор в строке «Режим экрана» экран не перебивает. Игрок ставит там режим,
+# не нажимая «Применить»: окно пока прежнее, и экран, сверяющий строку с
+# окном, вернул бы её обратно в тот же кадр — выбрать режим стало бы нельзя
+picked = (page.value_screenmode + 1) % len(page.values_screenmode)
+page.value_screenmode = picked
+page.move_lit(TICK)
+
+print(f"  выбранный, но не применённый режим: строка "
+      f"{page.values_screenmode[page.value_screenmode]}, окно "
+      f"{window_module.screen_mode()}")
+
+if page.value_screenmode != picked:
+    problems.append(f"выбор режима перебит: ставили "
+                    f"{page.values_screenmode[picked]}, осталось "
+                    f"{page.values_screenmode[page.value_screenmode]}")
+
+page.value_screenmode = page.choice(page.values_screenmode,
+                                    window_module.screen_mode(),
+                                    page.values_screenmode[0])
+
+# Игрок нажал F11, потом покрутил громкость и применил: режим должен остаться
+# тем, что выбрала клавиша, а не вернуться прежним
+hit_f11()
+page.value_volume = (page.value_volume + 1) % len(page.values_volume)
+page.confirm(sound=False)
+
+after = get_values(config, "screenmode")[0]
+print(f"  F11, затем громкость и «Применить»: в файле {after}, "
+      f"окно {window_module.screen_mode()}")
+
+if after != window_module.screen_mode():
+    problems.append(f"после «Применить» в файле {after}, а окно "
+                    f"{window_module.screen_mode()} — настройка разошлась с игрой")
 
 sys.exit(report("экран настроек", problems))

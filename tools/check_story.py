@@ -16,7 +16,7 @@
 import os
 import sys
 
-from harness import Done, report, resize, set_events, start
+from harness import Done, click_events, report, resize, set_events, start
 
 import pygame
 
@@ -109,9 +109,9 @@ def press():
     if frame[0] > 40:
         raise Done
 
+    # Нажатием и отпусканием разом: кнопка срабатывает по отпусканию
     if frame[0] == 2 and "self" in held and aim[0] is not None:
-        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
-                                   pos=aim[0](held["self"]))]
+        return click_events(aim[0](held["self"]))
 
     return []
 

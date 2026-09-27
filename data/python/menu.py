@@ -346,12 +346,21 @@ class Menu(Screen):
         if stop is not None:
             self.n = stop
 
-    def choose(self):
-        """Нажали на кнопку в вырезе: уходим в выбранный режим"""
-        if self.n < len(self.actions) and self.actions[self.n] is None:
+    def picked(self):
+        """Открыт ли режим, стоящий в вырезе: закрытый не нажимается"""
+        return not (self.n < len(self.actions) and self.actions[self.n] is None)
+
+    def choose(self, sound=True):
+        """Нажали на кнопку в вырезе: уходим в выбранный режим.
+
+        Молча — когда подтверждение уже прозвучало: мышью его играют на
+        нажатии, а уходит игрок по отпусканию.
+        """
+        if not self.picked():
             return  # режим закрыт: кнопка погашена, и звучать нечему
 
-        play_sound(self.enter)
+        if sound:
+            play_sound(self.enter)
         if self.n == len(self.actions):
             terminate()  # последняя кнопка карусели — выход из игры
 
@@ -360,28 +369,34 @@ class Menu(Screen):
     def handle(self, event):
         """Карусель, титул в углу и выбор режима"""
         try:
-            if event.type == pygame.MOUSEBUTTONDOWN:
+            if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
+                # Кнопка в вырезе и значок титула срабатывают по отпусканию,
+                # стрелки карусели — нажатием: с него начинается повтор,
+                # пока стрелку держат
+                pressing = event.type == pygame.MOUSEBUTTONDOWN
+
                 if event.button == 1:
-                    if self.able(-1) and self.left_arrow.collidepoint(event.pos):
+                    if pressing and self.able(-1) \
+                            and self.left_arrow.collidepoint(event.pos):
                         self.sound.play()
                         self.turn(-1)
 
-                    elif self.able(1) and \
+                    elif pressing and self.able(1) and \
                             self.right_arrow.collidepoint(event.pos):
                         self.sound.play()
                         self.turn(1)
 
-                    elif self.title_sprite is not None and \
-                            self.title_sprite.rect.collidepoint(event.pos):
-                        self.sound.play()
+                    elif self.title_sprite is not None and self.clicked(
+                            event, self.title_sprite, sound=self.sound):
                         self.close("Titles")
 
-                    elif self.frame.collidepoint(event.pos):
-                        self.choose()
+                    elif self.clicked(event, self.frame,
+                                      sound=self.enter if self.picked() else None):
+                        self.choose(sound=False)
 
-                elif event.button == 4:
+                elif pressing and event.button == 4:
                     self.turn(-1)
-                elif event.button == 5:
+                elif pressing and event.button == 5:
                     self.turn(1)
 
             elif event.type == pygame.MOUSEMOTION:

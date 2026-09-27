@@ -4,8 +4,8 @@ import random
 import os
 
 from .window import terminate, present, get_events, design_size, mouse_spot
-from .draw import create_sprite, content_rect, BoardLayout, Button, die_glyph, \
-    CELL_POINTED, DIE_SIZE, Glide, Glow, HIGHLIGHT
+from .draw import create_sprite, content_rect, green_for, BoardLayout, Button, \
+    die_glyph, CELL_POINTED, DIE_SIZE, Glide, Glow, GREEN_ON_DARK, HIGHLIGHT
 from .assets import get_font, play_sound
 from .screen import Screen
 
@@ -19,7 +19,12 @@ class Placement:
     вернуть модуль в исходное состояние перед следующей партией.
     """
 
-    def __init__(self):
+    def __init__(self, green=GREEN_ON_DARK):
+        #: Цвет корпуса. Держит его расстановка: корабль спрашивает цвет у
+        #: неё, а темы сам не знает — заводят его и проверки, которым темы
+        #: выбирать не из чего
+        self.green = green
+
         self.cell_group = pg.sprite.Group()
         self.ship_group = pg.sprite.Group()
         self.reset()
@@ -36,7 +41,9 @@ class Placement:
         self.can_place = False
 
         #: Клетки под кораблём в руке и что под ним: "пусто" — встанет,
-        #: "рядом" — лёг бы вплотную к чужому борту, "занято" — накрыл корпус
+        #: "рядом" — лёг бы вплотную к чужому борту, "занято" — накрыл
+        #: корпус, "мимо" — свесился за край поля. Красная тень у всех, кроме
+        #: "пусто"; у "занято" тени нет вовсе — краснеет накрытый корабль
         self.aimed = set()
         self.aim = "пусто"
 
@@ -100,6 +107,13 @@ class Placement:
 
         if any(self.board[row][column] for column, row in self.aimed):
             self.aim = "занято"
+
+        # Свесился за край поля — клетки нашлись не под всеми секциями, и
+        # поставить его туда нельзя. Тень при этом краснеет, как и в любом
+        # другом таком случае: жёлтая обещала бы то, чего не будет.
+        elif len(self.aimed) != len(points or ()):
+            self.aim = "мимо"
+
         elif all(cell_free(self.board, column, row) for column, row in self.aimed):
             self.aim = "пусто"
         else:
@@ -256,6 +270,26 @@ SHIP_SEGMENT_GAP = 10
 #: Толщина обводки корабля под указателем — та же, что у рамки кнопки
 SHIP_POINTED = 3
 
+#: Тень обводят по краю тем же цветом вполсилы, и обводят вот зачем: тень
+#: заливает клетки целиком, а жёлтая на белом поле от него почти неотличима —
+#: по яркости разница в 1.45 раза. Красить саму тень темнее нельзя: она
+#: граничит с корпусом, и чем она темнее, тем ближе к нему — лучшее, что
+#: выходит при перекраске, это 2.3 в обе стороны. Край снимает вопрос:
+#: жёлтый остаётся жёлтым, цветом подсветки всей игры, а его половина
+#: отличается от белого поля в 5.33 раза.
+#:
+#: Одна доля годится на обе тени и обе темы: у красной половина даёт 10.95
+#: против белого поля, а на чёрном крае не нужно — там и сама тень видна.
+SHADOW_EDGE = 0.5
+
+#: Толщина обводки тени — та же, что у рамки кнопки и обводки корабля
+SHADOW_BORDER = SHIP_POINTED
+
+
+def dimmed(colour, share=SHADOW_EDGE):
+    """Тот же цвет вполсилы — им обводят тень"""
+    return tuple(round(one * share) for one in colour)
+
 #: На сколько градусов проворачивается кубик от нажатия. Пол-оборота: на
 #: полном обороте он читается как дрожание — пять точек стоят так, что через
 #: каждые девяносто градусов кубик выглядит прежним.
@@ -270,10 +304,6 @@ SHIP_TOO_CLOSE = (255, 0, 0)
 #: Корпус, который накрыл собой корабль в руке
 SHIP_CROSSED = (255, 0, 0, 255)
 
-
-
-#: Цвет кнопки «В бой» — снят с картинки, которую она заменила
-GO_COLOR = (0, 255, 0)
 
 
 def ship_width(size, length):
@@ -291,7 +321,7 @@ class Ship(pg.sprite.Sprite):
         # pg.transform.rotate заливает освободившиеся углы цветом самой
         # картинки — вместо поворота выходило растягивание в квадрат
         self.image = pg.Surface((ship_width(size, length), size), pg.SRCALPHA)
-        self.image.fill((0, 255, 0, 255))
+        self.image.fill((*placement.green, 255))
         self.rect = self.image.get_rect()
         self.rect.x = x
         self.rect.y = y
@@ -557,7 +587,11 @@ class Customization(Screen):
         else:
             self.t = (0, 0, 0), (255, 255, 255)
 
-        self.placement = Placement()
+        #: Зелёный этого экрана: корпуса, «В бой» и «Все на месте». На белом
+        #: фоне он другой — чистый зелёный на нём почти не виден
+        self.green = green_for(theme)
+
+        self.placement = Placement(self.green)
 
         # Крестик берёт цвет темы: белый на тёмной, чёрный на светлой
         self.close_colour = self.t[1]
@@ -618,16 +652,59 @@ class Customization(Screen):
         """
         placed = [ship.cells for ship in self.placement.ship_group if ship.installed_map]
 
+        # Корабль в руке пересборку не переживал: флот собирают заново, и
+        # новый его двойник ложится в панель — игрок оставался с пустой
+        # рукой, не отпустив кнопки. Мышью такое было не устроить (окно тянут
+        # той же мышью, которой держат корабль), а F11 переключает экран
+        # одной клавишей, и рука пустеет прямо посреди расстановки.
+        in_hand = next((ship for ship in self.placement.ship_group if ship.hover), None)
+        held = None if in_hand is None else (in_hand.length, in_hand.flip)
+
         self.measure()
         self.placement.reset()
         self.add_ship()
         self.add_cells()
         self.place_fleet(placed)
 
+        if held is not None:
+            self.take_in_hand(*held)
+
         if not hasattr(self, "go"):
             self.add_buttons()
 
         self.place_buttons()
+
+    def take_in_hand(self, length, flip):
+        """Вернуть в руку корабль такой же длины — после пересборки экрана.
+
+        Тот же самый корабль отдать нельзя: пересборка заводит флот заново.
+        Берём любой не поставленный такой же длины — они неразличимы, — и
+        кладём его серединой под указатель. Прежний захват не годится: он
+        считан в пикселях старой клетки, а та сменила размер вместе с окном.
+        """
+        ship = next((one for one in self.placement.ship_group
+                     if one.length == length and not one.installed_map), None)
+        if ship is None:
+            return
+
+        if flip:
+            ship.rotate()  # взяли повёрнутым — повёрнутым и держим
+
+        spot = mouse_spot()
+        ship.hover = True
+        ship.hover_x = -ship.rect.width // 2
+        ship.hover_y = -ship.rect.height // 2
+        ship.rect.x = spot[0] + ship.hover_x
+        ship.rect.y = spot[1] + ship.hover_y
+
+        # Без этого корабль полетел бы к руке из панели: переезд считает, что
+        # его туда переложили, а его оттуда и не отпускали
+        ship.settle()
+
+        # Клетки под ним перекрашиваются при разборе событий, а событий до
+        # первого движения мыши не будет: целимся сами
+        self.placement.take_aim(ship.segment_points())
+        self.placement.cell_group.update(0)
 
     def add_buttons(self):
         """Кнопки под полем; крестик каркас поставил сам.
@@ -637,7 +714,7 @@ class Customization(Screen):
         """
         # Кнопки прижаты к нижнему краю, «В бой» — правее как основное действие
         self.reset = Button("Сброс", self.t[1])
-        self.go = Button("В бой", GO_COLOR)
+        self.go = Button("В бой", self.green)
 
         # Кубик слева от «Сбросить»: рядом с ним по смыслу — тоже про всё
         # поле. Он значок, а не подпись, поэтому цвет темы и подсветку под
@@ -661,6 +738,10 @@ class Customization(Screen):
         self.go.rect.midleft = (self.width // 2 + 20, footer)
         self.shuffle_button.midright = (self.reset.rect.left - 20, footer)
 
+    def close_sound(self):
+        """С расстановки уходят своим щелчком, а не общим"""
+        return self.click
+
     def on_close(self, event):
         """Крестик уводит с расстановки, а флот остаётся нерасставленным.
 
@@ -669,13 +750,19 @@ class Customization(Screen):
         Из-за этого закрытое окно не закрывало игру: управление возвращалось
         в главный цикл. Уход отмечаем полем, а SystemExit оставляем выходу.
         """
-        play_sound(self.click)
+        super().on_close(event)
         self.left = True
 
-    def start_battle(self):
-        """В бой пускаем только с полным флотом"""
+    def start_battle(self, sound=True):
+        """В бой пускаем только с полным флотом.
+
+        Молча — когда подтверждение уже прозвучало: мышью его играют на
+        нажатии кнопки, а в бой уходят по отпусканию.
+        """
         if self.placement.placed_count == 10:
-            play_sound(self.enter)
+            if sound:
+                play_sound(self.enter)
+
             self.close()
             return True
 
@@ -720,22 +807,32 @@ class Customization(Screen):
             elif event.key == pg.K_RETURN and self.start_battle():
                 return
 
-        elif event.type == pg.MOUSEBUTTONDOWN and event.button == 1:
-            # Клик по кнопке дальше не идёт: он перекладывал флот и тем же
-            # нажатием попадал в корабль под курсором. Сегодня кнопки с
-            # кораблями не пересекаются, но держится это на одной вёрстке.
-            if self.reset.hit(event.pos):
-                play_sound(self.click)
+        elif event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP) \
+                and event.button == 1:
+            # Кнопки срабатывают по отпусканию: нажатие только заряжает их и
+            # щёлкает
+            if self.clicked(event, self.reset, sound=self.click):
                 self.rebuild_fleet()
                 return
 
-            if self.shuffle_button.collidepoint(event.pos):
-                play_sound(self.click)
+            if self.clicked(event, self.shuffle_button, sound=self.click):
                 self.shuffle()
                 return
 
-            if self.go.hit(event.pos):
-                self.start_battle()
+            if self.clicked(event, self.go, sound=self.enter
+                            if self.placement.placed_count == 10 else None):
+                self.start_battle(sound=False)
+                return
+
+            # Нажатие по кнопке дальше не идёт: оно перекладывало флот и им
+            # же попадало в корабль под курсором. Сегодня кнопки с кораблями
+            # не пересекаются, но держится это на одной вёрстке.
+            #
+            # Отпускание пропускаем всегда: им ставят корабль, и проглоти мы
+            # его над кнопкой — корабль остался бы висеть на курсоре
+            if event.type == pg.MOUSEBUTTONDOWN and any(
+                    self.spot_hit(spot, event.pos)
+                    for spot in (self.reset, self.shuffle_button, self.go)):
                 return
 
         if event.type == pg.MOUSEMOTION:
@@ -760,12 +857,35 @@ class Customization(Screen):
         for ship in self.placement.ship_group:
             ship.move(passed)
 
+    def draw_shadow(self):
+        """Обвести тень корабля в руке по её краю.
+
+        Обводим всю тень разом, а не каждую клетку: тень корабля — всегда
+        прямоугольник, а по клеткам выходила бы решётка из отрезков поверх
+        и без того нарисованной сетки поля.
+
+        Клетки заливает сама клетка, а край рисуем здесь: она о соседях не
+        знает и обвела бы себя со всех сторон.
+        """
+        aimed = self.placement.aimed
+        if not aimed or self.placement.aim == "занято":
+            return  # накрыли корпус — тени нет, за неё говорит сам корабль
+
+        room = None
+        for column, row in aimed:
+            cell = self.layout.cell_rect(column, row)
+            room = cell if room is None else room.union(cell)
+
+        shadow = SHIP_SHADOW if self.placement.aim == "пусто" else SHIP_TOO_CLOSE
+        pg.draw.rect(self.screen, dimmed(shadow), room, SHADOW_BORDER)
+
     def paint(self):
         """Поле, панель кораблей и подсказки"""
         self.screen.fill(self.t[0])
         self.map_draw()
 
         self.placement.cell_group.draw(self.screen)
+        self.draw_shadow()
 
         # Не group.draw: тот кладёт корабль по его rect, а показываем мы его
         # там, куда он доехал, и повёрнутым на столько, сколько доворота
@@ -805,7 +925,7 @@ class Customization(Screen):
 
         left = 10 - self.placement.placed_count
         counter = self.title_font.render(f"Осталось: {left}" if left else "Все на месте",
-                                         True, (0, 255, 0) if not left else self.t[1])
+                                         True, self.t[1] if left else self.green)
         self.screen.blit(counter, counter.get_rect(midleft=(self.panel_area.x,
                                                         self.title_height // 2)))
 

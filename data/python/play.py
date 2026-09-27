@@ -3,7 +3,8 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, moving,
                    Glide, Glow,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
-                   BOARD_BORDER, CELL_POINTED, DIFFICULTIES, MARK_BOT, MARK_HIT,
+                   cross_for, green_for, hit_mark,
+                   BOARD_BORDER, CELL_POINTED, DIFFICULTIES, GREEN_ON_DARK, MARK_RED,
                    MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
@@ -49,7 +50,13 @@ class Battle:
     растягивание окна, при котором все спрайты полей собираются заново.
     """
 
-    def __init__(self):
+    def __init__(self, green=GREEN_ON_DARK, cross=MARK_RED):
+        #: Цвет корпусов игрока и цвет креста на них: плитка попадания бота
+        #: ложится прямо на корпус и залита им же. Держит их партия: отметку
+        #: заводит клетка, а темы она не знает.
+        self.green = green
+        self.cross = cross
+
         #: Клетки, по которым стрелял игрок и по которым стрелял бот
         self.open_cell_player = []
         self.open_cell_bot = []
@@ -209,11 +216,16 @@ class HitMark(pg.sprite.Sprite):
         battle.popping.append(self)
 
         # Рисуем сразу в размер клетки: картинка была в сотню пикселей, и
-        # её растягивали вниз при каждой пересборке доски
-        self.image = mark_glyph(MARK_BOT, self.size - 11, MARK_INSET)
+        # её растягивали вниз при каждой пересборке доски.
+        #
+        # Плитка в клетку целиком, крест с полем — тем же, что и у отметки
+        # на чужом поле: рядом на одном экране два креста разного размера
+        # читались как разные знаки.
+        self.image = mark_glyph((battle.green, battle.cross), self.size - 1,
+                                MARK_INSET)
         self.rect = self.image.get_rect()
-        self.rect.x = x + 6
-        self.rect.y = y + 6
+        self.rect.x = x + 1
+        self.rect.y = y + 1
 
     def settle(self):
         """Показать отметку сразу — без наплыва"""
@@ -393,7 +405,8 @@ class Cell(pg.sprite.Sprite):
             if event.type == pg.MOUSEBUTTONDOWN and event.button == 1 and self.rect.collidepoint(
                     event.pos) and self.pos not in state.open_cell_player:
                 if board[self.pos[1]][self.pos[0]] == 1:
-                    self.stamp(mark_glyph(MARK_HIT, self.size - 1))
+                    self.stamp(mark_glyph(hit_mark(self.color), self.size - 1,
+                                          MARK_INSET))
                     state.hits_by_player += 1
                 else:
                     self.stamp(pg.transform.scale(Cell.miss_image,
@@ -546,22 +559,25 @@ class GameOver(Screen):
 
         self.texts = self.result_texts()
 
-    def on_close(self, event):
-        """Уходя, звучим как подтверждение, а не как щелчок"""
-        play_sound(self.enter)
-
     def row(self):
         """Кнопки слева направо; «Продолжить» бывает не на каждой партии"""
         return [button for button in (self.again, self.in_main_menu)
                 if button is not None]
 
-    def press(self, index):
-        """Нажать кнопку под этим номером"""
+    def press(self, index, sound=True):
+        """Нажать кнопку под этим номером.
+
+        Уходя, звучим как подтверждение, а не как щелчок. Молча — когда оно
+        уже прозвучало: мышью его играют на нажатии кнопки, а уходит игрок
+        по отпусканию.
+        """
         buttons = self.row()
         if not 0 <= index < len(buttons):
             return
 
-        self.on_close(None)
+        if sound:
+            play_sound(self.enter)
+
         self.close("mission" if buttons[index] is self.again else None)
 
     def on_key(self, key):
@@ -589,12 +605,15 @@ class GameOver(Screen):
                     self.cursor = index
             return
 
-        if not (event.type == pg.MOUSEBUTTONDOWN and event.button == 1):
+        # Кнопки срабатывают по отпусканию: партия кончилась, и уйти отсюда
+        # мимо нажатием было бы обиднее всего
+        if event.type not in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP) \
+                or event.button != 1:
             return
 
         for index, button in enumerate(self.row()):
-            if button.hit(event.pos):
-                self.press(index)
+            if self.clicked(event, button, sound=self.enter):
+                self.press(index, sound=False)
                 return
 
     def paint(self):
@@ -628,7 +647,13 @@ class PlayWithBot(Screen):
     def __init__(self, screen, fps, path, xp, difficulty, theme, mission=None, name="Игрок",
                  trophy=None):
 
-        self.battle = Battle()
+        # Тему разбираем первой: от неё цвет корпусов, а корпуса помнит партия
+        if theme:
+            self.t = (255, 255, 255), (0, 0, 0)
+        else:
+            self.t = (0, 0, 0), (255, 255, 255)
+
+        self.battle = Battle(green_for(theme), cross_for(theme))
 
         #: Дошла ли партия до конца. Достижения за режим выдаются по нему:
         #: раньше их получали за один заход на расстановку и выход оттуда.
@@ -646,11 +671,6 @@ class PlayWithBot(Screen):
         #: Едет на экран завершения: там его и выдают, а не по возвращении
         #: в главное меню.
         self.trophy = trophy
-
-        if theme:
-            self.t = (255, 255, 255), (0, 0, 0)
-        else:
-            self.t = (0, 0, 0), (255, 255, 255)
 
         placement = Customization(screen, fps, path, theme)
         if placement.left:
@@ -774,7 +794,8 @@ class PlayWithBot(Screen):
                 continue
 
             hit = self.board_bot[cell.pos[1]][cell.pos[0]] == 1
-            cell.restore(mark_glyph(MARK_HIT, cell.size - 1) if hit
+            cell.restore(mark_glyph(hit_mark(cell.color), cell.size - 1,
+                                    MARK_INSET) if hit
                          else pg.transform.scale(Cell.miss_image,
                                                  (cell.size - 1, cell.size - 1)))
 
@@ -807,7 +828,7 @@ class PlayWithBot(Screen):
 
             sprite = pg.sprite.Sprite()
             sprite.image = pg.Surface((body.width - 1, body.height - 1))
-            sprite.image.fill((0, 255, 0))
+            sprite.image.fill(self.battle.green)
             sprite.rect = sprite.image.get_rect(topleft=(body.x + 1, body.y + 1))
             ships.add(sprite)
 
@@ -1107,12 +1128,14 @@ class Play(Screen):
 
         super().__init__(screen, fps)
 
-    def surrender_mission(self):
+    def surrender_mission(self, sound=True):
         """Действие "Сдаться".
 
-        Имя не surrender: так называется спрайт кнопки.
+        Имя не surrender: так называется спрайт кнопки. Молча — когда
+        подтверждение уже прозвучало на нажатии этой кнопки.
         """
-        play_sound(self.enter)
+        if sound:
+            play_sound(self.enter)
 
         set_statistic(self.path_statistic, "8b", key="mission", add=False)
 
@@ -1347,16 +1370,22 @@ class Play(Screen):
 
     def handle(self, event):
         """Кнопки миссии и прокрутка текста"""
-        if event.type == pg.MOUSEBUTTONDOWN:
+        # Кнопки срабатывают по отпусканию, полоса прокрутки — по нажатию:
+        # за ползунок берутся, чтобы вести, а не чтобы отпустить
+        if event.type in (pg.MOUSEBUTTONDOWN, pg.MOUSEBUTTONUP):
+            if event.type == pg.MOUSEBUTTONUP and event.button == 1:
+                self.scrollbar.release()
+
             if event.button == 1:
-                if self.play is not None and self.play.hit(event.pos):
-                    play_sound(self.enter)
+                if self.play is not None and self.clicked(event, self.play,
+                                                          sound=self.enter):
                     self.close(self.reward())
 
-                elif self.surrender is not None and self.surrender.hit(event.pos):
-                    self.close(self.surrender_mission())
+                elif self.surrender is not None and self.clicked(
+                        event, self.surrender, sound=self.enter):
+                    self.close(self.surrender_mission(sound=False))
 
-                else:
+                elif event.type == pg.MOUSEBUTTONDOWN:
                     row = self.scrollbar.press(event.pos)
                     if row is not None:
                         # Взявшись за ползунок, никуда не едем — но щёлкаем:
@@ -1365,13 +1394,8 @@ class Play(Screen):
 
             # Колесо не щёлкает: щелчок на каждый зубец превратился бы в
             # треск, а прокрутку колесом и так видно по ползунку
-            elif event.button == 4:
-                self.scroll(-1)
-            elif event.button == 5:
-                self.scroll(1)
-
-        elif event.type == pg.MOUSEBUTTONUP and event.button == 1:
-            self.scrollbar.release()
+            elif event.type == pg.MOUSEBUTTONDOWN and event.button in (4, 5):
+                self.scroll(-1 if event.button == 4 else 1)
 
         elif event.type == pg.MOUSEMOTION:
             for button in (self.play, self.surrender):

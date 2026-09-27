@@ -9,7 +9,7 @@
 import os
 import sys
 
-from harness import (TICK, Done, Ticking, make_menu, patch_events, report,
+from harness import (TICK, Done, Ticking, click, make_menu, patch_events, report,
                      resize, start)
 
 import pygame
@@ -298,9 +298,10 @@ print(f"  подписи кнопок: {len(page.buttons)} штук, самая 
       f"{' — ' + '; '.join(fat) if fat else ''}")
 problems.extend(fat)
 
-# Кнопка в вырезе — та, что выбрана: по ней и кликают
+# Кнопка в вырезе — та, что выбрана: по ней и кликают. Жмём как игрок —
+# нажатие и отпускание: кнопка срабатывает по второму
 page = show(2)
-page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=page.frame.center))
+click(page, page.frame)
 
 print(f"  клик по вырезу на кнопке 2: {page.outcome!r}")
 if page.outcome != type(page).CAROUSEL[2][0]:
@@ -375,8 +376,7 @@ menu_module.play_sound = lambda name: played.append(name)
 
 for index in LOCKED:
     page = show(index)
-    page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
-                                   pos=page.frame.center))
+    click(page, page.frame)
     print(f"  клик по «{LOCKED[index]}»: {page.outcome!r}, звуков {len(played)}")
     if page.outcome is not None or played:
         problems.append(f"«{LOCKED[index]}»: закрытая кнопка ответила "

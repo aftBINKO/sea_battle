@@ -6,6 +6,12 @@
 ни делал.
 
 Сид и число кадров задаются аргументами: `python tools/fuzz.py 3 800`.
+Третьим можно назвать экраны через запятую — `python tools/fuzz.py 1 400 бой`:
+так прогон проверок раздаёт экраны по разным процессам и гоняет их разом.
+
+Сид у каждого экрана свой — от общего сида и имени экрана. Прежде случайный
+поток тянулся через все экраны подряд, и чтобы воспроизвести падение в бою,
+приходилось прогонять десять экранов перед ним.
 """
 import os
 import random
@@ -20,6 +26,9 @@ from data.python import window
 
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 FRAMES = int(sys.argv[2]) if len(sys.argv) > 2 else 400
+
+#: Какие экраны гонять; пусто — все
+ONLY = [name for name in sys.argv[3].split(",") if name] if len(sys.argv) > 3 else []
 
 random.seed(SEED)
 path, canvas = start({"mission": "5", "XP": 4200, "games": 30,
@@ -40,13 +49,31 @@ def events():
     if random.random() < 0.08:
         resize(random.choice(WIDTHS))
 
+    # Изредка жмём F11. Зовём переключатель, а не шлём клавишу: события здесь
+    # подменены, и до window.get_events, где эту клавишу ловят, они не доходят.
+    # Режим экрана меняется на любом экране игры, и холст с вёрсткой обязаны
+    # это пережить — хоть посреди партии, хоть с кораблём в руке
+    if random.random() < 0.03:
+        window.toggle_fullscreen()
+
     out = []
     for _ in range(random.randint(0, 3)):
         roll = random.random()
         position = (random.randrange(window.design_size()[0]), random.randrange(window.design_size()[1]))
         if roll < 0.45:
-            out.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN,
-                                          button=random.choice([1, 1, 1, 3, 4, 5]), pos=position))
+            # Клик — это нажатие и отпускание на одном месте: кнопки
+            # срабатывают по второму, и одними нажатиями фаззер перестал бы
+            # открывать экраны — он бы весь прогон просидел в меню.
+            #
+            # Изредка шлём половину клика: так проверяется и уведённое в
+            # сторону нажатие, и отпускание, которому нажатия не было
+            button = random.choice([1, 1, 1, 3, 4, 5])
+            out.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button,
+                                          pos=position))
+            if random.random() < 0.8:
+                out.append(pygame.event.Event(pygame.MOUSEBUTTONUP, button=button,
+                                              pos=position))
+
         elif roll < 0.6:
             out.append(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=position))
         elif roll < 0.75:
@@ -102,11 +129,16 @@ def watched(make):
     return Watched
 
 
-def shot(screen):
+def step(screen):
     """Один кадр экрана — тем же ходом, каким его гоняет каркас"""
     screen.move_lit(16)
     canvas.fill((0, 0, 0))
     screen.paint()
+
+
+def shot(screen):
+    """Кадр — и его содержимое, чтобы сравнить с соседним"""
+    step(screen)
 
     return pygame.image.tobytes(canvas, "RGB")
 
@@ -126,8 +158,11 @@ def frozen(screen):
 
     screen.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=(0, 0), rel=(0, 0),
                                      buttons=(0, 0, 0)))
+    # Доезжают без снимков: снимок — это весь холст в байты, и на четырёхстах
+    # кадрах он съедал половину прогона экрана, а сравниваются всё равно
+    # только два последних кадра
     for _ in range(400):
-        shot(screen)
+        step(screen)
 
     first, second = shot(screen), shot(screen)
 
@@ -154,7 +189,19 @@ screens = [
 ]
 
 problems = []
+
+# Названный экран, которого нет, — ошибка, а не пустой прогон: переименуй
+# кто-нибудь экран в списке, и прогон проверок гонял бы ничего, отчитываясь
+# «пройдено»
+unknown = [name for name in ONLY if name not in dict(screens)]
+if unknown:
+    problems.append(f"таких экранов нет: {unknown}")
+
 for name, make in screens:
+    if ONLY and name not in ONLY:
+        continue
+
+    random.seed(f"{SEED}:{name}")
     frame[0] = 0
     holder.clear()  # экран прошлого прохода уже закрыт и спрайты отпустил
     resize(1366)
@@ -187,4 +234,5 @@ for name, make in screens:
     if not still:
         problems.append(f"{name}: кадр меняется сам по себе после ввода")
 
-sys.exit(report(f"случайный ввод (сид {SEED})", problems))
+title = f"сид {SEED}" + (f", {', '.join(ONLY)}" if ONLY else "")
+sys.exit(report(f"случайный ввод ({title})", problems))

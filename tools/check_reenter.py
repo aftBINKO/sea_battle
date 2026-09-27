@@ -13,7 +13,8 @@
 import os
 import sys
 
-from harness import Done, Ticking, hottest, report, resize, set_events, start
+from harness import (Done, Ticking, click_events, hottest, report, resize,
+                     set_events, start)
 
 import pygame
 
@@ -35,9 +36,10 @@ def events():
     if frame[0] > 30:
         raise Done
 
+    # Нажатием и отпусканием разом: кнопка срабатывает по отпусканию, а
+    # событий за кадр экран разбирает сколько дадут
     if frame[0] == 2 and clicking[0] and "button" in holder:
-        return [pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
-                                   pos=holder["button"].rect.center)]
+        return click_events(holder["button"])
 
     return []
 

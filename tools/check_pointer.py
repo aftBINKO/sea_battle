@@ -47,6 +47,7 @@ path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
 from data.python.achievements import Achievements, Titles
 from data.python.menu import Instruction, Statistic
 from data.python.play import Play
+from data.python.saves import set_values
 from data.python.settings import Settings, About
 from data.python.draw import Button, BUTTON_BORDER, HIGHLIGHT
 from harness import make_menu
@@ -654,5 +655,92 @@ for name, page, room in places:
     elif jump > SMOOTH:
         problems.append(f"{name}: скачок {jump} за кадр — подсветка "
                         f"переключается разом, а не переливается")
+
+# Заливка под мышью не просто есть, а видна. Держится она на прозрачности,
+# и густота подобрана под подложку экрана: на своей тёмной плашке тот же
+# налив пропадал. Заливка идёт цветом самой кнопки, а красный добавляет
+# яркости меньше всех — красные кнопки на тёмном и потерялись: опасная зона
+# и «Сказать спасибо».
+print()
+print("=== заливка под мышью заметна ===")
+
+#: Во сколько раз кнопка под мышью должна отличаться от себя же спокойной.
+#: Число из наблюдения, а не из формулы: незаметной оказалась заливка,
+#: менявшая кнопку в 1.08 раза, — её пропажу заметили живьём, — а самая
+#: слабая из читаемых даёт 1.33. Порог посередине.
+NOTICED = 1.2
+
+
+def shade(colour):
+    """Относительная яркость по WCAG"""
+    parts = []
+    for one in colour[:3]:
+        one /= 255
+        parts.append(one / 12.92 if one <= 0.04045 else ((one + 0.055) / 1.055) ** 2.4)
+
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+def apart(one, other):
+    """Во сколько раз одно ярче другого"""
+    light, dark = sorted((shade(one), shade(other)), reverse=True)
+
+    return (light + 0.05) / (dark + 0.05)
+
+
+def filling(page, button):
+    """Цвет нутра кнопки без мыши и под мышью.
+
+    Точку берём внутри рамки и выше подписи: на самой рамке и на буквах
+    краска непрозрачна, и заливка их не меняет — мерили бы мы там, любая
+    кнопка отвечала бы «не откликается».
+    """
+    page.clock = Ticking(16)
+    spot = (button.rect.left + 8, button.rect.top + 7)
+
+    seen = []
+    for where in (AWAY, button.rect.center):
+        button.track(where)
+        for _ in range(SETTLE * 10):
+            page.move_lit(16)
+
+        canvas.fill((0, 0, 0))
+        page.paint()
+        seen.append(tuple(canvas.get_at(spot)[:3]))
+
+    return seen
+
+
+# Тему закрепляем, а не берём какая стоит: в эталонном сохранении она
+# «смена дня и ночи», фотографии экранов от этого разные, и проверка
+# зависела бы от часов. Так и вышло: «Сказать спасибо» проходила ночью и
+# проваливалась днём — под ней бирюзовая вода, с которой красный налив
+# совпадает по яркости.
+for theme in ("day", "night"):
+    set_values(os.path.join(path, "config.json"), {"theme": theme})
+
+    lit = ready(Settings(canvas, SIZE[1] // 4, path))
+    board = ready(Achievements(canvas, SIZE[1] // 4, path))
+    credits = ready(About(canvas, SIZE[1] // 4, os.path.join(path, "config.json")))
+    task = ready(Play(canvas, SIZE[1] // 4, path))
+    place = watch_place(theme == "day")
+
+    FILLED = (("настройки, «Разработчики»", lit, lit.developers),
+              ("настройки, «Восстановить настройки»", lit, lit.recovery_settings),
+              ("настройки, «Начать новую игру»", lit, lit.new_game),
+              ("достижения, «Титульная»", board, board.title_page),
+              ("титры, «Сказать спасибо»", credits, credits.thank),
+              ("задание, «Играть»", task, task.play),
+              ("расстановка, «Сброс»", place, place.reset))
+
+    for name, page, button in FILLED:
+        quiet, under = filling(page, button)
+        seen = apart(under, quiet)
+
+        print(f"  {theme}, {name}: {quiet} -> {under}, сдвиг {seen:.2f}")
+
+        if seen < NOTICED:
+            problems.append(f"{theme}, {name}: под мышью кнопка меняется лишь в "
+                            f"{seen:.2f} раза — заливки не видно")
 
 sys.exit(report("указатель на нажимаемом", problems))

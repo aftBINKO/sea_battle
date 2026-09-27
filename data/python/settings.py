@@ -1,7 +1,8 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
-                     match_desktop, set_volume)
+                     match_desktop, screen_mode, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
-    DIFFICULTIES, TEXT_SIZE, BUTTON_WIDTH, ARROW_SIZE, Button, draw_arrow, heart_glyph, \
+    DIFFICULTIES, TEXT_SIZE, BUTTON_HOVER_DARK, BUTTON_WIDTH, ARROW_SIZE, Button, \
+    draw_arrow, heart_glyph, \
     put_sprite, scroll_width, scrolled_row, set_motion, Glide, Glow, Scrollbar, \
     HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
@@ -117,6 +118,12 @@ class Settings(Screen):
     DANGER_SIDE = 25
     DANGER_GAP = 30
 
+    #: Своя подложка опасной зоны — плотнее общей. Общая приглушает
+    #: фотографию вдвое, и на светлых её местах красное почти пропадало;
+    #: этой красное отличается от фона вчетверо с половиной, как и просит
+    #: WCAG от мелкого текста.
+    DANGER_PLATE = (0, 0, 0, 210)
+
     #: Цвета кнопок — сняты с картинок, которые они заменили
     GREEN = (0, 255, 0)
     CYAN = (0, 255, 255)
@@ -214,6 +221,10 @@ class Settings(Screen):
 
         # С чем пришли на экран: пока ничего не поменяли, применять нечего
         self.saved = self.values()
+
+        #: Каким режимом открыто окно. Помним, чтобы заметить, что его
+        #: переключили мимо экрана — клавишей F11
+        self.mode_seen = screen_mode()
 
         super().__init__(screen, fps)
 
@@ -500,8 +511,11 @@ class Settings(Screen):
                        for name in self.OPTIONS for side in ("left", "right")}
 
         self.developers = Button("Разработчики", self.CYAN)
-        self.recovery_settings = Button("Восстановить настройки", self.RED)
-        self.new_game = Button("Начать новую игру", self.RED)
+        # Заливка гуще общей: кнопки красные и стоят на тёмной плашке зоны
+        self.recovery_settings = Button("Восстановить настройки", self.RED,
+                                        hover=BUTTON_HOVER_DARK)
+        self.new_game = Button("Начать новую игру", self.RED,
+                               hover=BUTTON_HOVER_DARK)
 
         #: Кнопки экрана: их и рисуют, и опрашивают одним списком
         self.buttons = (self.apply_button, self.developers,
@@ -540,9 +554,45 @@ class Settings(Screen):
         return pygame.Rect(self.panel.left, top,
                            self.panel.width, max(1, self.danger.top - top))
 
+    def follow_mode(self):
+        """Подхватить режим экрана, если его сменили мимо этого экрана.
+
+        F11 переключает полный экран на любом экране игры, в том числе на
+        этом: окно меняется, режим ложится в файл, а строка «Режим экрана»
+        показывала бы прежнее. Хуже того, «Применить» записало бы прежнее
+        обратно — игра осталась бы в полном экране с настройкой «окно», а на
+        следующем запуске открылась бы окном.
+
+        Спрашиваем сам режим, а не файл: читать сохранение каждый кадр
+        накладно, а режим лежит в памяти того же окна.
+
+        Сверяемся с тем режимом, который окно держало в прошлый раз, а не с
+        тем, что показывает строка. Со строкой мы перебивали бы и выбор
+        игрока: тот ставит «Полный экран», не нажимая «Применить», — окно
+        пока оконное, — и строка тут же возвращалась бы обратно.
+        """
+        now = screen_mode()
+        if now == self.mode_seen:
+            return
+
+        self.mode_seen = now
+
+        self.value_screenmode = self.choice(self.values_screenmode, now,
+                                            self.values_screenmode[0])
+
+        # В файле режим уже стоит новый — его туда положил сам переключатель.
+        # Не поправь мы снимок, «Применить» считало бы режим изменённым и
+        # пересоздавало окно впустую
+        self.saved["screenmode"] = now
+
+        # Разрешение спрашивают только в полноэкранном: от режима зависит,
+        # какие строки на экране крутятся
+        self.build()
+
     def move_lit(self, passed):
         """Подвинуть переезжающие значения и подсветку — раз в кадр"""
         super().move_lit(passed)
+        self.follow_mode()
 
         self.cursor_at.step(self.cursor, passed)
         self.glow.step(self.lit(), passed)
@@ -656,12 +706,17 @@ class Settings(Screen):
         if self.cycle(name, direction, wrap) and sound:
             self.sound.play()
 
-    def open_tab(self, index):
-        """Открыть раздел; строки в нём другие, поэтому экран собирается заново"""
+    def open_tab(self, index, sound=True):
+        """Открыть раздел; строки в нём другие, поэтому экран собирается заново.
+
+        Молча — когда щелчок уже прозвучал: по вкладке им отвечают на
+        нажатие, а открывается она по отпусканию мыши.
+        """
         if index == self.tab or not 0 <= index < len(self.TABS):
             return
 
-        self.sound.play()
+        if sound:
+            self.sound.play()
 
         # Уходящий раздел снимаем с холста до того, как сменится: он там
         # нарисован прошлым кадром, а собрать его заново уже не из чего
@@ -676,17 +731,20 @@ class Settings(Screen):
         self.hover = None  # стрелка под мышью осталась в закрытом разделе
         self.build()
 
-    def confirm(self):
+    def confirm(self, sound=True):
         """«Применить».
 
         Экран закрываем только тогда, когда без этого не обойтись: окно
         пересоздают снаружи, а громкость, тема и сложность встают на месте —
         ради них выкидывать игрока в главное меню незачем.
+
+        Молча — когда подтверждение уже прозвучало на нажатии кнопки.
         """
         if not self.changed:
             return
 
-        play_sound(self.enter)
+        if sound:
+            play_sound(self.enter)
         outcome = self.apply()
 
         if outcome != "applied":
@@ -736,45 +794,55 @@ class Settings(Screen):
                 button.track(event.pos)
             return
 
-        if event.type != pygame.MOUSEBUTTONDOWN:
+        # Кнопки и вкладки срабатывают по отпусканию, поэтому сюда пускаем и
+        # его. Стрелки значений остаются на нажатии: с него начинается
+        # повтор, и по отпусканию значение крутилось бы второй раз
+        if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             return
 
+        pressing = event.type == pygame.MOUSEBUTTONDOWN
+
         if event.button in (4, 5):
-            row = self.row_at(event.pos)
+            row = self.row_at(event.pos) if pressing else None
             if row is not None:
                 self.turn(row, -1 if event.button == 4 else 1, sound=False)
 
         elif event.button == 1:
             for index, tab in enumerate(self.tabs):
-                if tab.collidepoint(event.pos):
-                    self.open_tab(index)
+                # Щёлкает вкладка, которая правда откроется: на своей же
+                # щелчок означал бы, что что-то произошло
+                if self.clicked(event, tab,
+                                sound=None if index == self.tab else self.sound):
+                    self.open_tab(index, sound=False)
                     return
 
             name, direction = self.arrow_hit(event.pos)
             if name is not None:
-                repeat = getattr(event, "repeat", False)
-                if self.cycle(name, direction, wrap=not repeat):
-                    self.sound.play()
+                if pressing:
+                    repeat = getattr(event, "repeat", False)
+                    if self.cycle(name, direction, wrap=not repeat):
+                        self.sound.play()
 
-            elif self.developers.hit(event.pos):
-                play_sound(self.enter)
+            elif self.clicked(event, self.developers, sound=self.enter):
                 self.close("developers")
 
-            # Не hit: погашенная кнопка мышь не ловит, а «Применить» гаснет
-            # только на вид — нажатие вхолостую отсекает сам confirm
-            elif self.apply_button.rect.collidepoint(event.pos):
-                self.confirm()
+            # Не сама кнопка, а её прямоугольник: погашенная кнопка мышь не
+            # ловит, а «Применить» гаснет только на вид — нажатие вхолостую
+            # отсекает сам confirm. Он же решает, звучать ли нажатию
+            elif self.clicked(event, self.apply_button.rect,
+                              sound=self.enter if self.changed else None):
+                self.confirm(sound=False)
 
         elif event.button == 3:
             # Правой кнопкой — то, что стирает сохранения: случайно не нажать
             values = None
-            if self.recovery_settings.hit(event.pos):
+            if self.clicked(event, self.recovery_settings,
+                            sound=self.enter, button=3):
                 values = ["config.json"]
-            elif self.new_game.hit(event.pos):
+            elif self.clicked(event, self.new_game, sound=self.enter, button=3):
                 values = ["statistic.json", "achievements.sqlite"]
 
             if values is not None:
-                play_sound(self.enter)
                 extract_files(package(), self.path, *values)
 
                 # В эталоне записано «оконный, 1366x768» — с ним игра
@@ -835,6 +903,12 @@ class Settings(Screen):
         draw_panel(self.screen, self.panel)
 
         red = (255, 0, 0)
+
+        # Своя подложка под зоной. Красное на общей подложке лежало поверх
+        # приглушённой фотографии, а светлое её место — бок мины — от
+        # красного почти не отличается: разница в яркости выходила в 1.75
+        # раза, и предупреждение о необратимом читалось хуже всего в игре.
+        draw_panel(self.screen, self.danger, self.DANGER_PLATE, radius=30)
         pygame.draw.rect(self.screen, red, self.danger, 4, border_radius=30)
         title = get_font(custom_font(1), 30).render("ОПАСНАЯ ЗОНА", True, red)
         self.screen.blit(title, title.get_rect(
@@ -922,11 +996,14 @@ class Settings(Screen):
         # Полоса разделов: открытый белый и подчёркнут, закрытый серый, а
         # закрытый под указателем — жёлтый. Без этого по нему не видно, что
         # он вообще нажимается: соседний раздел выглядел просто подписью
+        #
+        # С тенью: подложка приглушает фотографию вдвое, а светлые её места
+        # остаются светлее закрытого раздела — там он и пропадал
         for index, (rect, (title, _names)) in enumerate(zip(self.tabs, self.TABS)):
             colour = white if index == self.tab else \
                 self.glow.colour(("tab", index), grey)
-            caption = get_font(custom_font(1), 40).render(title, True, colour)
-            self.screen.blit(caption, caption.get_rect(midleft=(rect.x, rect.centery)))
+            blit_text(self.screen, get_font(custom_font(1), 40), title,
+                      (rect.x, rect.centery), colour, anchor="midleft")
 
             if index == self.tab:
                 pygame.draw.line(self.screen, colour, (rect.x, rect.bottom - 8),
@@ -1100,8 +1177,11 @@ class About(Screen):
 
         # Кнопка, а не картинка: рамка, подпись и сердце рисуются, а размеры
         # сняты с thank.png — та же кнопка 250×50 с рамкой в три пикселя
+        # Заливка гуще общей: кнопка красная и стоит на тёмном месте
+        # подложки, где общий налив под мышью почти не читается
         self.thank = Button("Сказать спасибо", self.THANK_COLOR,
-                            icon=heart_glyph(self.THANK_COLOR), text=(255, 255, 255))
+                            icon=heart_glyph(self.THANK_COLOR), text=(255, 255, 255),
+                            hover=BUTTON_HOVER_DARK)
 
         # Логотип студии статичный: анимация из пяти кадров была нарисована
         # под старое лого aft games, а нового набора кадров нет.
@@ -1135,9 +1215,11 @@ class About(Screen):
              if sprite is not self.thank and sprite.rect.collidepoint(position)), None)
 
     def on_close(self, event):
-        """Крестик щёлкает, Esc выходит молча — так было и раньше"""
-        if event.type == pygame.MOUSEBUTTONDOWN:
-            self.sound.play()
+        """Крестик щёлкает, Esc выходит молча — так было и раньше.
+
+        Щелчок крестика играется на нажатии, как у всякой кнопки, поэтому
+        здесь не остаётся ничего: сюда приходит только выход с клавиши.
+        """
 
     def compose(self):
         """Отрисовать строки титров и посчитать, сколько их видно разом.
@@ -1217,9 +1299,10 @@ class About(Screen):
 
     def handle(self, event):
         """Клик по иконке открывает ссылку, колесо крутит титры"""
+        # Отпускание не только отпускает ползунок: по нему срабатывают
+        # значки ссылок — как всякая кнопка, они ждут его, а не нажатия
         if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
             self.scrollbar.release()
-            return
 
         if event.type == pygame.MOUSEMOTION:
             self.thank.track(event.pos)  # подсвечивается, как всякая кнопка
@@ -1237,30 +1320,29 @@ class About(Screen):
                 self.step(row)
             return
 
-        if event.type != pygame.MOUSEBUTTONDOWN:
-            return
-
-        # Колесо крутит титры, только когда указатель на них или на полосе:
-        # экран не список, и на нижней полосе крутить нечего. Щелчка на
-        # зубец нет — вышел бы треск
-        if event.button in (4, 5) and self.credits.union(
-                self.scrollbar.bar).collidepoint(event.pos):
-            self.show_row(self.row + (-1 if event.button == 4 else 1))
+        if event.type not in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
             return
 
         if event.button != 1:
+            # Колесо крутит титры, только когда указатель на них или на
+            # полосе: экран не список, и на нижней полосе крутить нечего.
+            # Щелчка на зубец нет — вышел бы треск
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button in (4, 5) \
+                    and self.credits.union(self.scrollbar.bar).collidepoint(event.pos):
+                self.show_row(self.row + (-1 if event.button == 4 else 1))
+
             return
 
-        row = self.scrollbar.press(event.pos)
-        if row is not None:
-            self.sound.play() if row == self.row else self.step(row)
-            return
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            row = self.scrollbar.press(event.pos)
+            if row is not None:
+                self.sound.play() if row == self.row else self.step(row)
+                return
 
         for sprite, link, achievement in self.links:
-            if not sprite.rect.collidepoint(event.pos):
+            if not self.clicked(event, sprite, sound=self.enter):
                 continue
 
-            play_sound(self.enter)
             self.award(1, achievement, True)
 
             # Отдельным потоком: запуск браузера отдаёт управление не сразу,
