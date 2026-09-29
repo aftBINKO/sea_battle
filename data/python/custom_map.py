@@ -664,6 +664,7 @@ class Customization(Screen):
                  ("Правая кнопка по кораблю", "повернуть его на поле"),
                  ("Tab, Shift+Tab", "сменить корабль в руке"),
                  ("Enter", "поставить; флот готов — в бой"),
+                 ("Enter", "поверх стоящего корабля — поднять его вместо своего"),
                  ("Backspace, Ctrl+Z", "снять последний; на пустом поле — вернуть флот"),
                  ("Пробел, кубик", "перемешать флот"),
                  ("R", "расставить заново"))
@@ -700,6 +701,12 @@ class Customization(Screen):
         #: Поперёк ли держат корабли на стрелках. Своё, а не корабля:
         #: однопалубный не поворачивается, и через него Tab терял поворот
         self.key_flip = False
+
+        #: Корабль, только что поставленный Enter, пока рукой после этого
+        #: ничего не делали. Следующий корабль берётся в руку на ту же клетку,
+        #: то есть поверх него, и второй Enter подряд иначе поднимал бы его
+        #: обратно
+        self.just_placed = None
 
         #: Флот, стёртый последним сбросом, — клетками кораблей. Backspace,
         #: пока поле пусто, возвращает его; поставили хоть один корабль —
@@ -1035,6 +1042,11 @@ class Customization(Screen):
         hand = next((ship for ship in self.placement.ship_group if ship.hover), None)
         mouse_hand = hand is not None and not hand.keyed
 
+        # Нажали что-то кроме Enter — поставленный им корабль снова можно
+        # поднять: рука сдвинулась, повернулась или сменилась осознанно
+        if key not in PLACE_KEYS:
+            self.just_placed = None
+
         if key == pg.K_r:
             play_sound(self.click)
             self.rebuild_fleet()
@@ -1133,6 +1145,9 @@ class Customization(Screen):
         if self.keyed.length == 1:
             return
 
+        # Колесо и правая кнопка крутят руку мимо on_key
+        self.just_placed = None
+
         play_sound(self.click)
         self.keyed.rotate()
         self.key_flip = self.keyed.flip
@@ -1169,11 +1184,24 @@ class Customization(Screen):
         """Поставить корабль со стрелок и взять следующий на ту же клетку.
 
         Не ставится — молчим и держим: щелчка нет, потому что ничего не
-        произошло, а тень под кораблём уже красная и говорит почему
+        произошло, а тень под кораблём уже красная и говорит почему.
+
+        Накрыл собой ровно один стоящий корабль — он и поднимается в руку, а
+        тот, что держали, уходит в панель. Иначе поправить корабль, поставленный
+        пятым, можно было лишь сняв Backspace все после него. Накрыл два —
+        не угадываем, какой из красных имели в виду, и молчим, как прежде.
+
+        Молчим и над кораблём, который Enter только что поставил, пока рукой
+        ничего не делали: лишнее нажатие — дребезг кнопки A или привычка
+        подтвердить дважды — не должно снимать его с поля
         """
         ship, cells = self.keyed, self.key_cells()
         state = self.placement
         if not state.free(cells):
+            covered = [one for one in state.ship_group if one.installed_map
+                       and not set(one.cells).isdisjoint(cells)]
+            if len(covered) == 1 and covered[0] is not self.just_placed:
+                self.key_pick(covered[0])
             return
 
         play_sound(self.click)
@@ -1190,6 +1218,7 @@ class Customization(Screen):
         state.cell_group.update(0)
 
         self.key_take(self.spare(), self.key_cell, self.key_flip)
+        self.just_placed = ship
 
     def turn_placed(self, spot):
         """Повернуть корабль на поле вокруг первой палубы, не снимая его.
@@ -1284,7 +1313,16 @@ class Customization(Screen):
             return
 
         cells = state.placed_cells[-1]
-        ship = next(one for one in state.ship_group if one.cells == cells)
+        self.key_pick(next(one for one in state.ship_group if one.cells == cells))
+
+    def key_pick(self, ship):
+        """Поднять стоящий корабль на стрелки — там же и тем же боком.
+
+        Корабль, который держали, уходит в панель: рука одна
+        """
+        # Голова — наименьшая клетка, а не первая в списке: список собирают
+        # по-разному мышь, стрелки и перемешивание
+        head = min(ship.cells)
 
         play_sound(self.click)
         if self.keyed is not None:
@@ -1294,7 +1332,7 @@ class Customization(Screen):
 
         # Однопалубный не поворачивается и бока не помнит: держим тот, каким
         # держали прежде
-        self.key_take(ship, cells[0], ship.flip if ship.length > 1 else self.key_flip)
+        self.key_take(ship, head, ship.flip if ship.length > 1 else self.key_flip)
 
     def key_back(self, ship):
         """Вернуть корабль из руки в панель тем боком, каким он там лежал"""
@@ -1304,6 +1342,7 @@ class Customization(Screen):
         ship.hover = ship.keyed = False
         ship.rect.x, ship.rect.y = ship.old_x, ship.old_y
         self.keyed = None
+        self.just_placed = None  # рука опустела — следующую берут заново
 
     def key_drop(self, ship=None):
         """Вернуть корабль из руки в панель и погасить его тень. Без

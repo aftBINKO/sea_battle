@@ -872,6 +872,7 @@ for cells in fleet:
     assert check.free(cells), f"раскладка проверки нарушает правила: {cells}"
     check.occupy(cells)
 press(pygame.K_RETURN)
+touched = 0
 for cells in sorted(fleet, key=len, reverse=True):
     # Длин четыре, и Tab обходит их по кругу — больше четырёх нажатий значит,
     # что такого корабля в панели нет: проверка иначе крутилась бы вечно
@@ -886,19 +887,26 @@ for cells in sorted(fleet, key=len, reverse=True):
         press(pygame.K_SPACE)
     page.key_move(cells[0], sound=False)
 
-    # Сперва рядом с уже поставленным — Enter должен промолчать
-    if state.placed_count:
-        taken = state.placed_cells[0][0]
-        page.key_move(taken, sound=False)
-        before = len(clicks), state.placed_count
+    # Сперва вплотную к уже поставленному, не накрывая его, — Enter должен
+    # промолчать. Накрытый корабль Enter поднимает: это проверено ниже
+    touching = next(((column, row) for row in range(10) for column in range(10)
+                     if page.key_move((column, row), sound=False) is None
+                     and not state.free(page.key_cells())
+                     and not any(state.board[one_row][one_column]
+                                 for one_column, one_row in page.key_cells())), None)
+    if touching is not None:
+        touched += 1
+        before = len(clicks), state.placed_count, page.keyed
         press(pygame.K_RETURN)
-        if (len(clicks), state.placed_count) != before:
-            placing.append(f"Enter поставил корабль на занятое место {taken}")
+        if (len(clicks), state.placed_count, page.keyed) != before:
+            placing.append(f"Enter поставил корабль вплотную к соседу в {touching}")
             break
-        page.key_move(cells[0], sound=False)
+    page.key_move(cells[0], sound=False)
 
     press(pygame.K_RETURN)
 look("весь флот стрелками")
+if touched != len(fleet) - 1:
+    placing.append(f"Enter вплотную к соседу проверен {touched} раз из {len(fleet) - 1}")
 if sorted(map(sorted, state.placed_cells)) != sorted(map(sorted, fleet)):
     placing.append("флот встал не туда, куда его вели стрелками")
 if hand() is not None:
@@ -1093,6 +1101,67 @@ if two.cells != [(2, 2), (2, 3)] or page.keyed is not in_hand:
 if (before, state.aim) != ("пусто", "рядом"):
     placing.append(f"тень корабля в руке не пересчиталась после поворота соседа: "
                    f"{before} -> {state.aim}")
+press(pygame.K_ESCAPE)
+
+# Enter, когда корабль на стрелках накрыл ровно один стоящий, поднимает
+# стоящий в руку — там же и тем же боком, — а тот, что держали, уходит в
+# панель. Накрыл два — не делает ничего
+page.build()
+page.rebuild_fleet()
+page.place_fleet([cells for cells in fleet if cells != [(4, 6)]])
+press(pygame.K_DOWN)
+single = page.keyed
+page.key_move((0, 3), sound=False)  # середина вертикального трёхпалубного
+clicks.clear()
+press(pygame.K_RETURN)
+single_home = (not single.hover and not single.installed_map
+               and single.rect.topleft == (single.old_x, single.old_y))
+look("Enter поверх трёхпалубного")
+if hand() != (3, True, (0, 2)) or state.placed_count != 8 or len(clicks) != 1 \
+        or state.aim != "пусто" or sorted(state.aimed) != [(0, 2), (0, 3), (0, 4)]:
+    placing.append(f"Enter поверх стоящего корабля не поднял его на его же место: "
+                   f"в руке {hand()}, поставлено {state.placed_count}, тень {state.aim}")
+if not single_home:
+    placing.append("корабль, который держали, не вернулся в панель после подъёма стоящего")
+
+press(pygame.K_RETURN)
+look("Enter — поставили обратно")
+if [(0, 2), (0, 3), (0, 4)] not in map(sorted, state.placed_cells) \
+        or state.placed_count != 9 or hand() != (1, False, (0, 2)):
+    placing.append(f"поднятый корабль не встал обратно: поставлено {state.placed_count}, "
+                   f"в руке {hand()}")
+
+# Следующий корабль берётся в руку поверх только что поставленного, и второй
+# Enter подряд его не поднимает: лишнее нажатие не снимает корабль с поля. Рука
+# ушла и вернулась — поднимает
+clicks.clear()
+press(pygame.K_RETURN)
+double = hand(), state.placed_count, len(clicks)
+press(pygame.K_DOWN)
+press(pygame.K_UP)
+press(pygame.K_RETURN)
+again = hand(), state.placed_count
+print(f"  второй Enter подряд: в руке {double[0]}, поставлено {double[1]}, щелчков {double[2]}; "
+      f"рука ушла и вернулась, Enter: в руке {again[0]}, поставлено {again[1]}")
+if double != ((1, False, (0, 2)), 9, 0):
+    placing.append(f"второй Enter подряд поднял только что поставленный корабль: {double}")
+if again != ((3, True, (0, 2)), 8):
+    placing.append(f"рука ушла и вернулась, а Enter не поднял корабль под ней: {again}")
+press(pygame.K_RETURN)  # обратно: дальше флот тот же
+
+# Четырёхпалубный — лёжа через двухпалубный (2, 2) и стоячий (5, 2)
+page.key_move((1, 0), sound=False)
+press(pygame.K_RETURN)
+page.key_move((2, 2), sound=False)
+before = hand(), state.placed_count, sorted(map(sorted, state.placed_cells))
+clicks.clear()
+press(pygame.K_RETURN)
+look("Enter поверх двух кораблей")
+if before[0] != (4, False, (2, 2)) \
+        or (hand(), state.placed_count, sorted(map(sorted, state.placed_cells))) != before \
+        or clicks:
+    placing.append(f"Enter поверх двух кораблей что-то сделал: было {before[:2]}, "
+                   f"стало {hand()}, {state.placed_count}")
 press(pygame.K_ESCAPE)
 
 # Сброс стирает флот сразу, а Backspace, пока поле пусто, возвращает его. И

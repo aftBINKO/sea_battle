@@ -25,6 +25,7 @@ from data.python.custom_map import Customization  # noqa: E402
 from data.python.draw import draw_key_help  # noqa: E402
 from data.python.menu import Menu, Statistic, Instruction  # noqa: E402
 from data.python.play import Play, GameOver, PlayWithBot  # noqa: E402
+from data.python import screen as screen_module  # noqa: E402
 from data.python.screen import Screen  # noqa: E402
 from data.python.settings import Settings, About  # noqa: E402
 
@@ -118,6 +119,18 @@ for cls in SCREENS:
 
         if gamepad:
             pad_pages = [name for name, _rows, _foot in pages]
+
+            # Строка, где названа клавиша с кнопкой геймпада, на вкладку
+            # геймпада попасть должна. Переводят по целым словам, и «Enter
+            # поверх корабля» пропадал целиком: такого слова в словаре нет
+            pad_what = {what for _keys, what in pages[0][1]}
+            lost = [keys for keys, what in pages[-1][1]
+                    if what not in pad_what
+                    and any(word in screen_module.GAMEPAD_WORDS
+                            for word in keys.replace(",", " ").split())]
+            if lost:
+                problems.append(f"{cls.__name__}: строки с кнопкой геймпада пропали "
+                                f"с его вкладки: {lost}")
         else:
             key_pages = [name for name, _rows, _foot in pages]
 
