@@ -238,6 +238,8 @@ def sort_achievements(rows, columns):
 class Achievements(Screen):
     """Достижения"""
 
+    STICK_SCROLLS = True
+
     KEYS_HELP = (("Вверх, вниз", "по карточкам, с последней — на кнопку"),
                  ("PgUp, PgDn, Home, End", "страницами, в начало, в конец"),
                  ("Tab, Shift+Tab", "следующая или прошлая вкладка"),

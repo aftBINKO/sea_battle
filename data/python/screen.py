@@ -5,12 +5,13 @@
 кадр. Одинаковой была и обработка выхода — крестик в углу, Esc и закрытие
 окна. Отличается у экранов только середина, её они и доопределяют.
 """
+import math
 import os
 
 import pygame
 
 from .window import terminate, present, get_events, design_size, mouse_spot, help_shown, \
-    gamepad_connected, help_tab, mark_help_seen, set_help_tabs
+    gamepad_connected, help_tab, key_event, mark_help_seen, scroll_rate, set_help_tabs
 from .assets import get_sound, play_sound
 from .draw import close_mark, contrast, draw_key_help, put_sprite, Button, Glide, Glow, \
     HIGHLIGHT, HELP_FOOT
@@ -49,6 +50,13 @@ REPEAT_KEYS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT,
 #: в два.
 REPEAT_DELAY = 400
 REPEAT_RATE = 55
+
+#: Самый долгий кадр, который засчитывают повтору и правому стику, мс. Часы
+#: экрана первым тиком меряют время с их создания, а экран достижений заводят
+#: ещё до входа в меню и открывают тем же объектом после титулов: первый кадр
+#: «длился» бы всё время, что игрок провёл в другом месте, и наклонённый стик
+#: одним махом уносил бы текст в самый конец
+LONGEST_FRAME = 100
 
 #: Крестик отмеряется от правого верхнего угла холста и стоит там на всех
 #: экранах. Расстановка и бой держали его выше и правее — из экрана в экран
@@ -180,6 +188,10 @@ class Screen:
     #: сперва кладёт корабль, экран говорит это своими словами
     ESC_HELP = "назад"
 
+    #: Листает ли правый стик этот экран. Только списки: стик шлёт стрелки
+    #: вверх и вниз, а на поле боя или в меню они водят прицел и карусель
+    STICK_SCROLLS = False
+
     def __init__(self, screen, fps):
         self.screen = screen
         self.fps = fps
@@ -193,6 +205,11 @@ class Screen:
 
         #: Разбирается ли сейчас повтор удержания. По нему молчит щелчок.
         self.repeating = False
+
+        #: Сколько строк правый стик набрал, но ещё не пролистал, — доля
+        #: строки со знаком. None — стик в покое: первая строка тронутого
+        #: стика идёт сразу, как у нажатой стрелки
+        self.stick_rest = None
 
         #: Место, на котором сейчас держат мышь. Кнопки срабатывают по
         #: отпусканию, и заряженное нажатием место ждёт здесь, пока мышь не
@@ -253,7 +270,16 @@ class Screen:
         if not gamepad_connected():
             return [("Клавиши", rows, HELP_FOOT)]
 
-        return [("Геймпад", gamepad_rows(rows), HELP_FOOT_PAD),
+        # Правый стик клавишей не притворяется, и перевод с клавиатуры его не
+        # найдёт — строку о нём дописываем геймпаду сами
+        # Встаёт последней из строк экрана — перед общими B и Start
+        pad = gamepad_rows(rows)
+        if self.STICK_SCROLLS:
+            common = next((index for index, (keys, _what) in enumerate(pad)
+                           if keys in ("B", "Start")), len(pad))
+            pad.insert(common, ("Правый стик", "листать плавно"))
+
+        return [("Геймпад", pad, HELP_FOOT_PAD),
                 ("Клавиатура и мышь", rows, HELP_FOOT_KEYS)]
 
     def light_close(self, position):
@@ -450,7 +476,8 @@ class Screen:
         if self.held is None:
             return []
 
-        was, self.held_for = self.held_for, self.held_for + self.clock.get_time()
+        was = self.held_for
+        self.held_for += min(self.clock.get_time(), LONGEST_FRAME)
         if self.held_for < REPEAT_DELAY:
             return []
 
@@ -464,6 +491,31 @@ class Screen:
                                    dict(self.held.dict, repeat=True))
 
         return [again] * (int(now // REPEAT_RATE) - int(since // REPEAT_RATE))
+
+    def stick_scrolled(self):
+        """Стрелки вверх или вниз, которые набежали от правого стика за кадр.
+
+        Приходят повтором: экран листает ими как удержанной стрелкой — молча,
+        без щелчка на каждую строку. Экран, который правым стиком не листают,
+        не получает ничего
+        """
+        rate = scroll_rate() if self.STICK_SCROLLS else 0
+        if not rate:
+            self.stick_rest = None
+            return []
+
+        # Стик только тронули — первая строка сразу, как от нажатой стрелки
+        if self.stick_rest is None:
+            self.stick_rest = math.copysign(1, rate)
+        self.stick_rest += rate * min(self.clock.get_time(), LONGEST_FRAME) / 1000
+
+        steps = int(self.stick_rest)
+        self.stick_rest -= steps
+
+        key = pygame.K_DOWN if steps > 0 else pygame.K_UP
+        again = pygame.event.Event(pygame.KEYDOWN,
+                                   dict(key_event(pygame.KEYDOWN, key).dict, repeat=True))
+        return [again] * abs(steps)
 
     def handle(self, event):
         """Разобрать событие, до которого каркасу дела нет"""
@@ -547,8 +599,9 @@ class Screen:
             events = get_events()
             if help_shown():
                 self.held = None
+                self.stick_rest = None
             else:
-                events = self.repeated() + events
+                events = self.stick_scrolled() + self.repeated() + events
 
             for event in events:
                 # Повтор разбираем молча: щелчок на каждый шаг удержания

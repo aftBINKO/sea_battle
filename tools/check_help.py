@@ -477,6 +477,155 @@ print(f"  удержание на экране после отключения: 
 if page.held is not None:
     problems.append("выдернутый геймпад оставил на экране зажатую стрелку")
 
+
+# Держат ли клавишу — спрашивают сами устройства: удержанный Backspace на
+# расстановке так узнаёт, что Y отпустили, даже если отпускания не пришло
+class Pad:
+    """Геймпад, у которого зажаты названные кнопки"""
+
+    def __init__(self, *pressed):
+        self.pressed = pressed
+
+    def get_button(self, button):
+        return button in self.pressed
+
+
+class Pulled:
+    """Геймпад, который выдернули, пока его спрашивали"""
+
+    def get_button(self, _button):
+        raise pygame.error("выдернут")
+
+
+held_cases = []
+for name, pads, wanted in (("Y зажат", [Pad(C.CONTROLLER_BUTTON_Y)], True),
+                           ("зажат A", [Pad(C.CONTROLLER_BUTTON_A)], False),
+                           ("выдернутый и с Y", [Pulled(), Pad(C.CONTROLLER_BUTTON_Y)], True),
+                           ("только выдернутый", [Pulled()], False),
+                           ("геймпада нет", [], False)):
+    window._gamepads.clear()
+    window._gamepads.update(enumerate(pads))
+    got = window.key_held(C.K_BACKSPACE)
+    held_cases.append((name, got))
+    if got != wanted:
+        problems.append(f"держат ли Backspace, «{name}»: {got}, ждали {wanted}")
+window._gamepads.clear()
+print(f"  держат ли Backspace: {held_cases}")
+
+
+# Стрелку держат и через WASD, и наклоном левого стика: диагональ прицела в
+# бою спрашивает, зажата ли поперечная, и должна их видеть
+class Pressed(tuple):
+    """Клавиатура, на которой зажата клавиша на месте W. По коду клавиши
+    настоящая обёртка ищет через раскладку — здесь такой клавиши нет"""
+
+    def __getitem__(self, key):
+        return False if key >= len(self) else tuple.__getitem__(self, key)
+
+
+real_pressed, real_focused = pygame.key.get_pressed, pygame.key.get_focused
+pygame.key.get_pressed = lambda: Pressed(place == C.KSCAN_W for place in range(512))
+pygame.key.get_focused = lambda: True
+by_wasd = window.key_held(C.K_UP), window.key_held(C.K_DOWN)
+pygame.key.get_pressed, pygame.key.get_focused = real_pressed, real_focused
+
+window._stick[C.CONTROLLER_AXIS_LEFTX] = 1
+by_stick = window.key_held(C.K_RIGHT), window.key_held(C.K_LEFT)
+window._stick.clear()
+print(f"  W держит «вверх» {by_wasd[0]}, «вниз» {by_wasd[1]}; стик вправо держит «вправо» "
+      f"{by_stick[0]}, «влево» {by_stick[1]}")
+if by_wasd != (True, False) or by_stick != (True, False):
+    problems.append(f"стрелка через WASD или стик не видна как зажатая: {by_wasd}, {by_stick}")
+
+print("=== правый стик листает длинные тексты ===")
+
+RIGHT_Y = C.CONTROLLER_AXIS_RIGHTY
+
+
+def tilt(share):
+    """Наклонить правый стик; вернуть, во что окно его перевело"""
+    return window.translate(stick(RIGHT_Y, share))
+
+
+# Стик клавишей не становится: он задаёт скорость. В мёртвой зоне — покой,
+# вниз — положительная, до упора — самая большая
+rates = {}
+for share in (0.2, 0.5, 1.0, -1.0):
+    swallowed = tilt(share)
+    rates[share] = round(window.scroll_rate(), 2)
+    if swallowed is not None:
+        problems.append(f"правый стик стал событием {swallowed}")
+print(f"  строк в секунду по наклону: {rates}")
+if rates[0.2] or not 0 < rates[0.5] < rates[1.0] == window.SCROLL_FASTEST \
+        or rates[-1.0] != -window.SCROLL_FASTEST:
+    problems.append(f"скорость правого стика не растёт с наклоном: {rates}")
+
+
+class Frames:
+    """Часы экрана, у которых каждый кадр идёт столько, сколько скажут"""
+
+    def __init__(self, length):
+        self.length = length
+
+    def get_time(self):
+        return self.length
+
+
+reading = Instruction(canvas, 200, path)
+reading.build()
+reading.clock = Frames(100)
+menu_page = Menu.__new__(Menu)
+Screen.__init__(menu_page, canvas, 200)
+menu_page.clock = Frames(100)
+
+tilt(1.0)
+first = reading.stick_scrolled()
+steps = [len(first)] + [len(reading.stick_scrolled()) for _ in range(4)]
+keys = {(event.key, event.repeat) for event in first}
+menu_steps = menu_page.stick_scrolled()
+start_row = reading.text.row
+for event in first:
+    reading.handle(event)
+moved = reading.text.row - start_row
+tilt(-1.0)
+up = {event.key for event in reading.stick_scrolled()}
+seen(REMOVED)
+after_unplug = window.scroll_rate(), reading.stick_scrolled()
+print(f"  до упора вниз, кадры по 100 мс: строк {steps}, клавиши {keys}, текст сдвинулся на "
+      f"{moved}; вверх — {up}; в меню — {menu_steps}; выдернули — скорость "
+      f"{after_unplug[0]}, строк {len(after_unplug[1])}")
+if steps != [4, 3, 3, 3, 3] or keys != {(C.K_DOWN, True)}:
+    problems.append(f"правый стик листает не так: {steps}, {keys}")
+if moved != len(first):
+    problems.append(f"обучение от правого стика сдвинулось на {moved} из {len(first)}")
+if up != {C.K_UP}:
+    problems.append(f"правый стик вверх шлёт {up}")
+if menu_steps:
+    problems.append("правый стик листает экран, который не список")
+if after_unplug != (0, []):
+    problems.append(f"выдернутый геймпад оставил правый стик наклонённым: {after_unplug}")
+
+# Кадр в минуту — так меряют часы экрана, открытого тем же объектом после
+# титулов: первый тик считает время с прошлого захода. Стик не должен унести
+# текст на тысячу восемьсот строк
+reading.clock = Frames(60_000)
+tilt(1.0)
+long_frame = len(reading.stick_scrolled())
+seen(REMOVED)
+print(f"  кадр в минуту при наклоне до упора: строк {long_frame}")
+if long_frame != 4:
+    problems.append(f"долгий кадр унёс текст правым стиком на {long_frame} строк")
+
+window._gamepads[0] = object()
+pad_rows = {cls.__name__: any(keys == "Правый стик" for keys, _what in cls.__new__(cls)
+                              .help_pages()[0][1])
+            for cls in SCREENS}
+window._gamepads.clear()
+print(f"  строка о правом стике на вкладке «Геймпад»: {pad_rows}")
+wanted_rows = {cls.__name__: cls.STICK_SCROLLS for cls in SCREENS}
+if pad_rows != wanted_rows or sum(pad_rows.values()) != 4:
+    problems.append(f"строка о правом стике не там: {pad_rows}")
+
 print("=== надписи «нажми ещё раз» называют и B ===")
 
 from data.python import menu as menu_module  # noqa: E402

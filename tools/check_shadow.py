@@ -41,6 +41,16 @@ for path in sorted(pathlib.Path("data/python").glob("*.py")):
             problems.append(f"{path.name}: {cls.name}.{name}")
             print(f"  {path.name}: поле {cls.name}.{name} перекрывает одноимённый метод")
 
+        # Метод, объявленный в классе дважды: работает последний, а первый
+        # лежит мёртвым и сбивает с толку. У обучения так полтора месяца
+        # висели два __init__ подряд. Свойство с сеттером — не повтор
+        names = [node.name for node in cls.body if isinstance(node, ast.FunctionDef)
+                 and not any(isinstance(mark, ast.Attribute) and mark.attr == "setter"
+                             for mark in node.decorator_list)]
+        for name in sorted({name for name in names if names.count(name) > 1}):
+            problems.append(f"{path.name}: {cls.name}.{name} дважды")
+            print(f"  {path.name}: метод {cls.name}.{name} объявлен дважды")
+
 #: Поля, которые каркас экрана заводит себе сам. Занять их своим значением —
 #: значит сломать каркас: `size` он сверяет с размером холста, за `done` и
 #: `outcome` смотрит после каждого события.

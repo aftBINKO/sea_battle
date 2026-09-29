@@ -691,6 +691,8 @@ class Statistic(Screen):
 class Instruction(Screen):
     """Обучение"""
 
+    STICK_SCROLLS = True
+
     KEYS_HELP = (("Вверх, вниз, PgUp, PgDn", "листать"),
                  ("Home, End", "в начало, в конец"),
                  ("Enter", "закрыть"))
@@ -703,10 +705,6 @@ class Instruction(Screen):
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
-
-    def __init__(self, screen, fps, path):
-        self.path_config = os.path.join(path, "config.json")
-        super().__init__(screen, fps)
 
     def __init__(self, screen, fps, path):
         self.path_config = os.path.join(path, "config.json")

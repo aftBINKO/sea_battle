@@ -44,6 +44,7 @@ KEYS = (pygame.K_RETURN, pygame.K_ESCAPE, pygame.K_SPACE, pygame.K_UP, pygame.K_
 #: она выходит из игры, и прогон меню кончался бы на первом же её нажатии
 LETTERS = ((pygame.KSCAN_W, pygame.K_w, ord("ц")), (pygame.KSCAN_A, pygame.K_a, ord("ф")),
            (pygame.KSCAN_S, pygame.K_s, ord("ы")), (pygame.KSCAN_D, pygame.K_d, ord("в")),
+           (pygame.KSCAN_R, pygame.K_r, ord("к")),  # сброс на расстановке
            # Цифры верхнего ряда: меню ставит ими режим в вырез — тоже по месту
            *((getattr(pygame, f"KSCAN_{number}"), ord(str(number)), ord(str(number)))
              for number in range(1, 9)))
@@ -119,7 +120,8 @@ def events():
             else:
                 out.append(pygame.event.Event(
                     pygame.CONTROLLERAXISMOTION, instance_id=0,
-                    axis=random.choice(list(window.STICK) + list(window.TRIGGERS)),
+                    axis=random.choice(list(window.STICK) + list(window.TRIGGERS)
+                                       + [window.SCROLL_AXIS]),
                     value=random.randint(-window.STICK_RANGE, window.STICK_RANGE)))
         else:
             out.append(random_key())

@@ -1,5 +1,5 @@
 from .window import terminate, present, get_events, design_size, mouse_spot, rumble, \
-    help_shown
+    help_shown, key_held
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, moving,
                    Glide, Glow,
@@ -12,7 +12,7 @@ from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_f
 from .saves import get_values, set_statistic
 from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START
 from .achievements import recount
-from .screen import AGAIN_WAIT, Screen, back_key
+from .screen import AGAIN_WAIT, Screen, back_key, tab_step
 import math
 import pygame as pg
 import os
@@ -67,6 +67,70 @@ RUMBLE_SANK = (0.2, 0.35, 120)
 #: целиком — без записи, без опыта, — а Esc и боковую кнопку «назад» жмут
 #: и нечаянно. Уходит второе нажатие, пока надпись видна
 LEAVE_HINT = "Партия не закончена — нажми {} ещё раз, чтобы выйти"
+
+#: С какого уровня сложности прицел больше не помогает: на «Сложном» и
+#: «Невозможном» стрелки ходят по всем клеткам подряд, а Tab не ведёт к
+#: раненому. Ниже стрелки перешагивают обстрелянные клетки, а Tab водит по
+#: клеткам у раненого корабля
+AIM_HELP_BELOW = 4
+
+#: До какого уровня включительно Tab ведёт только по линии раненого — туда,
+#: где корабль может продолжаться. Выше, на «Нормальном», — по всем клеткам
+#: вокруг: какие из них пустые, игрок решает сам
+AIM_LINE_UP_TO = 2
+
+#: Две стрелки сразу — прицел идёт по диагонали. Разом клавиши не нажимают
+#: никогда: первая успевает сдвинуть прицел, а ниже «Сложного» — и
+#: перешагнуть обстрелянные клетки. Вторая, пришедшая за столько мс, считает
+#: диагональ оттуда, где прицел стоял до первой
+CHORD_WAIT = 150
+
+
+def wounded(hits):
+    """Раненые корабли — попадания, сгруппированные по соседству.
+
+    Берём только то, что видно игроку: попадания по кораблям, ещё не
+    потопленным. Где корабль лежит на самом деле, не спрашиваем: соседние
+    попадания — один корабль, потому что корабли друг друга не касаются
+    """
+    left, groups = set(hits), []
+    while left:
+        group, queue = [], [left.pop()]
+        while queue:
+            column, row = queue.pop()
+            group.append((column, row))
+            for dx, dy in DIRECTIONS:
+                if (column + dx, row + dy) in left:
+                    left.remove((column + dx, row + dy))
+                    queue.append((column + dx, row + dy))
+        groups.append(sorted(group))
+
+    return groups
+
+
+def wound_targets(hits, shot, line):
+    """Клетки, куда Tab ведёт прицел, — в порядке чтения поля.
+
+    line — только туда, где корабль может продолжаться: у одного попадания
+    это четыре стороны, у нескольких — два конца их линии. Иначе — все
+    клетки вокруг раненого, и по диагонали тоже. Обстрелянные не берём
+    """
+    targets = set()
+    for group in wounded(hits):
+        if line and len(group) > 1:
+            (x1, y1), (x2, y2) = group[0], group[-1]
+            dx, dy = (1, 0) if y1 == y2 else (0, 1)
+            near = [(x1 - dx, y1 - dy), (x2 + dx, y2 + dy)]
+        elif line:
+            near = [(group[0][0] + dx, group[0][1] + dy) for dx, dy in DIRECTIONS]
+        else:
+            near = [(column + dx, row + dy) for column, row in group for dx, dy in NEIGHBOURS]
+
+        targets.update(near)
+
+    return sorted(((column, row) for column, row in targets
+                   if 0 <= column <= 9 and 0 <= row <= 9 and (column, row) not in shot),
+                  key=lambda cell: (cell[1], cell[0]))
 
 
 class Battle:
@@ -679,9 +743,24 @@ class PlayWithBot(Screen):
     """Бой"""
 
     KEYS_HELP = (("Стрелки", "прицел по полю противника"),
+                 ("Стрелки", "две сразу — прицел по диагонали"),
+                 ("Shift+стрелки", "прицел к краю поля"),
                  ("Enter, пробел", "выстрел"),
                  ("Правая кнопка, Backspace", "пометить: здесь корабля нет"))
     ESC_HELP = "бросить партию — дважды"
+
+    def key_help(self):
+        """Ниже «Сложного» прицел помогает — подсказка говорит и об этом.
+
+        Экран подсказки спрашивают и без партии, у пустого экрана: тогда
+        сложности нет, и говорим как о лёгкой
+        """
+        rows = super().key_help()
+        if getattr(self, "difficulty", 0) < AIM_HELP_BELOW:
+            rows[0] = ("Стрелки", "прицел, мимо обстрелянных клеток")
+            rows.insert(3, ("Tab, Shift+Tab", "прицел к раненому кораблю"))
+
+        return rows
 
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
@@ -765,6 +844,10 @@ class PlayWithBot(Screen):
         #: Клетки чужого поля, помеченные «здесь корабля нет». Клетками, а не
         #: на спрайтах: поле при пересборке заводится заново, пометки остаются
         self.marks = set()
+
+        #: Последняя стрелка, шагнувшая одна, — клавиша, клетка до шага и
+        #: когда: вторая стрелка сразу следом шагнёт по диагонали оттуда
+        self.chord = (None, None, 0)
 
         self.add_cell()
         try:
@@ -951,13 +1034,17 @@ class PlayWithBot(Screen):
                 self.sound.play()
                 return
 
-            dx, dy = AIM_KEYS[event.key]
-            moved = (min(max(self.aim[0] + dx, 0), 9), min(max(self.aim[1] + dy, 0), 9))
+            far = bool(getattr(event, "mod", 0) & pg.KMOD_SHIFT)
+            step, start = self.aim_chord(event)
+            moved = self.aim_step(step, far, start)
 
             # На краю поля прицел стоит, и щёлкать нечему
             if moved != self.aim:
                 self.aim = moved
                 self.sound.play()
+
+        elif event.key == pg.K_TAB and self.aim_helps():
+            self.aim_wound(tab_step(event))
 
         elif event.key in SHOOT_KEYS and self.aim is not None:
             # Стреляем тем же путём, что и мышь, — нажатием в середину
@@ -968,6 +1055,99 @@ class PlayWithBot(Screen):
 
         elif event.key == MARK_KEY and self.aim is not None:
             self.toggle_mark(self.aim)
+
+    def aim_helps(self):
+        """Помогает ли прицел: ниже «Сложного» — да"""
+        return self.difficulty < AIM_HELP_BELOW
+
+    def aim_chord(self, event):
+        """Куда и откуда шагает прицел по этой стрелке.
+
+        Держат поперечную — по диагонали: на бумаге к клетке наискосок
+        тянутся так же часто, как вбок, а стрелками туда выходило два шага,
+        и первый ниже «Сложного» улетал через обстрелянные клетки. Держат,
+        а не нажали: стрелка приходит и с клавиатуры, и с WASD, и с
+        крестовины, и со стика — спрашиваем устройства
+        """
+        dx, dy = AIM_KEYS[event.key]
+        now, again = pg.time.get_ticks(), getattr(event, "repeat", False)
+        across = next((key for key, (ax, _ay) in AIM_KEYS.items()
+                       if (ax != 0) != (dx != 0) and key_held(key)), None)
+
+        if across is None:
+            if not again:
+                self.chord = (event.key, self.aim, now)
+            return (dx, dy), self.aim
+
+        # Поперечную нажали только что, и она уже шагнула одна — диагональ
+        # считаем от клетки до её шага. Потом — от того места, где прицел
+        # стоит: держат одну и постукивают другой
+        key, before, at = self.chord
+        start = self.aim
+        if key == across and not again and now - at <= CHORD_WAIT:
+            start = before
+        self.chord = (None, None, 0)
+
+        ax, ay = AIM_KEYS[across]
+        return (dx + ax, dy + ay), start
+
+    def aim_step(self, step, far=False, start=None):
+        """Куда шагнёт прицел по стрелке; с Shift — до упора.
+
+        Пока прицел помогает, обстрелянные клетки он перешагивает: стрелять
+        туда нельзя, а пометку там не ставят. Дальше в ту сторону нетронутых
+        нет — стоит где стоял. До упора — это последняя клетка, куда он
+        ступил бы: край поля или последняя нетронутая перед ним.
+
+        start — откуда шагать, если не оттуда, где прицел сейчас
+        """
+        shot = set(self.battle.open_cell_player) if self.aim_helps() else set()
+        column, row = start or self.aim
+        landed = self.aim
+
+        while True:
+            column, row = column + step[0], row + step[1]
+            if not (0 <= column <= 9 and 0 <= row <= 9):
+                return landed
+
+            if (column, row) not in shot:
+                landed = (column, row)
+                if not far:
+                    return landed
+
+    def aim_wound(self, step):
+        """Перевести прицел на следующую клетку у раненого корабля; Shift+Tab
+        — на предыдущую.
+
+        Раненый — попадания по кораблю, ещё не потопленному: это видно и
+        игроку. На лёгких уровнях клетки — только по линии, где корабль может
+        продолжаться, на «Нормальном» — все вокруг. Пометки «здесь корабля
+        нет» не берём: игрок их уже решил. Раненых нет — Tab молчит
+        """
+        state = self.battle
+        afloat = {tuple(cell) for ship in state.ship_cells_bot for cell in ship}
+        hits = [cell for cell in state.open_cell_player if cell in afloat]
+        targets = [cell for cell in wound_targets(hits, set(state.open_cell_player),
+                                                  self.difficulty <= AIM_LINE_UP_TO)
+                   if cell not in self.marks]
+        if not targets:
+            return
+
+        if self.aim in targets:
+            target = targets[(targets.index(self.aim) + step) % len(targets)]
+        else:
+            # Прицел не у раненого — к ближайшей клетке от него, от мыши над
+            # полем или от середины
+            start = self.aim or next((cell.pos for cell in self.all_sprites_2
+                                      if cell.pointed), AIM_START)
+            target = min(targets, key=lambda cell: (math.dist(cell, start), cell[1], cell[0]))
+
+        if target == self.aim:
+            return  # клетка у раненого одна, и прицел уже на ней
+
+        self.aim = target
+        self.unpoint()
+        self.sound.play()
 
     def toggle_mark(self, cell):
         """Поставить или снять пометку «здесь корабля нет» на чужом поле.
@@ -1328,6 +1508,8 @@ INFO_COLOR = (0, 0, 0, 200)
 
 class Play(Screen):
     """Игра по сюжету"""
+
+    STICK_SCROLLS = True
 
     KEYS_HELP = (("Вверх, вниз, PgUp, PgDn", "листать задание"),
                  ("Влево, вправо", "выбрать «Играть» или «Сдаться»"),

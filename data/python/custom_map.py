@@ -3,7 +3,8 @@ import math
 import random
 import os
 
-from .window import terminate, present, get_events, design_size, mouse_spot
+from .window import terminate, present, get_events, design_size, help_shown, key_held, \
+    mouse_spot
 from .draw import create_sprite, content_rect, green_for, BoardLayout, Button, \
     die_glyph, CELL_POINTED, DIE_SIZE, Glide, Glow, GREEN_ON_DARK, HIGHLIGHT
 from .assets import get_font, play_sound
@@ -366,6 +367,21 @@ TURN_HINT = "Пробел или правая кнопка — повернут�
 #: жмут кнопки. Enter цифрового блока окно переводит в обычный само
 PLACE_KEYS = (pg.K_RETURN,)
 
+#: Сброс — клавиша R по её месту на клавиатуре, в любой раскладке
+RESET_KEY = pg.KSCAN_R
+
+#: Сколько держать Backspace — на геймпаде Y, — чтобы убрать весь флот, мс.
+#: У R кнопки на геймпаде нет, а свободных кнопок почти не осталось
+WIPE_HOLD = 700
+
+#: Сколько удержание молчит, прежде чем «Сброс» начнёт наливаться, мс:
+#: обычное короткое нажатие не должно мелькать заливкой
+WIPE_QUIET = 150
+
+#: Густота налива «Сброса» в конце удержания — гуще заливки под мышью,
+#: чтобы читалась как отсчёт, а не как наведение
+WIPE_FILL = 110
+
 
 
 def ship_width(size, length):
@@ -660,12 +676,15 @@ class Customization(Screen):
     """Расстановка"""
 
     KEYS_HELP = (("Стрелки или Enter", "взять корабль на поле и водить"),
+                 ("Shift+стрелки", "корабль или рамку — до края поля"),
                  ("Пробел, правая кнопка, колесо", "повернуть корабль в руке"),
                  ("Правая кнопка по кораблю", "повернуть его на поле"),
                  ("Tab, Shift+Tab", "сменить корабль в руке"),
                  ("Enter", "поставить; флот готов — в бой"),
                  ("Enter", "поверх стоящего корабля — поднять его вместо своего"),
+                 ("Стрелки, Enter", "весь флот на поле — выбрать корабль и поднять"),
                  ("Backspace, Ctrl+Z", "снять последний; на пустом поле — вернуть флот"),
+                 ("Backspace", "удержать — убрать весь флот"),
                  ("Пробел, кубик", "перемешать флот"),
                  ("R", "расставить заново"))
     ESC_HELP = "корабль в панель, без корабля — назад"
@@ -707,6 +726,15 @@ class Customization(Screen):
         #: то есть поверх него, и второй Enter подряд иначе поднимал бы его
         #: обратно
         self.just_placed = None
+
+        #: Сколько держат Backspace, снявший корабль, мс; None — не держат. И
+        #: флот, каким он был до этого нажатия: его и запомнит сброс
+        self.wipe_for = None
+        self.wipe_fleet = None
+
+        #: Стоящий корабль, обведённый рамкой со стрелок, когда весь флот на
+        #: поле и брать в руку нечего. Enter поднимает его
+        self.picked = None
 
         #: Флот, стёртый последним сбросом, — клетками кораблей. Backspace,
         #: пока поле пусто, возвращает его; поставили хоть один корабль —
@@ -895,6 +923,13 @@ class Customization(Screen):
             self.key_drop(hand)
             return False
 
+        # И рамку на стоящем корабле Esc сперва гасит, а не уводит с экрана
+        if leaving and self.picked is not None and (event.type == pg.KEYDOWN
+                                                    or self.backs(event)):
+            play_sound(self.click)
+            self.picked = None
+            return False
+
         return leaving
 
     def start_battle(self, sound=True):
@@ -952,16 +987,41 @@ class Customization(Screen):
 
     def handle(self, event):
         """Кнопки, горячие клавиши и перетаскивание кораблей"""
+        # Нажали что-то ещё или отпустили Backspace — удержание прервано
+        if event.type in (pg.KEYDOWN, pg.MOUSEBUTTONDOWN) \
+                or event.type == pg.KEYUP and event.key == pg.K_BACKSPACE:
+            self.wipe_for = None
+
+        # Мышь взялась за дело — рамка со стрелок гаснет, как и корабль со
+        # стрелок уходит в панель
+        if event.type == pg.MOUSEBUTTONDOWN:
+            self.picked = None
+
         if event.type == pg.KEYDOWN:
             # Ctrl+Z — та же отмена, что Backspace: её пальцы ищут сами. По
             # месту клавиши: в русской раскладке она — «я»
-            code = event.key
-            if getattr(event, "scancode", None) == pg.KSCAN_Z \
-                    and getattr(event, "mod", 0) & pg.KMOD_CTRL:
+            code, place = event.key, getattr(event, "scancode", None)
+            if place == pg.KSCAN_Z and getattr(event, "mod", 0) & pg.KMOD_CTRL:
                 code = pg.K_BACKSPACE
 
-            if self.on_key(code, tab_step(event)):
+            # R — тоже по месту клавиши, как WASD и Q: в русской раскладке она
+            # «к» и сбрасывать молчала. А буква R чужой раскладки, стоящая на
+            # другой клавише, не сбрасывает
+            elif place == RESET_KEY:
+                code = pg.K_r
+            elif place and code == pg.K_r:
+                code = None
+
+            fleet = [list(cells) for cells in self.placement.placed_cells]
+            far = bool(getattr(event, "mod", 0) & pg.KMOD_SHIFT)
+            if self.on_key(code, tab_step(event), far):
                 return
+
+            # Backspace снял корабль — удержанный дальше, он уберёт весь флот.
+            # Только сам Backspace: Ctrl+Z держат не за этим. И только когда
+            # он снял корабль: вернувший флот на пустое поле тут же стёр бы его
+            if event.key == pg.K_BACKSPACE and self.placement.placed_count < len(fleet):
+                self.wipe_for, self.wipe_fleet = 0, fleet
 
         # Правая кнопка поворачивает то, по чему кликнули: корабль на поле —
         # его, не поднимая; корабль на стрелках или пустое место — корабль
@@ -1030,8 +1090,11 @@ class Customization(Screen):
         self.placement.cell_group.update(event, points)
         self.placement.ship_group.update(self.screen, event)
 
-    def on_key(self, key, step=1):
+    def on_key(self, key, step=1, far=False):
         """Клавиши расстановки. Правда — если событие на этом разобрано.
+
+        far — стрелку жмут с Shift: корабль в руке едет к краю поля, рамка —
+        к последнему кораблю в ту сторону.
 
         Стрелки или Enter берут в руку самый длинный из нерасставленных
         кораблей и ставят его на поле — туда, где мышь, или посередине.
@@ -1047,6 +1110,10 @@ class Customization(Screen):
         if key not in PLACE_KEYS:
             self.just_placed = None
 
+        # Рамку водят стрелками и снимают с неё Enter — прочие клавиши её гасят
+        if key not in AIM_KEYS and key not in PLACE_KEYS:
+            self.picked = None
+
         if key == pg.K_r:
             play_sound(self.click)
             self.rebuild_fleet()
@@ -1059,8 +1126,10 @@ class Customization(Screen):
             self.shuffle()  # пробел свободен, пока корабль не в руке
 
         elif key in AIM_KEYS and self.keyed is not None:
+            # До края — шагом во всё поле: key_move сам держит корабль на нём
             dx, dy = AIM_KEYS[key]
-            self.key_move((self.key_cell[0] + dx, self.key_cell[1] + dy))
+            reach = 10 if far else 1
+            self.key_move((self.key_cell[0] + dx * reach, self.key_cell[1] + dy * reach))
 
         elif key == pg.K_TAB and self.keyed is not None:
             self.key_swap(step)
@@ -1071,18 +1140,79 @@ class Customization(Screen):
         elif key == pg.K_BACKSPACE and not mouse_hand:
             self.key_lift()
 
+        # Рамка на стоящем корабле — Enter поднимает его, а не ведёт в бой
+        elif key in PLACE_KEYS and self.picked is not None:
+            self.key_pick(self.picked)
+
         elif key in PLACE_KEYS and self.start_battle():
             return True
 
         elif (key in AIM_KEYS or key in PLACE_KEYS) and not mouse_hand:
             ship = self.spare()
+            start = next((cell.pos for cell in self.placement.cell_group
+                          if cell.pointed), AIM_START)
             if ship is not None:
                 play_sound(self.click)
-                start = next((cell.pos for cell in self.placement.cell_group
-                              if cell.pointed), AIM_START)
                 self.key_take(ship, start, False)
 
+            # Весь флот на поле — брать нечего, и стрелки водят рамку по
+            # стоящим кораблям. Прежде они молчали, и поправить корабль можно
+            # было лишь крюком: Backspace, навести, Enter
+            # Встаёт она у мыши, а без мыши — там, где последний раз была
+            # рука на стрелках: поправил корабль в углу — рамка у него, а не
+            # у середины поля, откуда до соседа пришлось бы идти заново
+            elif key in AIM_KEYS:
+                pointed = any(cell.pointed for cell in self.placement.cell_group)
+                self.key_frame(AIM_KEYS[key], start if pointed else self.key_cell, far)
+
         return False
+
+    def key_frame(self, step, start, far=False):
+        """Перевести рамку на соседний стоящий корабль в эту сторону; far —
+        от соседа к соседу до последнего.
+
+        Рамки ещё нет — встаёт на корабль, ближайший к клетке под мышью или к
+        середине поля. Соседа ищем по серединам кораблей: он должен лежать в
+        эту сторону, а из таких берём ближний, и уход вбок стоит вдвое дороже
+        шага вперёд — иначе стрелка вправо уводила бы в дальний угол. В ту
+        сторону никого — рамка стоит молча, как корабль у края поля
+        """
+        ships = [ship for ship in self.placement.ship_group if ship.installed_map]
+        if not ships:
+            return
+
+        def middle(ship):
+            return (sum(column for column, _row in ship.cells) / ship.length,
+                    sum(row for _column, row in ship.cells) / ship.length)
+
+        def next_to(framed):
+            """Ближний сосед в эту сторону; None — там никого"""
+            here = middle(framed)
+            ahead = []
+            for ship in ships:
+                there = middle(ship)
+                forward = (there[0] - here[0]) * step[0] + (there[1] - here[1]) * step[1]
+                aside = abs((there[0] - here[0]) * step[1] - (there[1] - here[1]) * step[0])
+                if ship is not framed and forward > 0:
+                    ahead.append((forward + 2 * aside, ship))
+
+            return min(ahead, key=lambda pair: pair[0])[1] if ahead else None
+
+        if self.picked is None:
+            framed = min(ships, key=lambda ship: min(
+                abs(column - start[0]) + abs(row - start[1]) for column, row in ship.cells))
+        else:
+            framed = next_to(self.picked)
+            if framed is None:
+                return
+
+        # С Shift — дальше, пока есть куда: каждый шаг только вперёд, так что
+        # обход кончится у последнего корабля в эту сторону
+        while far and next_to(framed) is not None:
+            framed = next_to(framed)
+
+        play_sound(self.click)
+        self.picked = framed
 
     def spare(self, length=None):
         """Нерасставленный корабль: этой длины или самый длинный"""
@@ -1104,6 +1234,7 @@ class Customization(Screen):
         ship.hover = ship.keyed = True
         ship.pointed = False
         self.keyed = ship
+        self.picked = None  # корабль в руке — рамке на поле делать нечего
 
         # Серой клетки мыши под кораблём быть не должно: за него говорит тень
         for one in self.placement.cell_group:
@@ -1366,8 +1497,48 @@ class Customization(Screen):
         if self.placement.placed_count:
             self.before_reset = None
 
+        # Рамка — только на стоящем корабле этого поля. Флот уходит с поля
+        # многими путями — сброс, кубик, мышь, F11 собирает корабли заново, —
+        # и следить за каждым незачем
+        if self.picked is not None and (not self.picked.installed_map
+                                        or not self.picked.alive()):
+            self.picked = None
+
+        # Держат ли Backspace — спрашиваем само устройство: отпускания может и
+        # не прийти, если геймпад выдернули или окно ушло в фон. Под подсказкой
+        # по клавишам флот не стирается: поля за ней не видно
+        if self.wipe_for is not None:
+            if help_shown() or not key_held(pg.K_BACKSPACE):
+                self.wipe_for = None
+            else:
+                self.wipe_for += passed
+                if self.wipe_for >= WIPE_HOLD:
+                    self.wipe_held()
+
         for ship in self.placement.ship_group:
             ship.move(passed)
+
+    def wipe_held(self):
+        """Убрать весь флот удержанным Backspace — как R, только с геймпада тоже.
+
+        Первое нажатие уже сняло последний корабль в руку. Запоминаем флот,
+        каким он был до нажатия, — целиком: Backspace на опустевшем поле
+        вернёт все десять, а не девять
+        """
+        fleet, self.wipe_for = self.wipe_fleet, None
+        play_sound(self.click)
+        self.rebuild_fleet()
+        self.before_reset = fleet
+
+    def wipe_share(self):
+        """Сколько удержания Backspace набрано — от нуля до единицы.
+
+        Первые мгновения — ноль: короткое нажатие не должно мелькать
+        """
+        if self.wipe_for is None:
+            return 0
+
+        return min(1, max(0, (self.wipe_for - WIPE_QUIET) / (WIPE_HOLD - WIPE_QUIET)))
 
     def draw_shadow(self):
         """Обвести тень корабля в руке по её краю.
@@ -1408,8 +1579,13 @@ class Customization(Screen):
 
         # Корабль под указателем обведён: пока его несут, за него говорит
         # подсветка клеток под ним, а стоящий в панели молчал
+        # Рамка со стрелок — та же обводка: выбор с клавиатуры в игре везде
+        # выглядит как наведение мышью
+        #
+        # Пока горит рамка, обводки под мышью нет: два одинаковых выделения
+        # не говорили бы, какой корабль поднимет Enter
         for ship, (_image, spot) in zip(self.placement.ship_group, shown):
-            if ship.pointed:
+            if ship is self.picked or ship.pointed and self.picked is None:
                 pg.draw.rect(self.screen, HIGHLIGHT, spot, SHIP_POINTED)
         self.sprites.draw(self.screen)
 
@@ -1423,6 +1599,16 @@ class Customization(Screen):
         # ничего не делало, и по кнопке этого было не понять. Считаем в
         # отрисовке — корабли ставят, не пересобирая экран
         self.go.active = self.placement.placed_count == 10
+
+        # Удержанный Backspace наливает «Сброс» слева направо: видно, что
+        # держат не зря и сколько ещё осталось
+        share = self.wipe_share()
+        if share:
+            poured = self.reset.rect.copy()
+            poured.width = round(poured.width * share)
+            plate = pg.Surface(poured.size, pg.SRCALPHA)
+            plate.fill((*self.t[1], WIPE_FILL))
+            self.screen.blit(plate, poured)
 
         for button in (self.reset, self.go):
             button.paint(self.screen)

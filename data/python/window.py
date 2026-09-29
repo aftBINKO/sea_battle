@@ -308,6 +308,13 @@ STICK_PRESS = 0.5
 STICK_RELEASE = 0.25
 STICK_RANGE = 32767
 
+#: Правый стик по вертикали листает длинные тексты — обучение, достижения,
+#: титры, задание — плавно и тем быстрее, чем сильнее наклон. Клавишей он
+#: не становится: скорость у клавиши одна. Ближе четверти хода — покой
+SCROLL_AXIS = pygame.CONTROLLER_AXIS_RIGHTY
+SCROLL_FASTEST = 30  # строк в секунду при наклоне до упора
+_scroll_tilt = [0.0]
+
 #: Подключённые геймпады — чтобы SDL присылал их кнопки, геймпад надо
 #: открыть и держать открытым. И куда наклонён стик по каждой оси: -1, 0, 1
 _gamepads = {}
@@ -369,6 +376,41 @@ def gamepad_connected():
     return bool(_gamepads)
 
 
+def key_held(key):
+    """Держат ли клавишу прямо сейчас — на клавиатуре или кнопкой геймпада.
+
+    Спрашиваем сами устройства, а не ждём отпускания: геймпад, выдернутый с
+    зажатой кнопкой, её уже не отпустит, а окно, ушедшее в фон, не узнает,
+    что клавишу отпустили
+    """
+    if pygame.key.get_focused():
+        pressed = pygame.key.get_pressed()
+        if pressed[key]:
+            return True
+
+        # Стрелку держат и через WASD — по месту клавиши, как их и узнаём.
+        # Индекс по коду клавиши обёртка переводит через раскладку, а место
+        # клавиши — индекс самого кортежа
+        if any(tuple.__getitem__(pressed, place)
+               for place, arrow in WASD.items() if arrow == key):
+            return True
+
+    # Левый стик держит стрелку наклоном: окно помнит, куда он наклонён
+    for axis, sides in STICK.items():
+        if key in sides and _stick.get(axis, 0) == (-1 if key == sides[0] else 1):
+            return True
+
+    buttons = [button for button, (one, _mod) in GAMEPAD.items() if one == key]
+    for pad in list(_gamepads.values()):
+        try:
+            if any(pad.get_button(button) for button in buttons):
+                return True
+        except (pygame.error, AttributeError):
+            pass  # его как раз выдернули
+
+    return False
+
+
 def key_event(kind, key, mod=0):
     """Нажатие или отпускание клавиши — таким, каким его прислал бы SDL"""
     return pygame.event.Event(kind, key=key, mod=mod, scancode=0, unicode="")
@@ -416,6 +458,7 @@ def release_pad():
     геймпад начнёт с ровного
     """
     _stick.clear()
+    _scroll_tilt[0] = 0.0
     if not _pad_arrows:
         return None
 
@@ -497,7 +540,24 @@ def from_gamepad(event):
 
         return pad_key(pygame.KEYDOWN, keys[0 if now < 0 else 1])
 
+    if event.type == pygame.CONTROLLERAXISMOTION and event.axis == SCROLL_AXIS:
+        _scroll_tilt[0] = max(-1.0, min(1.0, event.value / STICK_RANGE))
+
     return None
+
+
+def scroll_rate():
+    """Сколько строк в секунду листает правый стик: вниз — больше нуля.
+
+    Скорость растёт с квадратом наклона: чуть тронутый стик ведёт текст
+    медленно, и строку можно дочитать, а до упора — летит
+    """
+    tilt = _scroll_tilt[0]
+    reach = (abs(tilt) - STICK_RELEASE) / (1 - STICK_RELEASE)
+    if reach <= 0:
+        return 0.0
+
+    return math.copysign(SCROLL_FASTEST * reach ** 2, tilt)
 
 #: Под какими ключами храним размер, до которого игрок растянул окно мышью,
 #: место, куда он его поставил, и было ли оно развёрнуто во весь экран.

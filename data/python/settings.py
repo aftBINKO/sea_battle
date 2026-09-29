@@ -1151,6 +1151,8 @@ class Settings(Screen):
 class About(Screen):
     """Титры"""
 
+    STICK_SCROLLS = True
+
     KEYS_HELP = (("Вверх, вниз, PgUp, PgDn", "листать титры"),
                  ("Home, End", "в начало, в конец"),
                  ("Влево, вправо", "выбрать ссылку"),

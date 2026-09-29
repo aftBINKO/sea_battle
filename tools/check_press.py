@@ -777,6 +777,149 @@ game.over_at = None
 
 problems.extend(leaving_bad)
 
+print("=== прицел помогает ниже «Сложного» ===")
+
+helping_bad = []
+SHIFT = pygame.KMOD_LSHIFT
+
+
+def shift_key(code):
+    return pygame.event.Event(pygame.KEYDOWN, key=code, mod=SHIFT, unicode="")
+
+
+WOUNDED_THREE = [(3, 3), (4, 3)]
+
+
+def aim_after(level, aim, *events, shots=WOUNDED_THREE, marks=()):
+    """Куда встанет прицел после этих нажатий: на этом уровне, с этими
+    выстрелами и пометками. На плаву трёхпалубный (3, 3)–(5, 3) и
+    двухпалубный (8, 7)–(8, 8); по умолчанию ранен трёхпалубный"""
+    game.difficulty = level
+    game.battle.ship_cells_bot = [[(3, 3), (4, 3), (5, 3)], [(8, 7), (8, 8)]]
+    game.battle.open_cell_player = list(shots)
+    game.marks = set(marks)
+    game.aim = aim
+    game.unpoint()
+    path_taken = []
+    for event in events:
+        game.on_key(event)
+        path_taken.append(game.aim)
+    return path_taken
+
+
+TAB, BACK_TAB = key(pygame.K_TAB), shift_key(pygame.K_TAB)
+cases = [
+    # Лёгкий: только концы линии — (2, 3) и (5, 3). Первый Tab — к ближнему
+    # от середины, дальше по кругу, Shift+Tab — назад
+    ("лёгкий, Tab ×3 и Shift+Tab", aim_after(2, None, TAB, TAB, TAB, BACK_TAB),
+     [(5, 3), (2, 3), (5, 3), (2, 3)]),
+    # Пометка «здесь корабля нет» — клетка решена, Tab её обходит
+    ("лёгкий, конец линии помечен", aim_after(2, None, TAB, TAB, marks=[(5, 3)]),
+     [(2, 3), (2, 3)]),
+    # Одно попадание — четыре стороны
+    ("лёгкий, одно попадание", sorted(set(aim_after(2, (8, 9), TAB, TAB, TAB, TAB,
+                                                    shots=[(8, 8)]))),
+     [(7, 8), (8, 7), (8, 9), (9, 8)]),
+    ("лёгкий, раненых нет", aim_after(2, (0, 0), TAB, shots=[(0, 5)]), [(0, 0)]),
+    # Нормальный — все клетки вокруг, и по диагонали тоже
+    ("нормальный, клеток у раненого", [len(set(aim_after(3, None, *[TAB] * 12)))], [10]),
+    ("сложный, Tab", aim_after(4, (0, 0), TAB), [(0, 0)]),
+    ("невозможный, Tab", aim_after(5, (0, 0), TAB), [(0, 0)]),
+    # Стрелки ниже «Сложного» перешагивают обстрелянные клетки, на нём — нет
+    ("нормальный, вправо ×2 через попадания", aim_after(3, (1, 3), *[key(pygame.K_RIGHT)] * 2),
+     [(2, 3), (5, 3)]),
+    ("сложный, вправо ×2", aim_after(4, (1, 3), *[key(pygame.K_RIGHT)] * 2), [(2, 3), (3, 3)]),
+    ("нормальный, вправо — дальше всё обстреляно",
+     aim_after(3, (7, 0), key(pygame.K_RIGHT), shots=[(8, 0), (9, 0)]), [(7, 0)]),
+    # Shift — до края; ниже «Сложного» — до последней нетронутой
+    ("сложный, Shift+вправо", aim_after(4, (0, 0), shift_key(pygame.K_RIGHT),
+                                         shots=[(9, 0)]), [(9, 0)]),
+    ("нормальный, Shift+вправо", aim_after(3, (0, 0), shift_key(pygame.K_RIGHT),
+                                            shots=[(9, 0)]), [(8, 0)]),
+    ("Shift+вверх у края", aim_after(4, (4, 0), shift_key(pygame.K_UP)), [(4, 0)]),
+]
+game.difficulty = 3
+for name, got, wanted in cases:
+    print(f"  {name}: {got}")
+    if got != wanted:
+        helping_bad.append(f"{name}: прицел {got}, ждали {wanted}")
+
+rows_by_level = {level: [keys for keys, _what in (setattr(game, "difficulty", level)
+                                                  or game.key_help())]
+                 for level in (2, 3, 4)}
+game.difficulty = 3
+tab_rows = {level: "Tab, Shift+Tab" in rows for level, rows in rows_by_level.items()}
+print(f"  строка про Tab в подсказке по уровням: {tab_rows}")
+if tab_rows != {2: True, 3: True, 4: False}:
+    helping_bad.append(f"строка про Tab в подсказке не на тех уровнях: {tab_rows}")
+
+# Две стрелки сразу — прицел по диагонали. Держат ли поперечную, игра
+# спрашивает устройства — здесь их заменяет список зажатых
+held_now = set()
+play_module.key_held = lambda code: code in held_now
+UP, DOWN = pygame.K_UP, pygame.K_DOWN
+LEFT, RIGHT = pygame.K_LEFT, pygame.K_RIGHT
+
+
+def chord_run(level, aim, steps, shots=(), stale=False):
+    """Прицел после нажатий: каждое — с тем, что в этот миг зажато.
+    stale — первая стрелка нажата давно, и диагональ считают с места"""
+    game.difficulty = level
+    game.battle.ship_cells_bot = [[(3, 3), (4, 3), (5, 3)]]
+    game.battle.open_cell_player = list(shots)
+    game.marks = set()
+    game.aim, game.chord = aim, (None, None, 0)
+    landed = []
+    for held, event in steps:
+        if stale and game.chord[0] is not None:
+            game.chord = (game.chord[0], game.chord[1], game.chord[2] - 10 * play_module.CHORD_WAIT)
+        held_now.clear()
+        held_now.update(held)
+        game.on_key(event)
+        landed.append(game.aim)
+    held_now.clear()
+    return landed
+
+
+def repeat_key(code):
+    return pygame.event.Event(pygame.KEYDOWN, key=code, mod=0, unicode="", repeat=True)
+
+
+# Как на снимке Романа: над прицелом и справа всё обстреляно, свободна клетка
+# наискосок. «Вверх» одна успевает улететь через обстрелянные, а «вправо»
+# следом возвращает прицел на диагональ от клетки, где он стоял
+COLUMN_SHOT = [(5, 4), (5, 3), (5, 2), (6, 5), (7, 5)]
+chords = [
+    ("нормальный: вверх, затем вправо следом",
+     chord_run(3, (5, 5), [({UP}, key(UP)), ({UP, RIGHT}, key(RIGHT))], COLUMN_SHOT),
+     [(5, 1), (6, 4)]),
+    ("нормальный: вверх давно зажата, вправо",
+     chord_run(3, (5, 5), [({UP}, key(UP)), ({UP, RIGHT}, key(RIGHT))], COLUMN_SHOT,
+               stale=True),
+     [(5, 1), (6, 0)]),
+    ("сложный: вправо, затем вниз следом",
+     chord_run(4, (0, 0), [({RIGHT}, key(RIGHT)), ({RIGHT, DOWN}, key(DOWN))]),
+     [(1, 0), (1, 1)]),
+    ("сложный: повтор вправо при зажатой вниз",
+     chord_run(4, (2, 2), [({RIGHT, DOWN}, repeat_key(RIGHT))] * 2), [(3, 3), (4, 4)]),
+    ("сложный: влево зажата, вправо — не диагональ",
+     chord_run(4, (2, 2), [({LEFT, RIGHT}, key(RIGHT))]), [(3, 2)]),
+    ("сложный: вниз зажата, Shift+вправо — до угла",
+     chord_run(4, (0, 0), [({DOWN}, shift_key(RIGHT))]), [(9, 9)]),
+    ("нормальный: наискосок всё обстреляно — стоит",
+     chord_run(3, (0, 0), [({DOWN}, key(RIGHT))], [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5),
+                                                    (6, 6), (7, 7), (8, 8), (9, 9)]),
+     [(0, 0)]),
+]
+play_module.key_held = lambda code: False
+game.difficulty = 3
+for name, got, wanted in chords:
+    print(f"  {name}: {got}")
+    if got != wanted:
+        helping_bad.append(f"{name}: прицел {got}, ждали {wanted}")
+
+problems.extend(helping_bad)
+
 print("=== расстановка с клавиатуры ===")
 
 placing = []
@@ -1164,6 +1307,125 @@ if before[0] != (4, False, (2, 2)) \
                    f"стало {hand()}, {state.placed_count}")
 press(pygame.K_ESCAPE)
 
+# Весь флот на поле — стрелки водят рамку по стоящим кораблям, Enter поднимает
+# обведённый. Первая стрелка ставит рамку на корабль у мыши, дальше — к соседу
+# в ту сторону; в сторону, где никого, рамка стоит молча
+page.build()
+page.rebuild_fleet()
+page.place_fleet(fleet)
+mouse_at = page.layout.cell_rect(7, 3).center
+for cell in state.cell_group:
+    cell.point(mouse_at)
+
+
+def framed():
+    return None if page.picked is None else sorted(page.picked.cells)
+
+
+clicks.clear()
+walk = []
+for code in (pygame.K_RIGHT, pygame.K_RIGHT, pygame.K_RIGHT, pygame.K_UP):
+    press(code)
+    walk.append((pygame.key.name(code), framed(), len(clicks)))
+page.paint()
+frame_spot = page.picked.drawn()[1]
+edge = tuple(page.screen.get_at((frame_spot.x + 1, frame_spot.centery)))[:3]
+print(f"  рамка по флоту: {walk}; край рамки {edge}")
+if [one[1:] for one in walk] != [([(7, 2)], 1), ([(9, 3)], 2), ([(9, 3)], 2),
+                                  ([(9, 0), (9, 1)], 3)]:
+    placing.append(f"рамка ходит по стоящим кораблям не так: {walk}")
+if edge != tuple(custom_map_module.HIGHLIGHT)[:3]:
+    placing.append(f"рамки на корабле не видно: край {edge}")
+
+left = press(pygame.K_ESCAPE)
+print(f"  Esc при рамке: ушли {left}, рамка {framed()}")
+if left or page.picked is not None:
+    placing.append("Esc при рамке должен погасить её, а не увести с экрана")
+
+# Shift со стрелкой ведёт рамку от соседа к соседу до последнего в ту сторону
+page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LEFT, mod=pygame.KMOD_LSHIFT,
+                               unicode=""))
+far_left = framed()
+press(pygame.K_ESCAPE)
+print(f"  Shift+влево от корабля у мыши: рамка на {far_left}")
+if far_left != [(0, 2), (0, 3), (0, 4)]:
+    placing.append(f"Shift+стрелка не довела рамку до последнего корабля: {far_left}")
+
+press(pygame.K_RIGHT)
+press(pygame.K_RETURN)
+look("рамка и Enter")
+if hand() != (1, False, (7, 2)) or state.placed_count != 9 or page.picked is not None:
+    placing.append(f"Enter не поднял корабль под рамкой: в руке {hand()}, "
+                   f"поставлено {state.placed_count}")
+press(pygame.K_RETURN)
+if state.placed_count != 10 or hand() is not None:
+    placing.append(f"поднятый из-под рамки не встал обратно: {state.placed_count}, {hand()}")
+
+# Без мыши над полем рамка встаёт там, где последний раз была рука: поправил
+# трёхпалубный наверху — следующая стрелка обводит его, а не корабль у середины
+for cell in state.cell_group:
+    cell.point((-1, -1))
+press(pygame.K_RIGHT)
+press(pygame.K_UP)
+fixed = framed()
+press(pygame.K_RETURN)
+press(pygame.K_RETURN)
+press(pygame.K_RIGHT)
+print(f"  рамка после правки: правили {fixed}, стрелка обвела {framed()}")
+if fixed != [(5, 0), (6, 0), (7, 0)] or framed() != fixed:
+    placing.append(f"после правки рамка ушла от поправленного корабля: {fixed} -> {framed()}")
+
+
+def outlined(ship):
+    """Обведён ли корабль на кадре: край его рисунка жёлтый"""
+    page.paint()
+    spot = ship.drawn()[1]
+    return tuple(page.screen.get_at((spot.x + 1, spot.centery)))[:3] \
+        == tuple(custom_map_module.HIGHLIGHT)[:3]
+
+
+# Пока горит рамка, мышь не обводит другой корабль: выделение одно
+under_mouse = ship_at([(2, 2), (3, 2)])
+page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=under_mouse.rect.center,
+                               rel=(0, 0), buttons=(0, 0, 0)))
+both = outlined(page.picked), outlined(under_mouse)
+press(pygame.K_ESCAPE)
+mouse_only = outlined(under_mouse)
+print(f"  рамка и мышь на другом корабле: рамка видна {both[0]}, обводка мыши {both[1]}; "
+      f"рамку погасили — обводка мыши {mouse_only}")
+if both != (True, False) or not mouse_only:
+    placing.append(f"рамка и обводка под мышью: {both}, без рамки {mouse_only}")
+
+press(pygame.K_RIGHT)
+page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=AWAY))
+page.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=AWAY))
+by_mouse = page.picked
+press(pygame.K_RIGHT)
+page.handle(key(pygame.K_TAB))
+by_tab = page.picked
+press(pygame.K_RIGHT)
+page.rebuild_fleet()
+page.move_lit(16)
+by_reset = page.picked
+print(f"  рамку погасили: мышь {by_mouse is None}, Tab {by_tab is None}, "
+      f"сброс {by_reset is None}")
+if by_mouse is not None or by_tab is not None or by_reset is not None:
+    placing.append("рамка осталась после мыши, другой клавиши или сброса")
+
+# Shift со стрелкой ведёт корабль в руке к краю поля — целиком на поле
+for cell in state.cell_group:
+    cell.point((-1, -1))
+press(pygame.K_DOWN)
+edges = []
+for code in (pygame.K_RIGHT, pygame.K_DOWN, pygame.K_LEFT, pygame.K_UP):
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=code, mod=pygame.KMOD_LSHIFT,
+                                   unicode=""))
+    edges.append(page.key_cell)
+press(pygame.K_ESCAPE)
+print(f"  Shift+стрелки с четырёхпалубным: {edges}")
+if edges[0][0] != 6 or edges[1][1] != 9 or edges[2][0] != 0 or edges[3][1] != 0:
+    placing.append(f"Shift+стрелки не довели корабль до краёв поля: {edges}")
+
 # Сброс стирает флот сразу, а Backspace, пока поле пусто, возвращает его. И
 # клавишей R, и кнопкой «Сброс»
 page.build()
@@ -1270,6 +1532,93 @@ print(f"  Ctrl+Z: поставлено {state.placed_count}, в руке {hand()
 if state.placed_count != 9 or hand() is None:
     placing.append(f"Ctrl+Z не снял последний корабль: поставлено {state.placed_count}")
 press(pygame.K_ESCAPE)
+
+# R — тоже по месту клавиши: «к» русской раскладки сбрасывает флот, а буква R,
+# которую чужая раскладка поставила на другую клавишу, — нет
+page.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_r, mod=0,
+                               scancode=pygame.KSCAN_O, unicode=""))
+elsewhere = state.placed_count
+page.handle(pygame.event.Event(pygame.KEYDOWN, key=ord("к"), mod=0,
+                               scancode=pygame.KSCAN_R, unicode=""))
+russian = state.placed_count
+print(f"  буква R на чужом месте: поставлено {elsewhere}; «к» на месте R: {russian}")
+if elsewhere != 9:
+    placing.append("буква R на месте другой клавиши сбросила флот")
+if russian != 0:
+    placing.append("«к» на месте R, в русской раскладке, флот не сбросила")
+
+# Удержанный Backspace — на геймпаде Y — убирает весь флот, и «Сброс» при этом
+# наливается. Стёртым запоминается весь флот, вместе с кораблём, которое сняло
+# первое нажатие. Отпустили раньше, подсказка открылась, устройство говорит, что
+# кнопку уже не держат, или держат Ctrl+Z — флот стоит
+holding = [True]
+custom_map_module.key_held = lambda _key: holding[0]
+helping = [False]
+custom_map_module.help_shown = lambda: helping[0]
+HOLD, QUIET = custom_map_module.WIPE_HOLD, custom_map_module.WIPE_QUIET
+
+
+def refleet():
+    page.rebuild_fleet()
+    page.place_fleet(fleet)
+    page.move_lit(16)
+
+
+def tint():
+    """Цвет «Сброса» у левого края, изнутри рамки: налит ли он"""
+    page.paint()
+    rect = page.reset.rect
+    return tuple(page.screen.get_at((rect.x + 8, rect.centery)))[:3]
+
+
+refleet()
+plain = tint()
+press(pygame.K_BACKSPACE)
+lifted_first = state.placed_count
+page.move_lit(QUIET // 2)
+quiet = tint()
+page.move_lit(HOLD - QUIET // 2 - 50)
+poured = tint()
+page.move_lit(60)
+wiped = state.placed_count, len(page.before_reset or ())
+press(pygame.K_BACKSPACE)
+page.move_lit(HOLD * 2)
+restored_all = state.placed_count, sorted(map(sorted, state.placed_cells)) == sorted(
+    map(sorted, fleet))
+print(f"  удержание Backspace: снял до {lifted_first}, «Сброс» {plain} -> {quiet} в начале "
+      f"-> {poured} под конец; стёрто до {wiped[0]}, запомнено {wiped[1]}; Backspace вернул "
+      f"{restored_all[0]}, тот же флот {restored_all[1]}")
+if lifted_first != 9 or wiped != (0, 10):
+    placing.append(f"удержанный Backspace не убрал весь флот: снял до {lifted_first}, "
+                   f"стёрто до {wiped[0]}, запомнено {wiped[1]}")
+if restored_all != (10, True):
+    placing.append(f"после удержанного Backspace флот вернулся не весь: {restored_all}")
+if quiet != plain or poured == plain:
+    placing.append(f"«Сброс» наливается не так: в начале {quiet}, под конец {poured}, "
+                   f"без удержания {plain}")
+
+stopped = []
+for name, stop in (("отпустили", lambda: page.handle(pygame.event.Event(
+        pygame.KEYUP, key=pygame.K_BACKSPACE, mod=0, unicode=""))),
+                   ("устройство не держит", lambda: holding.__setitem__(0, False)),
+                   ("открыли подсказку", lambda: helping.__setitem__(0, True)),
+                   ("Ctrl+Z", None)):
+    refleet()
+    holding[0], helping[0] = True, False
+    if stop is None:
+        page.handle(CTRL_Z)
+    else:
+        press(pygame.K_BACKSPACE)
+        page.move_lit(HOLD // 2)
+        stop()
+    page.move_lit(HOLD * 2)
+    stopped.append((name, state.placed_count))
+    press(pygame.K_ESCAPE)
+holding[0], helping[0] = True, False
+print(f"  удержание прервано: {stopped}")
+for name, count in stopped:
+    if count != 9:
+        placing.append(f"удержание Backspace прервано ({name}), а флот стёрт: {count}")
 
 # Испорченный флот в сохранении — не берём: там корабли внахлёст
 from data.python.saves import set_values  # noqa: E402
