@@ -5,7 +5,7 @@ from datetime import datetime, date
 from threading import Thread
 
 from . import storage
-from .screen import Screen
+from .screen import Screen, tab_step
 from .window import terminate, present, get_events, design_size
 from .draw import (tuned, blit_text, create_sprite, put_sprite, draw_panel, panel_rect,
                    put_text, Glide,
@@ -238,6 +238,11 @@ def sort_achievements(rows, columns):
 class Achievements(Screen):
     """Достижения"""
 
+    KEYS_HELP = (("Вверх, вниз", "по карточкам, с последней — на кнопку"),
+                 ("PgUp, PgDn, Home, End", "страницами, в начало, в конец"),
+                 ("Tab, Shift+Tab", "следующая или прошлая вкладка"),
+                 ("Enter", "нажать «Титульную»"))
+
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
 
     def __init__(self, screen, fps, path):
@@ -290,6 +295,11 @@ class Achievements(Screen):
         #: Карточка, на которой стоят: её водят клавиши, за ней едет список,
         #: и она же идёт за мышью. Обведена жёлтым, как строка настроек.
         self.cursor = 0
+
+        #: Выбор ушёл с карточек на кнопку «Титульная»: туда ведёт стрелка
+        #: вниз с последней карточки. Без этого титулы с клавиатуры было
+        #: не открыть — кнопка нажималась только мышью
+        self.on_button = False
 
         #: Места нарисованных карточек — по ним курсор находит мышь.
         #: Складывает отрисовка: до первого кадра их ещё нет. Последняя
@@ -354,6 +364,7 @@ class Achievements(Screen):
                        if fits(row[self.columns["progress"]])]
 
         self.cursor = 0
+        self.leave_button()
         self.show_row(0)
 
         self.glide.snap(self.row)
@@ -572,6 +583,12 @@ class Achievements(Screen):
         elif self.cursor >= self.row + self.visible:
             self.show_row(self.cursor - self.visible + 1)
 
+    def leave_button(self):
+        """Вернуть выбор с кнопки на карточки"""
+        if self.on_button:
+            self.on_button = False
+            self.title_page.hover = False
+
     def step(self, row):
         """Перейти к этой строке и щёлкнуть, если сдвинулись"""
         was = self.row
@@ -615,6 +632,8 @@ class Achievements(Screen):
                     self.sound.play() if row == self.row else self.step(row)
 
         elif event.type == pygame.MOUSEMOTION:
+            # Мышь двинулась — выбор снова её, как и прицел в бою
+            self.on_button = False
             self.title_page.track(event.pos)
 
             # Курсор идёт за мышью — как в настройках и на титулах.
@@ -640,9 +659,32 @@ class Achievements(Screen):
                 self.show_row(row)
 
         elif event.type == pygame.KEYDOWN:
-            # Tab листает вкладки — так же, как разделы настроек
+            # Tab листает вкладки — так же, как разделы настроек, и так же
+            # с Shift назад
             if event.key == pygame.K_TAB:
-                self.open_tab((self.tab + 1) % len(TABS))
+                self.open_tab((self.tab + tab_step(event)) % len(TABS))
+                return
+
+            # На кнопке Enter её жмёт, стрелка вверх возвращает к карточкам,
+            # а любая другая клавиша списка — и возвращает, и делает своё
+            if self.on_button:
+                if event.key == pygame.K_RETURN:
+                    self.sound.play()
+                    self.close("titles")
+                    return
+
+                if event.key == pygame.K_DOWN:
+                    return  # ниже кнопки ничего нет
+
+                self.leave_button()
+                if event.key == pygame.K_UP:
+                    self.sound.play()
+                    return
+
+            # Стрелка вниз с последней карточки — на кнопку под списком
+            elif event.key == pygame.K_DOWN and self.cursor >= len(self.listed) - 1:
+                self.sound.play()
+                self.on_button = True
                 return
 
             # Клавиши водят курсор, а список идёт следом: прежде они гоняли
@@ -785,6 +827,8 @@ class Achievements(Screen):
                        (self.list_top + self.list_bottom) // 2),
                       (128, 128, 128), anchor="center")
 
+        if self.on_button:
+            self.title_page.hover = True
         self.title_page.paint(self.screen)
 
         # Жёлоб и заливка теми же цветами, что у невыполненной и выполненной
@@ -821,8 +865,9 @@ class Achievements(Screen):
         # Карточка под курсором обведена жёлтым: иначе не видно, где стоишь, —
         # ни с клавиатуры, ни мышью. Рамка едет отдельно от карточек: она
         # догоняет выбранную, пока список догоняет свою строку, и на месте
-        # между ними её видно на обеих сразу.
-        if rows:
+        # между ними её видно на обеих сразу. Пока выбор на кнопке, рамки
+        # нет: подсвечено одно место — то, что нажмёт Enter.
+        if rows and not self.on_button:
             pygame.draw.rect(
                 self.screen, HIGHLIGHT,
                 pygame.Rect(row_x,
@@ -931,6 +976,9 @@ class Achievements(Screen):
 
 class Titles(Screen):
     """Титульная"""
+
+    KEYS_HELP = (("Стрелки", "по карточкам титулов"),
+                 ("Enter", "надеть или снять титул"))
 
 
     click = os.path.join("data", os.path.join("sound", "click.ogg"))

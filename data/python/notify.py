@@ -10,7 +10,7 @@ import os
 import pygame
 
 from .draw import moving
-from .window import design_size, mouse_spot, set_overlay
+from .window import design_size, mouse_spot, on_gamepad, set_overlay
 from .assets import custom_font, fit_size, get_font, load_image, play_sound
 
 SIZE = (440, 100)
@@ -20,6 +20,14 @@ COLOR = (0, 85, 0)  # тот же зелёный, что у выполненно
 #: игре отмечено нажимаемое размером с кнопку, а плашка в четыреста сорок
 #: пикселей поперёк экрана кричала бы им громче всего остального.
 LIT_COLOR = (0, 130, 0)
+#: Плашка-сообщение — не награда: серая, а не зелёная. Зелёным в игре
+#: отмечено выполненное, а подключённый геймпад ничего не выполнил
+NOTE_COLOR = (45, 45, 45)
+
+#: Что сообщаем, когда подключили геймпад: иначе о том, что Start
+#: показывает его кнопки, узнали бы только из обучения
+GAMEPAD_NOTE = "Геймпад подключён — Start покажет кнопки"
+
 RADIUS = 20  # скруглены только нижние углы: плашка висит на верхнем краю
 SPEED = 300  # пикселей в секунду
 HOLD = 3000  # сколько висит на экране, мс
@@ -52,18 +60,34 @@ _inside_achievements = False
 _waiting = []
 
 
-def notify(name, image=None, number=None, subtitle="Достижение получено"):
+def notify(name, image=None, number=None, subtitle="Достижение получено", is_award=True):
     """Показать плашку с наградой поверх текущего экрана.
 
     Награды, пришедшие одномоментно, сходятся в одну плашку со счётчиком:
     порознь их не прочитать. А те, что пришли, пока плашку уже читают, ждут
     очереди — подменять надпись под читающим нельзя.
+
+    `is_award=False` — не награда, а сообщение: серое, молчит, по клику ничего
+    не открывает и с наградами в пачку не сходится
     """
     global _push, _tick
 
-    award = {"name": name, "image": image, "number": number, "subtitle": subtitle}
+    award = {"name": name, "image": image, "number": number, "subtitle": subtitle,
+             "award": is_award}
 
-    if _push is not None and _push["stage"] == "in":
+    # Сообщения не копятся: геймпад, выдернутый и воткнутый пять раз подряд,
+    # дал бы пять плашек по три секунды. Важно последнее — им и заменяем:
+    # ждущее в очереди выбрасываем, а висящее на экране переписываем на месте
+    # и даём ему провисеть заново. Уезжающее не трогаем — новое встанет за ним
+    if not is_award:
+        _waiting[:] = [one for one in _waiting if one["award"]]
+        if _push is not None and not _push["award"] and _push["stage"] != "out":
+            _push.update(name=name, subtitle=subtitle)
+            if _push["stage"] == "hold":
+                _push["until"] = pygame.time.get_ticks() + HOLD
+            return
+
+    if _push is not None and _push["stage"] == "in" and _push["award"] and award["award"]:
         # Плашка ещё выезжает — эти награды пришли одномоментно: за первую
         # сюжетную победу разом дают «Пролог», «В путь» и «Время обеда», а за
         # сотую партию — до одиннадцати штук. Показываем их одной плашкой:
@@ -96,8 +120,14 @@ def _show_waiting():
         _push = None
         return
 
-    first, count = _waiting[0], len(_waiting)
-    _waiting.clear()
+    # Сообщение идёт своей плашкой, в пачку с наградами не сходится
+    if not _waiting[0]["award"]:
+        _push = dict(_waiting.pop(0), count=1, offset=float(-SIZE[1]), stage="in", until=0)
+        return
+
+    awards = [one for one in _waiting if one["award"]]
+    _waiting[:] = [one for one in _waiting if not one["award"]]
+    first, count = awards[0], len(awards)
 
     if count == 1:
         _push = dict(first, count=1, offset=float(-SIZE[1]), stage="in", until=0)
@@ -107,7 +137,7 @@ def _show_waiting():
     # клику список открывается на первой накопленной
     _push = {"name": f"{BATCH_NAME}: {count}", "subtitle": BATCH_SUBTITLE,
              "image": None, "number": first["number"], "count": count,
-             "offset": float(-SIZE[1]), "stage": "in", "until": 0}
+             "offset": float(-SIZE[1]), "stage": "in", "until": 0, "award": True}
 
 
 def push_rect():
@@ -139,6 +169,9 @@ def click(position):
     plate = push_rect()
     if plate is None or not plate.collidepoint(position) or _inside_achievements:
         return False
+
+    if not _push["award"]:
+        return False  # сообщение ничего не открывает — клик идёт экрану
 
     number = _push["number"]
     _push = None  # плашка своё отслужила
@@ -175,7 +208,8 @@ def draw(surface, size):
             else min(0, _push["offset"] + SPEED * step)
         if _push["offset"] == 0:
             _push["stage"], _push["until"] = "hold", now + HOLD
-            play_sound(SOUND)
+            if _push["award"]:
+                play_sound(SOUND)
 
     elif _push["stage"] == "hold":
         if now >= _push["until"]:
@@ -195,9 +229,10 @@ def draw(surface, size):
     # мыши сюда не приходит — плашка рисуется поверх любого экрана, своего
     # разбора событий у неё нет, — поэтому спрашиваем указатель сами.
     # Пока список открыт, клик по ней ничего не делает: и не светим.
-    lit = not _inside_achievements and plate.collidepoint(mouse_spot())
+    lit = _push["award"] and not _inside_achievements and plate.collidepoint(mouse_spot())
+    colour = (LIT_COLOR if lit else COLOR) if _push["award"] else NOTE_COLOR
 
-    pygame.draw.rect(surface, LIT_COLOR if lit else COLOR, plate,
+    pygame.draw.rect(surface, colour, plate,
                      border_bottom_left_radius=RADIUS, border_bottom_right_radius=RADIUS)
 
     text_left = plate.x + PAD
@@ -226,10 +261,19 @@ def draw(surface, size):
         font = get_font(custom_font(2), fit_size(line, custom_font(2), size_, room, minimum=12))
         text = font.render(line, True, (255, 255, 255))
 
-        if _push["count"] > 1:
+        # Без значка — по середине: у пачки его нет, нет его и у плашки о
+        # геймпаде, и текст у левого края висел бы криво. Рядом со значком
+        # текст встаёт к нему — так они читаются вместе
+        if icon is None:
             surface.blit(text, text.get_rect(center=(plate.centerx, plate.y + offset)))
         else:
             surface.blit(text, text.get_rect(midleft=(text_left, plate.y + offset)))
 
 
+def gamepad_added(name):
+    """Геймпад подключили — сказать, как узнать его кнопки"""
+    notify(name or "Геймпад", subtitle=GAMEPAD_NOTE, is_award=False)
+
+
 set_overlay(draw, click)
+on_gamepad(gamepad_added)

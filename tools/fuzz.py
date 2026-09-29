@@ -35,7 +35,30 @@ path, canvas = start({"mission": "5", "XP": 4200, "games": 30,
                       "victories": 18, "defeats": 12})
 
 KEYS = (pygame.K_RETURN, pygame.K_ESCAPE, pygame.K_SPACE, pygame.K_UP, pygame.K_DOWN,
-        pygame.K_LEFT, pygame.K_RIGHT, pygame.K_r, pygame.K_BACKSPACE, pygame.K_a)
+        pygame.K_LEFT, pygame.K_RIGHT, pygame.K_r, pygame.K_BACKSPACE, pygame.K_a,
+        pygame.K_TAB, pygame.K_KP_ENTER, pygame.K_HOME, pygame.K_END, pygame.K_PAGEUP,
+        pygame.K_PAGEDOWN, pygame.K_F1)
+
+#: Буквы, которые игра узнаёт по месту на клавиатуре, — с тем, что на них
+#: написано в латинской и в русской раскладке. Q здесь нет: на главном меню
+#: она выходит из игры, и прогон меню кончался бы на первом же её нажатии
+LETTERS = ((pygame.KSCAN_W, pygame.K_w, ord("ц")), (pygame.KSCAN_A, pygame.K_a, ord("ф")),
+           (pygame.KSCAN_S, pygame.K_s, ord("ы")), (pygame.KSCAN_D, pygame.K_d, ord("в")),
+           # Цифры верхнего ряда: меню ставит ими режим в вырез — тоже по месту
+           *((getattr(pygame, f"KSCAN_{number}"), ord(str(number)), ord(str(number)))
+             for number in range(1, 9)))
+
+
+def random_key():
+    """Нажатие клавиши: обычной, буквы по месту или Tab с Shift и без"""
+    roll = random.random()
+    if roll < 0.25:
+        scancode, *codes = random.choice(LETTERS)
+        return pygame.event.Event(pygame.KEYDOWN, key=random.choice(codes),
+                                  scancode=scancode, mod=0)
+
+    mod = pygame.KMOD_LSHIFT if random.random() < 0.3 else 0
+    return pygame.event.Event(pygame.KEYDOWN, key=random.choice(KEYS), mod=mod)
 
 frame = [0]
 
@@ -67,7 +90,7 @@ def events():
             #
             # Изредка шлём половину клика: так проверяется и уведённое в
             # сторону нажатие, и отпускание, которому нажатия не было
-            button = random.choice([1, 1, 1, 3, 4, 5])
+            button = random.choice([1, 1, 1, 3, 4, 5, pygame.BUTTON_X1, pygame.BUTTON_X2])
             out.append(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button,
                                           pos=position))
             if random.random() < 0.8:
@@ -76,12 +99,35 @@ def events():
 
         elif roll < 0.6:
             out.append(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=position))
-        elif roll < 0.75:
+        elif roll < 0.73:
             out.append(pygame.event.Event(pygame.MOUSEMOTION, pos=position, rel=(1, 1)))
+        elif roll < 0.74:
+            out.append(pygame.event.Event(pygame.WINDOWLEAVE))
+        elif roll < 0.75:
+            # Окно ушло в фон — с зажатой крестовиной игра отпускает её сама
+            out.append(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+        elif roll < 0.8:
+            # Отпускание стрелки: им кончается удержание
+            out.append(pygame.event.Event(pygame.KEYUP, key=random.choice(KEYS[3:7]), mod=0))
+        elif roll < 0.85:
+            # Геймпад: кнопка или наклон стика. Его окно переводит в клавиши —
+            # тем же переводом, что и ниже
+            if random.random() < 0.7:
+                kind = random.choice([pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP])
+                out.append(pygame.event.Event(kind, button=random.choice(list(window.GAMEPAD)),
+                                              instance_id=0))
+            else:
+                out.append(pygame.event.Event(
+                    pygame.CONTROLLERAXISMOTION, instance_id=0,
+                    axis=random.choice(list(window.STICK) + list(window.TRIGGERS)),
+                    value=random.randint(-window.STICK_RANGE, window.STICK_RANGE)))
         else:
-            out.append(pygame.event.Event(pygame.KEYDOWN, key=random.choice(KEYS)))
+            out.append(random_key())
 
-    return out
+    # Тем же переводом, что и настоящие события: WASD в стрелки, цифровой
+    # Enter в обычный, уход мыши из окна в движение за край. Без него всё
+    # это до экранов не доходило бы вовсе
+    return [event for event in map(window.translate, out) if event is not None]
 
 
 patch_events(events)
@@ -172,6 +218,31 @@ def frozen(screen):
     return first == second
 
 
+class Ready(Customization):
+    """Расстановка, которая открывается с уже расставленным флотом.
+
+    Бою нужна дорога через неё, а случайными нажатиями флот теперь почти не
+    расставить: стрелки и Enter берут корабль в руку, пробел его крутит, а
+    «назад» уводит с экрана. Саму расстановку гоняет свой прогон — здесь
+    она лишь дорога в бой.
+    """
+
+    def build(self):
+        super().build()
+        if self.placement.placed_count == 0:
+            self.shuffle()
+
+
+def fought():
+    """Бой с расстановкой, которая пускает в него сразу"""
+    standing = play_module.Customization
+    play_module.Customization = Ready
+    try:
+        return watched(PlayWithBot)(canvas, fps, path, 300, 3, True, None, "Игрок")
+    finally:
+        play_module.Customization = standing
+
+
 screens = [
     ("меню", lambda: watched(make_menu)(canvas, fps, path).menu()),
     ("настройки", lambda: watched(Settings)(canvas, fps, path).menu()),
@@ -184,8 +255,7 @@ screens = [
     ("задания", lambda: watched(Play)(canvas, fps, path).menu()),
     ("завершение", lambda: watched(GameOver)(canvas, fps, path, True, 14, 300, 3)),
     ("расстановка", lambda: watched(Customization)(canvas, fps, path, True).result()),
-    ("бой", lambda: watched(PlayWithBot)(canvas, fps, path, 300, 3, True, None,
-                                     "Игрок")),
+    ("бой", lambda: fought()),
 ]
 
 problems = []

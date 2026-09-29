@@ -5,7 +5,9 @@ import sys
 import math
 import os
 
-from .assets import load_image, set_sound_volume
+from pygame._sdl2 import controller
+
+from .assets import load_image, play_sound, set_sound_volume
 from .saves import extract_files, get_setting, get_values, package, set_values, version
 
 
@@ -258,6 +260,245 @@ MIN_WINDOW_SIZE = (1024, MIN_DESIGN_HEIGHT)
 #: полноэкранного режима. 1366x768 влезает в любой современный монитор.
 DEFAULT_WINDOW_SIZE = (1366, 768)
 
+#: WASD и стрелки, в которые они переводятся. Узнаём клавишу по месту на
+#: клавиатуре, а не по букве: в русской раскладке эти же клавиши пишут
+#: «ц ф ы в», и по букве WASD молчали бы ровно у тех, кто в неё и играет
+WASD = {pygame.KSCAN_W: pygame.K_UP, pygame.KSCAN_A: pygame.K_LEFT,
+        pygame.KSCAN_S: pygame.K_DOWN, pygame.KSCAN_D: pygame.K_RIGHT}
+
+#: Enter цифрового блока — тот же Enter. Экраны ждут K_RETURN, и прежде он
+#: работал только на расстановке, где его перечислили отдельно
+ENTERS = {pygame.K_KP_ENTER: pygame.K_RETURN}
+
+#: Куда «уходит» мышь, покинувшая окно, — в координатах окна. Левее и выше
+#: любого угла: после перевода на холст точка остаётся за его краем
+OUTSIDE = (-1, -1)
+
+#: Клавиша подсказки по клавишам экрана — привычная «справка»
+HELP_KEY = pygame.K_F1
+
+#: Кнопки геймпада и клавиши, которыми они становятся. Экраны о геймпаде не
+#: знают: всё в игре уже делается с клавиатуры, и кнопка просто нажимает
+#: ту же клавишу. A — подтвердить, B — назад, X — пробел (поворот, выстрел,
+#: перемешать), Y — Backspace, плечи — разделы, Start — подсказка по
+#: клавишам, Back — назад, как и B. Расположение — по стандарту SDL: у
+#: геймпадов Xbox, PlayStation и Switch кнопки подписаны по-разному, а
+#: места у них одни.
+GAMEPAD = {
+    pygame.CONTROLLER_BUTTON_DPAD_UP: (pygame.K_UP, 0),
+    pygame.CONTROLLER_BUTTON_DPAD_DOWN: (pygame.K_DOWN, 0),
+    pygame.CONTROLLER_BUTTON_DPAD_LEFT: (pygame.K_LEFT, 0),
+    pygame.CONTROLLER_BUTTON_DPAD_RIGHT: (pygame.K_RIGHT, 0),
+    pygame.CONTROLLER_BUTTON_A: (pygame.K_RETURN, 0),
+    pygame.CONTROLLER_BUTTON_B: (pygame.K_ESCAPE, 0),
+    pygame.CONTROLLER_BUTTON_X: (pygame.K_SPACE, 0),
+    pygame.CONTROLLER_BUTTON_Y: (pygame.K_BACKSPACE, 0),
+    pygame.CONTROLLER_BUTTON_LEFTSHOULDER: (pygame.K_TAB, pygame.KMOD_LSHIFT),
+    pygame.CONTROLLER_BUTTON_RIGHTSHOULDER: (pygame.K_TAB, 0),
+    pygame.CONTROLLER_BUTTON_START: (HELP_KEY, 0),
+    pygame.CONTROLLER_BUTTON_BACK: (pygame.K_ESCAPE, 0),
+}
+
+#: Левый стик — те же стрелки. Наклон считаем нажатием, когда он прошёл
+#: половину хода, а отпусканием — когда вернулся ближе четверти: без этого
+#: зазора стик на границе дрожал бы, и стрелка нажималась бы сама собой
+STICK = {pygame.CONTROLLER_AXIS_LEFTX: (pygame.K_LEFT, pygame.K_RIGHT),
+         pygame.CONTROLLER_AXIS_LEFTY: (pygame.K_UP, pygame.K_DOWN)}
+STICK_PRESS = 0.5
+STICK_RELEASE = 0.25
+STICK_RANGE = 32767
+
+#: Подключённые геймпады — чтобы SDL присылал их кнопки, геймпад надо
+#: открыть и держать открытым. И куда наклонён стик по каждой оси: -1, 0, 1
+_gamepads = {}
+_stick = {}
+
+#: События геймпада — их разбирает from_gamepad
+GAMEPAD_EVENTS = (pygame.CONTROLLERDEVICEADDED, pygame.CONTROLLERDEVICEREMOVED,
+                  pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP,
+                  pygame.CONTROLLERAXISMOTION)
+
+
+def open_gamepads():
+    """Завести геймпады. Подключённые при запуске SDL пришлёт событием сам"""
+    try:
+        if not controller.get_init():
+            controller.init()
+    except pygame.error:
+        pass  # без подсистемы геймпадов играют с клавиатуры и мышью
+
+
+#: Вибрирует ли геймпад — настройка «Вибрация геймпада». Держим здесь, как
+#: draw держит анимации: бой зовёт толчок каждым попаданием, и лезть за
+#: настройкой в файл на каждый выстрел незачем
+_rumble = True
+
+
+def set_rumble(on):
+    """Включить или выключить вибрацию геймпада"""
+    global _rumble
+    _rumble = bool(on)
+
+
+def rumble(low, high, length):
+    """Толкнуть геймпад: сила низкого и высокого мотора от нуля до единицы и
+    сколько, в мс. Без геймпада или с выключенной вибрацией — ничего"""
+    if not _rumble:
+        return
+
+    for pad in list(_gamepads.values()):
+        try:
+            pad.rumble(low, high, length)
+        except (pygame.error, AttributeError):
+            pass  # не умеет вибрировать или его как раз выдернули
+
+
+#: Кого позвать, когда геймпад подключили, — с его названием. Плашку о
+#: подключении держит notify: окно о плашках не знает, как и о наградах
+_on_gamepad = None
+
+
+def on_gamepad(callback):
+    """Кому сообщать о подключённом геймпаде"""
+    global _on_gamepad
+    _on_gamepad = callback
+
+
+def gamepad_connected():
+    """Подключён ли хоть один геймпад — от этого зависит подсказка по F1"""
+    return bool(_gamepads)
+
+
+def key_event(kind, key, mod=0):
+    """Нажатие или отпускание клавиши — таким, каким его прислал бы SDL"""
+    return pygame.event.Event(kind, key=key, mod=mod, scancode=0, unicode="")
+
+
+#: Стрелки и курки, которые сейчас держит геймпад, — по порядку нажатия. Их
+#: отпускание может не прийти вовсе: геймпад выдернули или окно ушло в фон,
+#: а там SDL событий геймпада не шлёт. Удержание на экране тогда листало бы
+#: само и без конца — отпускаем их сами
+_pad_arrows = []
+
+#: Что с геймпада повторяется, пока держат: стрелки и листание страницей
+ARROWS = (pygame.K_UP, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT,
+          pygame.K_PAGEUP, pygame.K_PAGEDOWN)
+
+#: Курки — листание страницей: левый вверх, правый вниз. У клавиатуры для
+#: этого PgUp и PgDn, а у геймпада длинный список иначе мотали бы по строке.
+#: Курок — та же ось, что и стик, только от нуля до конца хода, и тот же
+#: зазор между нажатием и отпусканием
+TRIGGERS = {pygame.CONTROLLER_AXIS_TRIGGERLEFT: pygame.K_PAGEUP,
+            pygame.CONTROLLER_AXIS_TRIGGERRIGHT: pygame.K_PAGEDOWN}
+
+
+def forget_arrow(key):
+    """Стрелка геймпада больше не держится"""
+    if key in _pad_arrows:
+        _pad_arrows.remove(key)
+
+
+def pad_key(kind, key, mod=0):
+    """Клавиша от геймпада — с учётом того, какие стрелки он держит"""
+    if key in ARROWS:
+        forget_arrow(key)
+        if kind == pygame.KEYDOWN:
+            _pad_arrows.append(key)
+
+    return key_event(kind, key, mod)
+
+
+def release_pad():
+    """Отпустить всё, что держал геймпад; None — он не держал ничего.
+
+    Отпускаем последнюю нажатую стрелку: удерживается на экране всегда
+    она, прежние повтор уже не ведут. Наклон стика забываем — вернувшись,
+    геймпад начнёт с ровного
+    """
+    _stick.clear()
+    if not _pad_arrows:
+        return None
+
+    key = _pad_arrows[-1]
+    _pad_arrows.clear()
+
+    return key_event(pygame.KEYUP, key)
+
+
+def from_gamepad(event):
+    """Событие геймпада как клавиша; None — клавишей оно не становится.
+
+    Подключение и отключение геймпада разбираем здесь же: SDL присылает их
+    тем же потоком событий, что и нажатия
+    """
+    if event.type == pygame.CONTROLLERDEVICEADDED:
+        try:
+            pad = controller.Controller(event.device_index)
+            number = pad.as_joystick().get_instance_id()
+        except pygame.error:
+            return None  # отключили, пока подключался
+
+        # SDL присылает подключение и для уже открытого — не повторяемся
+        if number not in _gamepads and _on_gamepad is not None:
+            _on_gamepad(getattr(pad, "name", None))
+        _gamepads[number] = pad
+        return None
+
+    if event.type == pygame.CONTROLLERDEVICEREMOVED:
+        _gamepads.pop(event.instance_id, None)
+        return release_pad()
+
+    if event.type in (pygame.CONTROLLERBUTTONDOWN, pygame.CONTROLLERBUTTONUP):
+        if event.button not in GAMEPAD:
+            return None
+
+        key, mod = GAMEPAD[event.button]
+        kind = pygame.KEYDOWN if event.type == pygame.CONTROLLERBUTTONDOWN else pygame.KEYUP
+        return pad_key(kind, key, mod)
+
+    if event.type == pygame.CONTROLLERAXISMOTION and event.axis in TRIGGERS:
+        share = event.value / STICK_RANGE
+        was = _stick.get(event.axis, 0)
+        if share >= STICK_PRESS:
+            now = 1
+        elif share <= STICK_RELEASE:
+            now = 0
+        else:
+            now = was  # между порогами — как было
+
+        if now == was:
+            return None
+
+        _stick[event.axis] = now
+        return pad_key(pygame.KEYDOWN if now else pygame.KEYUP, TRIGGERS[event.axis])
+
+    if event.type == pygame.CONTROLLERAXISMOTION and event.axis in STICK:
+        share = event.value / STICK_RANGE
+        was = _stick.get(event.axis, 0)
+        if abs(share) >= STICK_PRESS:
+            now = 1 if share > 0 else -1
+        elif abs(share) <= STICK_RELEASE:
+            now = 0
+        else:
+            now = was  # между порогами — как было
+
+        if now == was:
+            return None
+
+        _stick[event.axis] = now
+        keys = STICK[event.axis]
+        if now == 0:
+            return pad_key(pygame.KEYUP, keys[0 if was < 0 else 1])
+
+        # Стик перебросили разом на другую сторону: прежняя стрелка больше
+        # не держится, хотя отпускания её и не было
+        if was:
+            forget_arrow(keys[0 if was < 0 else 1])
+
+        return pad_key(pygame.KEYDOWN, keys[0 if now < 0 else 1])
+
+    return None
+
 #: Под какими ключами храним размер, до которого игрок растянул окно мышью,
 #: место, куда он его поставил, и было ли оно развёрнуто во весь экран.
 #:
@@ -388,9 +629,12 @@ def centre_window():
 
 def create_window(path):
     """Функция создаёт окно pygame"""
-    global _window, _canvas, _smooth, _screenmode, _path_config, _maximized, _fps
+    global _window, _canvas, _smooth, _screenmode, _path_config, _maximized, _fps, \
+        _help_seen
 
     path_config = os.path.join(path, "config.json")
+    open_gamepads()
+    _help_seen = bool(get_setting(path_config, HELP_SEEN_KEY, False))
 
     # Размер, до которого растянули окно, запоминаем до смены режима: иначе
     # он потерялся бы, стоило уйти в полноэкранный и вернуться
@@ -638,6 +882,164 @@ def mouse_spot():
     return to_canvas(pygame.mouse.get_pos())
 
 
+#: Открыта ли подсказка по клавишам. Она общая на всю игру, а не на экран:
+#: F1 ловится здесь, как и F11, а рисует её цикл кадра того экрана, что открыт
+_help = False
+
+#: Открытая вкладка подсказки и где вкладки нарисованы — в координатах
+#: холста. Вкладки есть, пока подключён геймпад: «Геймпад» и «Клавиатура и
+#: мышь». Выбранную помним до конца запуска: открыл подсказку снова — она
+#: на той же вкладке
+_help_tab = 0
+_help_tabs = []
+
+#: Щелчок вкладки — тот же, что у вкладок настроек
+HELP_CLICK = os.path.join("data", "sound", "click.ogg")
+
+
+#: Открывали ли подсказку хоть раз — ключ в config.json. Пока нет, главное
+#: меню подсказывает, что она есть: иначе о ней знал бы только тот, кто
+#: прочёл обучение. Читаем при создании окна, пишем при первом открытии
+HELP_SEEN_KEY = "help_seen"
+_help_seen = False
+
+
+def help_shown():
+    """Открыта ли подсказка по клавишам"""
+    return _help
+
+
+def help_seen():
+    """Открывали ли подсказку по клавишам хоть раз"""
+    return _help_seen
+
+
+def mark_help_seen():
+    """Запомнить, что подсказку открыли, — и больше о ней не напоминать"""
+    global _help_seen
+    if _help_seen:
+        return
+
+    _help_seen = True
+    if _path_config is not None:
+        set_values(_path_config, {HELP_SEEN_KEY: True})
+
+
+def close_help():
+    """Убрать подсказку — там, где её нечем показать"""
+    global _help
+    _help = False
+
+
+def help_tab():
+    """Какая вкладка подсказки открыта"""
+    return _help_tab
+
+
+def set_help_tabs(spots):
+    """Запомнить, где нарисованы вкладки: по ним ловится клик"""
+    global _help_tabs
+    _help_tabs = list(spots)
+
+
+def open_help_tab(index):
+    """Открыть вкладку подсказки. На ту же — молча: ничего не случилось"""
+    global _help_tab
+    if index != _help_tab:
+        play_sound(HELP_CLICK)
+        _help_tab = index
+
+
+def translate(event):
+    """Событие ввода, каким его видят экраны; None — экранам его не отдают.
+
+    Отдельно от get_events, чтобы тот же перевод проходил и случайный ввод
+    фаззера: он кладёт события прямо в экраны, мимо очереди SDL.
+    """
+    global _help
+
+    # Окно ушло в фон — там SDL событий геймпада не шлёт, и отпускание
+    # зажатой крестовины пропало бы. Отпускаем её сами; самим экранам
+    # уход в фон ни о чём не говорит
+    if event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
+        released = release_pad()
+        if released is not None:
+            return released
+
+    # Геймпад — первым: его кнопки становятся клавишами и дальше идут тем
+    # же путём, что и настоящие, — Start открывает подсказку, как F1
+    if event.type in GAMEPAD_EVENTS:
+        event = from_gamepad(event)
+        if event is None:
+            return None
+
+    # Полный экран по F11 — на любом экране игры. Ловим здесь, а не в
+    # самих экранах: их полтора десятка, и каждому пришлось бы объяснять
+    # одно и то же, а забывший об этом экран стал бы единственным, где
+    # клавиша молчит.
+    if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+        toggle_fullscreen()
+        return None
+
+    # WASD — те же стрелки, а Enter цифрового блока — тот же Enter, на
+    # всех экранах сразу: держать их повторяет шаг так же, отпускание так
+    # же обрывает повтор
+    if event.type in (pygame.KEYDOWN, pygame.KEYUP):
+        same = WASD.get(getattr(event, "scancode", None), ENTERS.get(event.key))
+        if same is not None:
+            event = pygame.event.Event(event.type, {**event.__dict__, "key": same})
+
+    # Отпускание боковых кнопок глотаем: «назад» закрывает экран нажатием,
+    # «вперёд» не делает ничего, а удержание стрелки обрывается на любом
+    # отпускании мыши — и срывалось бы, стоило задеть боковую кнопку
+    if event.type == pygame.MOUSEBUTTONUP \
+            and event.button in (pygame.BUTTON_X1, pygame.BUTTON_X2):
+        return None
+
+    # Мышь ушла из окна — для экранов это движение мимо всего. Подсветку
+    # кнопки, клетки, стрелки ведёт движение мыши, а за краем окна его
+    # нет: увёл мышь прямо с кнопки — и та оставалась гореть. С зажатой
+    # кнопкой не трогаем: так тащат корабль и ползунок, и за край окна
+    # мышь при этом выходит нечаянно
+    if event.type == pygame.WINDOWLEAVE and not any(pygame.mouse.get_pressed()):
+        event = pygame.event.Event(pygame.MOUSEMOTION, pos=OUTSIDE, rel=(0, 0),
+                                   buttons=(0, 0, 0))
+
+    # F1 открывает и закрывает подсказку по клавишам. Пока она открыта,
+    # любое нажатие только закрывает её: игрок её читает, а не играет, и
+    # Enter, нажатый, чтобы её убрать, не должен заодно выстрелить
+    # Места вкладок забываем и при открытии, и при закрытии: они от прошлого
+    # показа, а геймпад с тех пор могли отключить. Tab, нажатый раньше, чем
+    # подсказку нарисуют, листал бы вкладки, которых уже нет
+    if event.type == pygame.KEYDOWN and event.key == HELP_KEY:
+        _help = not _help
+        set_help_tabs([])
+        return None
+
+    # Вкладки листают Tab и Shift+Tab — с геймпада это LB и RB — и клик
+    # по вкладке. Всё прочее, как и без вкладок, подсказку закрывает
+    if _help and _help_tabs:
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
+            step = -1 if getattr(event, "mod", 0) & pygame.KMOD_SHIFT else 1
+            open_help_tab((_help_tab + step) % len(_help_tabs))
+            return None
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            spot = to_canvas(event.pos)
+            hit = next((index for index, tab in enumerate(_help_tabs)
+                        if tab.collidepoint(spot)), None)
+            if hit is not None:
+                open_help_tab(hit)
+                return None
+
+    if _help and event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
+        _help = False
+        set_help_tabs([])
+        return None
+
+    return event
+
+
 def get_events():
     """События с координатами мыши, переведёнными на холст.
 
@@ -664,12 +1066,8 @@ def get_events():
         elif event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
             _focused = False
 
-        # Полный экран по F11 — на любом экране игры. Ловим здесь, а не в
-        # самих экранах: их полтора десятка, и каждому пришлось бы объяснять
-        # одно и то же, а забывший об этом экран стал бы единственным, где
-        # клавиша молчит.
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
-            toggle_fullscreen()
+        event = translate(event)
+        if event is None:
             continue
 
         if event.type == pygame.VIDEORESIZE:

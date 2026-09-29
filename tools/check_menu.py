@@ -9,8 +9,8 @@
 import os
 import sys
 
-from harness import (TICK, Done, Ticking, click, make_menu, patch_events, report,
-                     resize, start)
+from harness import (TICK, Done, Quit, Ticking, click, make_menu, patch_events,
+                     report, resize, start)
 
 import pygame
 
@@ -537,5 +537,293 @@ elif left > 0.45:
     problems.append(f"заливки осталось {round(button.lit.at, 2)}, "
                     f"а точка {stuck} ушла от покоя на {left:.2f} пути")
 
+
+# --- выход из игры вторым Esc -----------------------------------------------
+
+# Одним Esc игра закрывалась целиком: его жмут, чтобы уйти назад, и на главном
+# меню привычка уводила прямо на рабочий стол. Теперь первое нажатие ставит
+# подсказку на место подсказки про «Пролог», а выходит только второе.
+#
+# Смотрим по кадру, а не по полю: подсказка обязана появиться там, где её
+# ищут глазами, и уйти, когда второго нажатия не дождались.
+print()
+print("=== выход из игры — вторым Esc ===")
+
+ESC = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode="")
+
+
+def hint_frame(page):
+    """Полоса подсказки внизу слева — какой её видит игрок"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+    room = pygame.Rect(page.hint_spot, (page.size[0] // 2, 40))
+
+    return pygame.image.tobytes(canvas.subsurface(room), "RGB")
+
+
+def pressed(page):
+    """Нажать Esc; вернуть, вышла ли игра"""
+    try:
+        page.handle(ESC)
+    except Quit:
+        return True
+
+    return False
+
+
+quitting = []
+
+# Первое нажатие не выходит, а меняет подсказку на экране
+page = show(0)
+calm = hint_frame(page)
+first = pressed(page)
+asked = hint_frame(page)
+second = pressed(page)
+
+print(f"  первый Esc: {'ВЫШЛИ' if first else 'остались'}, подсказка "
+      f"{'сменилась' if asked != calm else 'НЕ СМЕНИЛАСЬ'}; второй Esc: "
+      f"{'вышли' if second else 'ОСТАЛИСЬ'}")
+if first:
+    quitting.append("игра вышла с первого Esc")
+if asked == calm:
+    quitting.append("после первого Esc подсказка на экране не сменилась")
+if not second:
+    quitting.append("второй Esc сразу за первым игру не закрыл")
+
+# Не дождались второго — подсказка уходит, и следующий Esc снова только
+# спрашивает
+page = show(0)
+calm = hint_frame(page)
+pressed(page)
+for _ in range(menu_module.QUIT_WAIT // TICK + 2):
+    page.move_lit(TICK)
+back = hint_frame(page)
+late = pressed(page)
+
+print(f"  выждали {menu_module.QUIT_WAIT} мс: подсказка "
+      f"{'вернулась прежней' if back == calm else 'НЕ ВЕРНУЛАСЬ'}, следующий Esc "
+      f"{'ВЫШЕЛ' if late else 'снова спрашивает'}")
+if back != calm:
+    quitting.append("не дождавшись второго Esc, подсказка не вернулась прежней")
+if late:
+    quitting.append("Esc после истёкшего ожидания закрыл игру с одного нажатия")
+
+# Экран открывают заново после каждого режима — начатый выход туда не
+# переносится
+page = show(0)
+pressed(page)
+page.build()  # так каркас собирает меню, открывая его снова
+again = pressed(page)
+
+print(f"  Esc, вышли в режим и вернулись, Esc: {'ВЫШЛИ' if again else 'спрашивает заново'}")
+if again:
+    quitting.append("начатый выход пережил уход в режим — хватило одного Esc")
+
+problems.extend(quitting)
+
+# --- клик по соседней кнопке карусели ------------------------------------------
+
+# Соседние режимы видны по сторонам выреза, и нажать хочется именно на них, а
+# клик молчал — листали только стрелки. Теперь клик приводит соседа в вырез;
+# режим он не открывает, открывает его следующий клик.
+print()
+print("=== клик по соседней кнопке карусели ===")
+
+reaching = []
+
+
+def settled(number):
+    """Меню с этой кнопкой в вырезе — карусель доехала и стоит"""
+    page = show(number)
+    page.clock = Ticking(TICK)
+    for _ in range(200):
+        page.move_lit(TICK)
+
+    return page
+
+
+def shade(colour):
+    parts = []
+    for one in colour[:3]:
+        one /= 255
+        parts.append(one / 12.92 if one <= 0.04045 else ((one + 0.055) / 1.055) ** 2.4)
+
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+set_values(os.path.join(path, "statistic.json"), {"mission": "5"})
+
+# Открытый сосед справа: клик листает к нему и режим не открывает
+page = settled(0)
+neighbour = page.buttons[1]
+click(page, neighbour)
+print(f"  клик по соседу справа: в вырезе {page.n}, режим открыт: {page.outcome!r}")
+if page.n != 1:
+    reaching.append(f"клик по соседу не долистал до него: в вырезе {page.n}")
+if page.outcome is not None:
+    reaching.append(f"клик по соседу сразу открыл режим {page.outcome!r}")
+
+# Нажали на соседа и увели мышь — не листаем: кнопки срабатывают по отпусканию
+page = settled(0)
+neighbour = page.buttons[1]
+page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=neighbour.rect.center))
+page.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=(5, 5)))
+print(f"  нажали на соседа и увели мышь: в вырезе {page.n}")
+if page.n != 0:
+    reaching.append("нажатие на соседа, уведённое в сторону, всё равно пролистало")
+
+# Под мышью сосед наливается, и это видно сквозь полупрозрачную полосу над
+# ним — так же, как наливается кнопка в вырезе, на которой полосы нет.
+# Меряем по кадру, внутри рамки и выше подписи, на обеих темах: тема «смена
+# дня и ночи» берёт время с часов, и прежде проверка меряла ту, что выпала,
+# — днём и ночью у неё выходили разные ответы
+def hover_shift(page, button):
+    spot = (button.rect.left + 8, button.rect.top + 7)
+
+    def lit(where):
+        page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=where, rel=(0, 0),
+                                       buttons=(0, 0, 0)))
+        for _ in range(60):
+            page.move_lit(TICK)
+        canvas.fill((0, 0, 0))
+        page.paint()
+
+        return tuple(canvas.get_at(spot)[:3])
+
+    quiet, loud = lit((5, 5)), lit(button.rect.center)
+    light, dark = sorted((shade(quiet), shade(loud)), reverse=True)
+
+    return (light + 0.05) / (dark + 0.05)
+
+
+#: Насколько сосед может отставать от кнопки в вырезе: на пять сотых. Он
+#: виден сквозь полосу, и подсветку ему дают с поправкой на неё — ровно
+#: такой, чтобы вышло так же; округление и сама фотография дают разницу в
+#: сотые, но не больше
+NEIGHBOUR_SLACK = 0.95
+
+for theme in ("day", "night"):
+    set_values(os.path.join(path, "config.json"), {"theme": theme})
+    page = settled(0)
+    own = hover_shift(page, page.buttons[0])
+    page = settled(0)
+    neighbour = hover_shift(page, page.buttons[1])
+    print(f"  {theme}: кнопка в вырезе под мышью {own:.2f}, сосед {neighbour:.2f}")
+    if neighbour < own * NEIGHBOUR_SLACK:
+        reaching.append(f"{theme}: сосед под мышью меняется в {neighbour:.2f} раза, а кнопка "
+                        f"в вырезе — в {own:.2f}: не видно, что он нажимается")
+
+# Закрытый сосед молчит: не листает и не щёлкает
+set_values(os.path.join(path, "statistic.json"), {"mission": "1"})
+page = settled(0)
+clicks = []
+page.sound = type("Счётчик", (), {"play": lambda self: clicks.append(1)})()
+click(page, page.buttons[1])
+print(f"  клик по закрытому соседу: в вырезе {page.n}, щелчков {len(clicks)}")
+if page.n != 0 or clicks:
+    reaching.append(f"закрытый сосед ответил: в вырезе {page.n}, щелчков {len(clicks)}")
+
+set_values(os.path.join(path, "statistic.json"), {"mission": "5"})
+problems.extend(reaching)
+
+print("=== меню помнит режим с прошлого запуска ===")
+
+remembering = []
+config = os.path.join(path, "config.json")
+
+
+def launched():
+    """Меню, каким его открывает новый запуск игры, — до первого кадра"""
+    return make_menu(canvas, 200, path)
+
+
+def chosen(number):
+    """Открыть режим этой кнопкой карусели — как Enter в вырезе"""
+    page = show(number)
+    page.choose(sound=False)
+
+    return page.outcome
+
+
+# Проверки выше уже открывали режимы — запомненный стираем: первый запуск
+# его не знает
+import json  # noqa: E402
+
+with open(config, encoding="utf-8") as source:
+    values = json.load(source)
+values.pop(menu_module.LAST_MODE_KEY, None)
+with open(config, "w", encoding="utf-8") as target:
+    json.dump(values, target, ensure_ascii=False)
+
+fresh = launched()
+print(f"  первый запуск: в вырезе {fresh.n}")
+if fresh.n != 0:
+    remembering.append(f"без запомненного режима меню встало на {fresh.n}, а не на «Играть»")
+
+for number, name in ((1, "ИГРА ПРОТИВ БОТА"), (2, "ДОБЫЧА"), (0, "ИГРАТЬ")):
+    outcome = chosen(number)
+    again = launched()
+    print(f"  открыли «{name}» ({outcome}) — следующий запуск встал на {again.n}")
+    if again.n != number:
+        remembering.append(f"после «{name}» следующий запуск встал на {again.n}")
+
+# Не игровые режимы не запоминаются: вернувшись в игру, начинают партию
+chosen(1)
+chosen(3)
+after_settings = launched()
+print(f"  открыли «Против бота», затем «Настройки» — запуск встал на {after_settings.n}")
+if after_settings.n != 1:
+    remembering.append(f"«Настройки» перебили запомненный режим: {after_settings.n}")
+
+# Карусель при запуске стоит на месте, а не едет к запомненному режиму
+after_settings.build()
+after_settings.move_lit(0)
+print(f"  карусель при запуске: стоит на {after_settings.travel.at}")
+if after_settings.travel.at != after_settings.n:
+    remembering.append("карусель при запуске едет к запомненному режиму у всех на глазах")
+
+# Новая игра закрыла «Против бота» — запуск встаёт на «Играть»
+set_values(os.path.join(path, "statistic.json"), {"mission": "1"})
+locked = launched()
+print(f"  «Против бота» закрыт новой игрой — запуск встал на {locked.n}")
+if locked.n != 0:
+    remembering.append(f"запуск встал на закрытый режим {locked.n}")
+set_values(os.path.join(path, "statistic.json"), {"mission": "5"})
+
+problems.extend(remembering)
+
+print("=== цифры ставят режим в вырез ===")
+
+
+def digit(page, number):
+    """Цифра верхнего ряда — по месту клавиши, а на ней французский знак"""
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=ord("'"), mod=0, unicode="'",
+                                   scancode=getattr(pygame, f"KSCAN_{number}")))
+
+
+numbers = []
+page = show(0)
+page.sound = type("Счётчик", (), {"play": lambda self: numbers.append(1)})()
+digit(page, 4)
+four = page.n, page.outcome, len(numbers)
+digit(page, 4)
+again = len(numbers)
+digit(page, 8)
+eight = page.n
+
+set_values(os.path.join(path, "statistic.json"), {"mission": "1"})
+page = show(0)
+page.sound = type("Счётчик", (), {"play": lambda self: numbers.append(1)})()
+numbers.clear()
+digit(page, 2)
+locked = page.n, len(numbers)
+set_values(os.path.join(path, "statistic.json"), {"mission": "5"})
+
+print(f"  4: в вырезе {four[0]}, открыто {four[1]!r}, щелчков {four[2]}; 4 ещё раз — щелчков "
+      f"{again}; 8: в вырезе {eight}; 2 при закрытом режиме: {locked}")
+if four != (3, None, 1) or again != 1 or eight != 7:
+    problems.append(f"цифры ставят в вырез не то: 4 -> {four}, повтор {again}, 8 -> {eight}")
+if locked != (0, 0):
+    problems.append(f"цифра поставила в вырез закрытый режим: {locked}")
 
 sys.exit(report("карусель меню", problems))

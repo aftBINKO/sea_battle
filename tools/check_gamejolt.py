@@ -339,6 +339,54 @@ if "idle" not in marked:
 if len(pinged) != after:
     problems.append("после закрытия сессия всё равно отмечается")
 
+# Отметка, начатая до закрытия, не уходит после него. Поток проходил
+# ожидание, игра закрывала сессию, и начатая отметка шла следом по уже
+# закрытой. Окно у этой гонки узкое, и ловилась она случаем — под нагрузкой
+# параллельного прогона. Растягиваем его медленной отметкой, как по плохой
+# сети, и закрываем посреди неё: так гонка видна каждый раз.
+print()
+print("=== отметка не уходит после закрытия ===")
+
+said = []
+
+
+class Slow:
+    """Клиент, у которого отметка идёт долго"""
+
+    succeeded = staticmethod(gamejolt.Client.succeeded)
+
+    def ask(self, method, timeout=None, **values):
+        if method == "/sessions/ping/":
+            time.sleep(0.03)
+        said.append(method)
+
+        return {"success": "true"}
+
+
+#: Сколько раз закрываем посреди отметки. Одного мало: закрыть можно и между
+#: отметками, и тогда гонке неоткуда взяться
+TRIES = 20
+
+gamejolt.PING = 0.01
+late = 0
+for _ in range(TRIES):
+    said.clear()
+    slow = gamejolt.Session(Slow())
+    slow.open()
+    time.sleep(0.025)
+    slow.close()
+    time.sleep(0.06)
+
+    closed_at = said.index("/sessions/close/") if "/sessions/close/" in said else None
+    if closed_at is not None and "/sessions/ping/" in said[closed_at:]:
+        late += 1
+
+gamejolt.PING = was
+
+print(f"  закрыли посреди отметки {TRIES} раз, отметка ушла после закрытия: {late}")
+if late:
+    problems.append(f"отметка уходит после закрытия сессии — {late} раз из {TRIES}")
+
 # Отмечаться надо чаще, чем GameJolt закрывает сессию: без отметки две минуты
 # — и она закроется сама
 print(f"  отметка раз в {was} с при пределе {SESSION_LIMIT} с")

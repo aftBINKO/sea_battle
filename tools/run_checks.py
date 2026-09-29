@@ -32,6 +32,7 @@ CHECKS = (
     ("окно и разрешения", ["check_screensizes.py"]),
     ("экран настроек", ["check_settings.py"]),
     ("карусель меню", ["check_menu.py"]),
+    ("подсказка по клавишам и геймпад", ["check_help.py"]),
     ("надписи мимо подложки", ["check_contrast.py"]),
     ("высота холста 1440", ["check_height.py"]),
     ("запросы к GameJolt", ["check_gamejolt.py"]),

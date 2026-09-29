@@ -321,6 +321,12 @@ class Session:
         self.client = client
         self.stop = threading.Event()
 
+        #: Отметка и закрытие не идут внахлёст. Поток мог пройти ожидание,
+        #: и тут игра закрывала сессию: закрытие уходило, а начатая отметка —
+        #: следом за ним, по уже закрытой сессии. Закрытие ждёт, пока отметка
+        #: договорит, а отметка, дождавшись очереди, смотрит, не закрыли ли
+        self.talking = threading.Lock()
+
     def open(self):
         """Открыть сессию и начать отмечаться; False — не вышло"""
         if not self.client.succeeded(self.client.ask("/sessions/open/")):
@@ -334,11 +340,15 @@ class Session:
     def keep(self):
         """Отмечаться, пока игра идёт"""
         while not self.stop.wait(PING):
-            # Свёрнутую и забытую игру площадка не должна считать игрой: у
-            # отметки для того и есть «отвлёкся». Иначе оставленное на ночь
-            # окно накрутило бы восемь часов игрового времени.
-            self.client.ask("/sessions/ping/",
-                            status="active" if focused() else "idle")
+            with self.talking:
+                if self.stop.is_set():
+                    return  # закрыли, пока ждали очереди, — отмечать нечего
+
+                # Свёрнутую и забытую игру площадка не должна считать игрой:
+                # у отметки для того и есть «отвлёкся». Иначе оставленное на
+                # ночь окно накрутило бы восемь часов игрового времени.
+                self.client.ask("/sessions/ping/",
+                                status="active" if focused() else "idle")
 
     def close(self):
         """Закрыть сессию. Ждём мало: игрок уже закрыл окно"""
@@ -346,7 +356,15 @@ class Session:
             return
 
         self.stop.set()
-        self.client.ask("/sessions/close/", timeout=CLOSE_WAIT)
+
+        # Начатую отметку дослушиваем, но не дольше, чем ждём само закрытие:
+        # повисшая на сети отметка не должна держать выход из игры
+        waited = self.talking.acquire(timeout=CLOSE_WAIT)
+        try:
+            self.client.ask("/sessions/close/", timeout=CLOSE_WAIT)
+        finally:
+            if waited:
+                self.talking.release()
 
 
 def sync(path_achievements, client):

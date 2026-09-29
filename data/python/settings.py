@@ -1,5 +1,5 @@
 from .window import (terminate, present, get_events, design_size, available_sizes,
-                     match_desktop, screen_mode, set_volume)
+                     match_desktop, screen_mode, set_rumble, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_HOVER_DARK, BUTTON_WIDTH, ARROW_SIZE, Button, \
     draw_arrow, heart_glyph, \
@@ -7,7 +7,7 @@ from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, b
     HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
-from .screen import Screen
+from .screen import AGAIN_WAIT, Screen, tab_step
 from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
 
@@ -21,6 +21,13 @@ from threading import Thread
 class Settings(Screen):
     """Настройки"""
 
+    KEYS_HELP = (("Вверх, вниз", "по строкам и кнопкам справа"),
+                 ("Влево, вправо", "менять значение"),
+                 ("Enter", "применить или нажать кнопку"),
+                 ("Tab, Shift+Tab", "следующий или прошлый раздел"),
+                 ("Правая кнопка мыши", "кнопки опасной зоны"))
+    ESC_HELP = "назад; с неприменёнными правками — дважды"
+
     # Список допустимых значений один на всю игру: его же проверяет
     # восстановление сохранений при запуске
     values_screensize = SETTING_VALUES["screensize"][0]
@@ -32,6 +39,7 @@ class Settings(Screen):
     values_vsync = [False, True]
     values_smoothing = [False, True]
     values_animation = [False, True]
+    values_rumble = [False, True]
 
     #: Настройки, ради которых окно приходится пересоздавать. Тема и
     #: сложность читаются экранами заново, окно из-за них моргать не должно.
@@ -43,7 +51,7 @@ class Settings(Screen):
     #: Режим стоит выше размера: он и решает, можно ли размер выбирать.
     #: Громкость — последней строкой, ниже всего, что про картинку.
     TABS = (
-        ("Геймплей", ("difficulty", "theme", "animation")),
+        ("Геймплей", ("difficulty", "theme", "animation", "rumble")),
         ("Видео и звук", ("screenmode", "screensize", "fps",
                           "vsync", "smoothing", "volume")),
     )
@@ -124,6 +132,13 @@ class Settings(Screen):
     #: WCAG от мелкого текста.
     DANGER_PLATE = (0, 0, 0, 210)
 
+    #: Предупреждения экрана — о перезапуске и о неприменённых правках —
+    #: одним оранжевым
+    NOTE_COLOUR = (255, 165, 0)
+
+    #: Подсказка после первой попытки уйти с неприменёнными правками
+    LEAVE_HINT = "Изменения не применены — нажми ещё раз, чтобы выйти без них"
+
     #: Цвета кнопок — сняты с картинок, которые они заменили
     GREEN = (0, 255, 0)
     CYAN = (0, 255, 255)
@@ -184,6 +199,8 @@ class Settings(Screen):
             self.values_smoothing, bool(get_setting(self.path_config, "smoothing", True)), True)
         self.value_animation = self.choice(
             self.values_animation, bool(get_setting(self.path_config, "animation", True)), True)
+        self.value_rumble = self.choice(
+            self.values_rumble, bool(get_setting(self.path_config, "rumble", True)), True)
 
         #: Открытый раздел настроек
         self.tab = 0
@@ -191,6 +208,12 @@ class Settings(Screen):
         #: Строка, на которой стоят: её крутят колесом и стрелками клавиатуры.
         #: Идёт за мышью, поэтому наводиться и нажимать можно вперемешку.
         self.cursor = 0
+
+        #: Кнопка, на которую ушёл выбор со строк; None — выбор на строках.
+        #: Стрелки идут по кругу: после последней строки — «Разработчики»,
+        #: затем «Применить», если есть что применять. Без этого титры с
+        #: клавиатуры было не открыть
+        self.focus = None
 
         #: Где подсветка сейчас. Догоняет строку, на которой стоят, и по пути
         #: перетекает с одной подписи на другую: жёлтое гаснет там, откуда
@@ -315,7 +338,8 @@ class Settings(Screen):
             "theme": self.values_theme[self.value_theme],
             "vsync": self.values_vsync[self.value_vsync],
             "smoothing": self.values_smoothing[self.value_smoothing],
-            "animation": self.values_animation[self.value_animation]
+            "animation": self.values_animation[self.value_animation],
+            "rumble": self.values_rumble[self.value_rumble]
         }
 
     @property
@@ -338,6 +362,7 @@ class Settings(Screen):
         # Анимации — тем же порядком: экран, с которого их выключили, обязан
         # замереть сразу, а не после перезапуска
         set_motion(values["animation"])
+        set_rumble(values["rumble"])
 
         # Окно пересоздаём, только если поменялось то, что его задаёт: иначе
         # «Применить» без единой правки гасило экран на пару секунд
@@ -372,6 +397,12 @@ class Settings(Screen):
 
     def build(self):
         """Расставить всё, что привязано к краям, под текущую ширину"""
+        #: Сколько ещё ждём второй попытки уйти, мс; ноль — уход не начат.
+        #: Экран собирают и на каждом новом заходе, и после «Разработчиков»:
+        #: начатый уход туда не переносится, иначе вернувшегося из титров
+        #: хватило бы одного Esc, чтобы потерять правки
+        self.quitting = 0
+
         # Снимок уходящего снят с прежнего холста, и годен он, только пока
         # холст тот же. Пересобирают экран по двум поводам: сменили вкладку —
         # снимок для того и взят, — и растянули окно, где он лёг бы призраком
@@ -554,6 +585,27 @@ class Settings(Screen):
         return pygame.Rect(self.panel.left, top,
                            self.panel.width, max(1, self.danger.top - top))
 
+    def closes(self, event):
+        """Уйти с экрана — а с неприменёнными правками только со второго раза.
+
+        Esc, «назад» и крестик молча выбрасывали всё, что игрок накрутил:
+        покрутил громкость, нажал Esc — и правки пропали без единого слова.
+        Теперь первая попытка ставит подсказку на место строки с версией,
+        вторая в течение того же времени, что и выход из игры, — уходит.
+        """
+        leaving = super().closes(event)
+        if not leaving or not self.changed or self.quitting:
+            return leaving
+
+        self.quitting = AGAIN_WAIT
+
+        # Крестик щёлкнул ещё на нажатии, клавише и кнопке «назад» — здесь:
+        # попытка не пустая, на экране появилась подсказка
+        if event.type == pygame.KEYDOWN or self.backs(event):
+            self.sound.play()
+
+        return False
+
     def follow_mode(self):
         """Подхватить режим экрана, если его сменили мимо этого экрана.
 
@@ -593,6 +645,15 @@ class Settings(Screen):
         """Подвинуть переезжающие значения и подсветку — раз в кадр"""
         super().move_lit(passed)
         self.follow_mode()
+
+        # Второй попытки уйти не дождались — подсказка уходит
+        self.quitting = max(0, self.quitting - passed)
+
+        # «Применить» погасла, а кнопки после пересборки — уже другие:
+        # выбор с них возвращается на строки
+        if self.focus is not None and not any(
+                button is self.focus for button in self.focus_buttons()):
+            self.unfocus()
 
         self.cursor_at.step(self.cursor, passed)
         self.glow.step(self.lit(), passed)
@@ -640,8 +701,8 @@ class Settings(Screen):
         которая не крутится, и не подсвечиваем: подсветка обещала бы, что
         стрелки на ней сработают.
         """
-        if not self.adjustable(name):
-            return base
+        if not self.adjustable(name) or self.focus is not None:
+            return base  # выбор на кнопке — подсвечено одно место
 
         # Доля подсветки: у строки, на которой стоят, единица, у соседней —
         # ноль, между ними — сколько подсветка успела переехать
@@ -690,6 +751,39 @@ class Settings(Screen):
 
         return self.cursor  # не крутится ни одна — остаёмся где были
 
+    def focus_buttons(self):
+        """Кнопки, до которых доходят стрелки. «Применить» — пока есть что
+        применять: погашенная ничего бы не сделала. Опасную зону стрелки
+        обходят: её кнопки нарочно жмут только правой кнопкой мыши"""
+        return [self.developers] + ([self.apply_button] if self.changed else [])
+
+    def move_focus(self, direction):
+        """Стрелка вверх-вниз: по строкам, а за последней — по кнопкам"""
+        self.sound.play()
+
+        stops = [index for index, name in enumerate(self.shown())
+                 if self.adjustable(name)] + self.focus_buttons()
+        here = self.focus if self.focus is not None else self.cursor
+        if not any(stop is here for stop in stops):
+            self.unfocus()
+            self.cursor = self.next_row(direction)
+            return
+
+        position = next(index for index, stop in enumerate(stops) if stop is here)
+        goes = stops[(position + direction) % len(stops)]
+
+        self.unfocus()
+        if isinstance(goes, int):
+            self.cursor = goes
+        else:
+            self.focus = goes
+
+    def unfocus(self):
+        """Вернуть выбор с кнопки на строки"""
+        if self.focus is not None:
+            self.focus.hover = False
+            self.focus = None
+
     def turn(self, index, direction, sound=True, wrap=True):
         """Покрутить строку по её номеру — колесом или с клавиатуры.
 
@@ -725,6 +819,7 @@ class Settings(Screen):
 
         self.tab = index
         self.cursor = 0
+        self.unfocus()
 
         # В другом разделе другие строки: подсветке ехать неоткуда
         self.cursor_at.snap(0)
@@ -751,21 +846,24 @@ class Settings(Screen):
             self.close(outcome)
 
     def on_key(self, key, repeat=False):
-        """Клавиатура: строка вверх-вниз, значение влево-вправо, Tab — раздел.
+        """Клавиатура: строка вверх-вниз, значение влево-вправо.
 
         `repeat` — пришло ли это от зажатой стрелки. По кругу значения
         листаются только на отдельное нажатие.
         """
         if key in (pygame.K_UP, pygame.K_DOWN):
-            self.sound.play()
-            self.cursor = self.next_row(1 if key == pygame.K_DOWN else -1)
+            self.move_focus(1 if key == pygame.K_DOWN else -1)
+
+        elif key == pygame.K_RETURN and self.focus is self.developers:
+            play_sound(self.enter)
+            self.close("developers")
+
+        elif self.focus is not None and key in (pygame.K_LEFT, pygame.K_RIGHT):
+            return  # на кнопке крутить нечего
 
         elif key in (pygame.K_LEFT, pygame.K_RIGHT):
             self.turn(self.cursor, 1 if key == pygame.K_RIGHT else -1,
                       wrap=not repeat)
-
-        elif key == pygame.K_TAB:
-            self.open_tab((self.tab + 1) % len(self.TABS))
 
         elif key == pygame.K_RETURN:
             self.confirm()
@@ -773,11 +871,19 @@ class Settings(Screen):
     def handle(self, event):
         """Стрелки крутят настройки, кнопки применяют и сбрасывают"""
         if event.type == pygame.KEYDOWN:
-            self.on_key(event.key, getattr(event, "repeat", False))
+            # Tab — раздел, с Shift — предыдущий. Разбираем здесь: сторону
+            # знает событие, а on_key получает одну клавишу
+            if event.key == pygame.K_TAB:
+                self.open_tab((self.tab + tab_step(event)) % len(self.TABS))
+            else:
+                self.on_key(event.key, getattr(event, "repeat", False))
             return
 
         # Подсветка идёт за мышью: колесо крутит ту строку, на которой стоят
         if event.type == pygame.MOUSEMOTION:
+            # Мышь двинулась — выбор снова её
+            self.focus = None
+
             row = self.row_at(event.pos)
             if row is not None:
                 self.cursor = row
@@ -895,6 +1001,10 @@ class Settings(Screen):
             "animation": ("Анимации: ",
                           self.label(self.values_animation[self.value_animation]),
                           white, white),
+            # Толчки геймпада в бою: попали по тебе, потопили, потопил ты
+            "rumble": ("Вибрация геймпада: ",
+                       self.label(self.values_rumble[self.value_rumble]),
+                       white, white),
         }
 
     def paint(self):
@@ -944,6 +1054,8 @@ class Settings(Screen):
         self.apply_button.active = self.changed
 
         for button in self.buttons:
+            if button is self.focus:
+                button.hover = True
             button.paint(self.screen)
 
         white, grey = (255, 255, 255), (128, 128, 128)
@@ -956,12 +1068,22 @@ class Settings(Screen):
         # заголовком, там ширины хватает всегда.
         if self.needs_restart():
             note = get_font(custom_font(2), 25).render(
-                "смена разрешения потребует перезапуска игры", True, (255, 165, 0))
+                "смена разрешения потребует перезапуска игры", True, self.NOTE_COLOUR)
             self.screen.blit(note, note.get_rect(midtop=(self.rows_x + self.ROWS_WIDTH // 2, 60)))
 
-        version = get_font(custom_font(2), 25).render(
-            f"Версия конфигурационного файла: {self.version}", True, grey)
-        self.screen.blit(version, version.get_rect(midleft=self.version_spot))
+        # Начатый уход с неприменёнными правками — на месте строки с версией:
+        # тем же оранжевым, что предупреждение о перезапуске, и ужатым под
+        # ширину подложки, как всё, что стоит рядом с опасной зоной
+        if self.quitting:
+            room = self.panel.right - self.version_spot[0] - self.DANGER_INSET
+            size = fit_size(self.LEAVE_HINT, custom_font(2), 25, room, minimum=14)
+            note = get_font(custom_font(2), size).render(self.LEAVE_HINT, True,
+                                                         self.NOTE_COLOUR)
+        else:
+            note = get_font(custom_font(2), 25).render(
+                f"Версия конфигурационного файла: {self.version}", True, grey)
+
+        self.screen.blit(note, note.get_rect(midleft=self.version_spot))
 
         text, sliding = [["Настройки", white, 50, 50, 50, 1]], []
 
@@ -1028,6 +1150,11 @@ class Settings(Screen):
 
 class About(Screen):
     """Титры"""
+
+    KEYS_HELP = (("Вверх, вниз, PgUp, PgDn", "листать титры"),
+                 ("Home, End", "в начало, в конец"),
+                 ("Влево, вправо", "выбрать ссылку"),
+                 ("Enter", "открыть ссылку, без неё — закрыть"))
 
 
     #: Enter закрывает наравне с Esc: экран только читается
@@ -1194,6 +1321,10 @@ class About(Screen):
         #: Значок под указателем; кнопка «Спасибо» светится сама
         self.lit_link = None
 
+        #: Ссылка, на которой стоят стрелками, — номер в key_order; None —
+        #: ссылки водит мышь. Без этого с клавиатуры не открыть ни одной
+        self.link_focus = None
+
         #: Иконка, куда она ведёт и за какое достижение. Порядок разбора
         #: клика тот же, каким он был ветками.
         self.links = (
@@ -1204,6 +1335,11 @@ class About(Screen):
             (self.thank, "https://www.donationalerts.com/r/binko", 31),
         )
 
+        #: В каком порядке их обходят стрелки вбок: как читают — сперва
+        #: верхний ряд слева направо, затем нижний. Вверх-вниз листают титры
+        self.key_order = (self.discord, self.vk, self.thank, self.yandex,
+                          self.pygame_sprite)
+
     def point_links(self, position):
         """Значок под указателем — тот, на котором стоит мышь.
 
@@ -1213,6 +1349,33 @@ class About(Screen):
         self.lit_link = next(
             (sprite for sprite, _link, _achievement in self.links
              if sprite is not self.thank and sprite.rect.collidepoint(position)), None)
+
+    def closes(self, event):
+        """Enter закрывает титры, но не когда стоят на ссылке — тогда он её
+        открывает"""
+        if self.link_focus is not None and event.type == pygame.KEYDOWN \
+                and event.key == pygame.K_RETURN:
+            return False
+
+        return super().closes(event)
+
+    def open_link(self, sprite):
+        """Открыть ссылку значка и выдать достижение за неё"""
+        link, achievement = next((link, achievement) for one, link, achievement
+                                 in self.links if one is sprite)
+        self.award(1, achievement, True)
+
+        # Отдельным потоком: запуск браузера отдаёт управление не сразу,
+        # и игра замирала на секунды ровно в момент клика по ссылке
+        Thread(target=webbrowser.open, args=(link,),
+               kwargs={"new": 0}, daemon=True).start()
+
+    def focus_link(self, index):
+        """Встать стрелками на ссылку под этим номером"""
+        self.thank.hover = False
+        self.link_focus = index
+        sprite = self.key_order[index]
+        self.lit_link = None if sprite is self.thank else sprite
 
     def on_close(self, event):
         """Крестик щёлкает, Esc выходит молча — так было и раньше.
@@ -1305,6 +1468,7 @@ class About(Screen):
             self.scrollbar.release()
 
         if event.type == pygame.MOUSEMOTION:
+            self.link_focus = None  # мышь двинулась — ссылки снова водит она
             self.thank.track(event.pos)  # подсвечивается, как всякая кнопка
             self.scrollbar.point(event.pos)
             self.point_links(event.pos)
@@ -1315,6 +1479,23 @@ class About(Screen):
             return
 
         if event.type == pygame.KEYDOWN:
+            # Стрелки вбок ходят по ссылкам, у крайней — молча. Первое
+            # нажатие встаёт на крайнюю с той стороны, куда жали
+            if event.key in (pygame.K_LEFT, pygame.K_RIGHT):
+                last = len(self.key_order) - 1
+                step = 1 if event.key == pygame.K_RIGHT else -1
+                goes = (0 if step > 0 else last) if self.link_focus is None \
+                    else min(max(self.link_focus + step, 0), last)
+                if goes != self.link_focus:
+                    self.sound.play()
+                    self.focus_link(goes)
+                return
+
+            if event.key == pygame.K_RETURN and self.link_focus is not None:
+                play_sound(self.enter)
+                self.open_link(self.key_order[self.link_focus])
+                return
+
             row = scrolled_row(event.key, self.row, self.scrollbar)
             if row is not None:
                 self.step(row)
@@ -1339,17 +1520,10 @@ class About(Screen):
                 self.sound.play() if row == self.row else self.step(row)
                 return
 
-        for sprite, link, achievement in self.links:
-            if not self.clicked(event, sprite, sound=self.enter):
-                continue
-
-            self.award(1, achievement, True)
-
-            # Отдельным потоком: запуск браузера отдаёт управление не сразу,
-            # и игра замирала на секунды ровно в момент клика по ссылке
-            Thread(target=webbrowser.open, args=(link,),
-                   kwargs={"new": 0}, daemon=True).start()
-            return
+        for sprite, _link, _achievement in self.links:
+            if self.clicked(event, sprite, sound=self.enter):
+                self.open_link(sprite)
+                return
 
     def paint(self):
         """Меню с информацией"""
@@ -1363,6 +1537,8 @@ class About(Screen):
                        self.LINK_HOVER, radius=self.LINK_RADIUS)
 
         self.sprites.draw(self.screen)
+        if self.link_focus is not None and self.key_order[self.link_focus] is self.thank:
+            self.thank.hover = True
         self.thank.paint(self.screen)
 
         # Столбец рисуем в его окне: прокрученные строки не должны выезжать

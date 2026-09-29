@@ -9,14 +9,29 @@ import os
 
 import pygame
 
-from .window import terminate, present, get_events, design_size, mouse_spot
+from .window import terminate, present, get_events, design_size, mouse_spot, help_shown, \
+    gamepad_connected, help_tab, mark_help_seen, set_help_tabs
 from .assets import get_sound, play_sound
-from .draw import close_mark, contrast, put_sprite, Button, Glow, HIGHLIGHT
+from .draw import close_mark, contrast, draw_key_help, put_sprite, Button, Glide, Glow, \
+    HIGHLIGHT, HELP_FOOT
 
 CLICK = os.path.join("data", os.path.join("sound", "click.ogg"))
 
 #: Клавиши, закрывающие экран
 CLOSE_KEYS = (pygame.K_ESCAPE,)
+
+#: Боковая кнопка мыши «назад». Закрывает экран, который закрывается по Esc,
+#: — и только: из игры она не выводит. Главное меню по Esc не закрывается, а
+#: выходит из игры, поэтому там она не делает ничего.
+#:
+#: Нарочно не превращаем её в Esc: меню не отличило бы одно от другого, и
+#: игра закрывалась бы боковой кнопкой
+BACK_BUTTON = pygame.BUTTON_X1
+
+#: Сколько ждём второго нажатия, когда уход переспрашивают, мс: выход из
+#: игры на главном меню и уход из настроек с неприменёнными правками. Число
+#: одно на оба, чтобы и привычка была одна
+AGAIN_WAIT = 3000
 
 #: Клавиши, которые повторяются, пока их держат: стрелки и листание
 #: страницами. Держат их именно ради повтора — листать список по одному
@@ -39,6 +54,66 @@ REPEAT_RATE = 55
 #: экранах. Расстановка и бой держали его выше и правее — из экрана в экран
 #: он прыгал, и мимо него промахивались.
 CLOSE_OFFSET = (100, 50)
+
+
+def tab_step(event):
+    """Куда Tab листает разделы: вперёд, а с Shift — назад, как везде"""
+    return -1 if getattr(event, "mod", 0) & pygame.KMOD_SHIFT else 1
+
+
+#: Клавиши подсказки и кнопки геймпада, которые их жмут, — обратное к
+#: window.GAMEPAD. None — у клавиши кнопки нет, и в подсказке для геймпада
+#: её нет тоже. Стороны остаются сторонами: их жмут крестовиной
+GAMEPAD_WORDS = {"Стрелки": "Крестовина", "Enter": "A", "Esc": "B", "пробел": "X",
+                 "Пробел": "X", "Backspace": "Y", "Tab": "RB", "Shift+Tab": "LB",
+                 "F1": "Start", "Esc дважды": "B дважды", "PgUp": "LT", "PgDn": "RT"}
+DIRECTIONS = ("вверх", "вниз", "влево", "вправо")
+
+
+#: Нижняя строка подсказки с вкладками: как листать их и что её закрывает —
+#: словами той страницы, на которой стоят
+#: Насколько проявилась подсказка по клавишам: единица — видна вся, ноль —
+#: не видна. Одна на всю игру, как и сама подсказка
+HELP_FADE = Glide(0)
+
+HELP_FOOT_PAD = "LB, RB — вкладки, любая другая кнопка — закрыть"
+HELP_FOOT_KEYS = "Tab или клик — вкладки, любая другая клавиша — закрыть"
+
+
+def back_key():
+    """Чем уходят назад — для надписей «нажми … ещё раз». С геймпадом это
+    и Esc, и B: надпись не знает, чем играют в эту секунду, и назовёт обе"""
+    return "Esc или B" if gamepad_connected() else "Esc"
+
+
+def gamepad_rows(rows):
+    """Подсказка по клавишам, переведённая на кнопки геймпада.
+
+    Переводим, а не держим второй список на каждом экране: тогда новая
+    клавиша экрана не разойдётся с подсказкой для геймпада. Строка, где ни
+    одной клавише нет кнопки, — R, Q, PgUp, F11, правая кнопка мыши, —
+    уходит целиком; где есть хоть одна — остаётся с ней одной.
+    """
+    shown = []
+    for keys, what in rows:
+        joiner = " или " if " или " in keys else ", "
+        words = keys.split(joiner)
+
+        sides = [word.lower() for word in words if word.lower() in DIRECTIONS]
+        buttons = [GAMEPAD_WORDS[word] for word in words if word in GAMEPAD_WORDS]
+        if sides:
+            buttons.insert(0, "Крестовина " + ", ".join(sides))
+
+        if buttons:
+            shown.append((joiner.join(buttons), what))
+
+    # Стик — те же стороны, что и крестовина; скажем об этом, где они есть
+    if any(keys.startswith("Крестовина") for keys, _what in shown):
+        shown.insert(next((index for index, (keys, _what) in enumerate(shown)
+                           if not keys.startswith("Крестовина")), len(shown)),
+                     ("Левый стик", "то же, что крестовина"))
+
+    return shown
 
 
 def click_with(sound):
@@ -97,6 +172,14 @@ class Screen:
     #: расстановка и бой держали свой, и от экрана к экрану он прыгал
     close_offset = CLOSE_OFFSET
 
+    #: Клавиши экрана для подсказки по F1: пары «клавиши — что делают».
+    #: Общее для всех — Esc, F11, F1 — дописывает key_help сам
+    KEYS_HELP = ()
+
+    #: Что делает Esc — для той же подсказки. Где он переспрашивает или
+    #: сперва кладёт корабль, экран говорит это своими словами
+    ESC_HELP = "назад"
+
     def __init__(self, screen, fps):
         self.screen = screen
         self.fps = fps
@@ -142,6 +225,36 @@ class Screen:
         #: расстановки так называется метод, отдающий поле бою.
         self.outcome = None
         self.done = False
+
+    def key_help(self):
+        """Подсказка по F1: клавиши экрана и общие для всей игры.
+
+        Esc пишем только там, где он закрывает экран: на главном меню он
+        выходит из игры, и там экран говорит об этом сам
+        """
+        rows = list(self.KEYS_HELP)
+        if any("Стрелки" in keys or "Влево" in keys or "Вверх" in keys
+               for keys, _what in rows):
+            rows.append(("WASD", "то же, что стрелки"))
+        if pygame.K_ESCAPE in self.close_keys:
+            rows.append(("Esc, «назад» мыши", self.ESC_HELP))
+
+        return rows + [("F11", "полный экран или окно"),
+                       ("F1", "эта подсказка")]
+
+    def help_pages(self):
+        """Страницы подсказки: название, строки и чем её закрыть.
+
+        С геймпадом их две — та же подсказка его кнопками и клавиатурой с
+        мышью: кто держит геймпад, читает первую, а вторая не пропадает, если
+        он лежит рядом, а играют клавиатурой
+        """
+        rows = self.key_help()
+        if not gamepad_connected():
+            return [("Клавиши", rows, HELP_FOOT)]
+
+        return [("Геймпад", gamepad_rows(rows), HELP_FOOT_PAD),
+                ("Клавиатура и мышь", rows, HELP_FOOT_KEYS)]
 
     def light_close(self, position):
         """Запомнить, стоит ли мышь на крестике"""
@@ -252,6 +365,9 @@ class Screen:
         значений, флот, отметки выстрелов.
         """
         self.move_close(passed)
+
+        # Подсказка по клавишам проявляется и гаснет, а не встаёт разом
+        HELP_FADE.step(1 if help_shown() else 0, passed)
 
         for button in self.own_buttons():
             button.move(passed)
@@ -378,21 +494,30 @@ class Screen:
         return self.sound
 
     def closes(self, event):
-        """Закрывает ли экран это событие: крестик или клавиша выхода"""
+        """Закрывает ли экран это событие: крестик, клавиша выхода или «назад»"""
         if self.close_button is not None and self.clicked(
                 event, self.close_button, sound=self.close_sound()):
             return True
 
+        if self.backs(event):
+            return pygame.K_ESCAPE in self.close_keys
+
         return event.type == pygame.KEYDOWN and event.key in self.close_keys
+
+    @staticmethod
+    def backs(event):
+        """Нажата ли боковая кнопка мыши «назад»"""
+        return event.type == pygame.MOUSEBUTTONDOWN and event.button == BACK_BUTTON
 
     def on_close(self, event):
         """Что сделать перед выходом.
 
         Крестик к этому времени уже прозвучал: щёлкает он на нажатии, а
-        закрывает по отпусканию. Здесь остаётся выход с клавиши — и то, что
-        экраны делают уходя: расстановка помечает, что флот бросили.
+        закрывает по отпусканию. Здесь остаётся выход с клавиши и боковой
+        кнопкой «назад» — они звучат одинаково, — и то, что экраны делают
+        уходя: расстановка помечает, что флот бросили.
         """
-        if event.type == pygame.KEYDOWN:
+        if event.type == pygame.KEYDOWN or self.backs(event):
             click_with(self.close_sound())
 
     def menu(self):
@@ -417,7 +542,15 @@ class Screen:
         self.follow_pointer()
 
         while True:
-            for event in self.repeated() + get_events():
+            # Под подсказкой по клавишам зажатая стрелка не листает: экран
+            # за ней не виден, и уехал бы неизвестно куда
+            events = get_events()
+            if help_shown():
+                self.held = None
+            else:
+                events = self.repeated() + events
+
+            for event in events:
                 # Повтор разбираем молча: щелчок на каждый шаг удержания
                 # слился бы в треск
                 self.repeating = getattr(event, "repeat", False)
@@ -456,6 +589,23 @@ class Screen:
             self.move_lit(self.clock.get_time())
 
             self.paint()
+            # Подсказку рисуем, пока она хоть немного видна: закрытая, она
+            # ещё гаснет, хотя экран уже слышит нажатия
+            if HELP_FADE.at:
+                pages = self.help_pages()
+                _plate, tabs = draw_key_help(self.screen, self.size, pages,
+                                             min(help_tab(), len(pages) - 1),
+                                             mouse_spot(), HELP_FADE.at)
+
+                # Гаснущая подсказка вкладок не держит: клик по ним уже идёт
+                # экрану, а не ей.
+                #
+                # Видели её — отмечаем здесь, где её рисуют, а не на нажатии
+                # F1: заставка подсказку не показывает, и F1, нажатый там,
+                # навсегда убирал бы из меню строку о ней
+                if help_shown():
+                    set_help_tabs(tabs)
+                    mark_help_seen()
 
             present()
             self.clock.tick(self.fps)

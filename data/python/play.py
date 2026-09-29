@@ -1,17 +1,18 @@
-from .window import terminate, present, get_events, design_size, mouse_spot
+from .window import terminate, present, get_events, design_size, mouse_spot, rumble, \
+    help_shown
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, moving,
                    Glide, Glow,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    cross_for, green_for, hit_mark,
-                   BOARD_BORDER, CELL_POINTED, DIFFICULTIES, GREEN_ON_DARK, MARK_RED,
-                   MARK_INSET)
+                   BOARD_BORDER, CELL_POINTED, DIFFICULTIES, GREEN_ON_DARK,
+                   MARK_RED, MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
 from .saves import get_values, set_statistic
-from .custom_map import Customization, cell_free
+from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START
 from .achievements import recount
-from .screen import Screen
+from .screen import AGAIN_WAIT, Screen, back_key
 import math
 import pygame as pg
 import os
@@ -37,6 +38,36 @@ NEIGHBOURS = ((-1, -1), (-1, 1), (-1, 0), (1, -1), (1, 1), (1, 0), (0, -1), (0, 
 #: и с отступом наружу, налезала на подписи строк и столбцов — между сеткой
 #: и ними места нет.
 TURN_COLOR = (0, 170, 70)
+
+#: Прицел по чужому полю с клавиатуры: стрелки водят, Enter и пробел
+#: стреляют. Стрелки и клетка, где прицел встаёт, — общие с расстановкой:
+#: там корабль водят теми же клавишами
+SHOOT_KEYS = (pg.K_RETURN, pg.K_SPACE)
+
+#: Пометка «здесь корабля нет» на чужом поле: правой кнопкой по клетке или,
+#: с клавиатуры, Backspace на клетке прицела — на геймпаде это Y
+MARK_BUTTON = pg.BUTTON_RIGHT
+MARK_KEY = pg.K_BACKSPACE
+
+#: Прицел — та же серая заливка, что у клетки под мышью: наводка одна,
+#: чем бы ни наводили. На обстрелянной клетке сплошная заливка стёрла бы
+#: отметку, и там и прицел, и мышь ложатся тем же серым вполпрозрачности:
+#: отметка видна сквозь него
+AIM_VEIL = 128
+
+#: Толчки геймпада в бою: сила низкого и высокого мотора и сколько, мс. По
+#: тебе попали — коротко; потопили — долго и сильно, это событие партии;
+#: потопил ты — легко, как награда. Промахи не толкают: их в партии
+#: большинство, и геймпад дрожал бы без умолку
+RUMBLE_HIT = (0.3, 0.5, 150)
+RUMBLE_SUNK = (0.8, 1.0, 400)
+RUMBLE_SANK = (0.2, 0.35, 120)
+
+#: Надпись после первого Esc посреди партии. Одним нажатием бой бросался
+#: целиком — без записи, без опыта, — а Esc и боковую кнопку «назад» жмут
+#: и нечаянно. Уходит второе нажатие, пока надпись видна
+LEAVE_HINT = "Партия не закончена — нажми {} ещё раз, чтобы выйти"
+
 
 class Battle:
     """Ход партии: чей ход, кто куда стрелял, что уже потоплено.
@@ -352,19 +383,21 @@ class Cell(pg.sprite.Sprite):
         self.pop.snap(0)
 
     def point(self, position):
-        """Клетка под указателем — серая; обстрелянную не трогаем.
+        """Клетка под указателем — серая.
 
-        У обстрелянной на картинке отметка, и залить её значило бы стереть
-        то, что игрок уже знает про эту клетку.
+        Обстрелянную только отмечаем, а картинку не трогаем: на ней отметка,
+        и залить её значило бы стереть то, что игрок уже знает про эту
+        клетку. Подсветку поверх отметки кладёт экран — полупрозрачную, той
+        же, что у прицела клавиатуры.
         """
-        if self.pos in self.battle.open_cell_player:
-            return
-
         pointed = bool(self.rect.collidepoint(position))
         if pointed == self.pointed:
             return
 
         self.pointed = pointed
+        if self.pos in self.battle.open_cell_player:
+            return
+
         self.image = pg.Surface((self.size - 1, self.size - 1))
         self.image.fill(CELL_POINTED if pointed else self.color)
 
@@ -453,6 +486,9 @@ AGAIN_LOSS = "Повторить попытку"
 
 class GameOver(Screen):
     """Завершение игры"""
+
+    KEYS_HELP = (("Влево, вправо", "выбрать кнопку"),
+                 ("Enter", "нажать её"))
 
 
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
@@ -640,6 +676,13 @@ class GameOver(Screen):
 
 
 class PlayWithBot(Screen):
+    """Бой"""
+
+    KEYS_HELP = (("Стрелки", "прицел по полю противника"),
+                 ("Enter, пробел", "выстрел"),
+                 ("Правая кнопка, Backspace", "пометить: здесь корабля нет"))
+    ESC_HELP = "бросить партию — дважды"
+
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
     font_2 = os.path.join("data", os.path.join("fonts", "font_2.ttf"))
@@ -710,6 +753,18 @@ class PlayWithBot(Screen):
         #: не мгновенно для глаза: рамка гаснет на одном поле и разгорается на
         #: другом — видно само событие, а не только его итог
         self.turn_glow = Glow()
+
+        #: Клетка чужого поля под клавиатурным прицелом; None — прицела нет,
+        #: по полю ходят мышью. Хранится клеткой, а не пикселями, поэтому
+        #: переживает пересборку поля
+        self.aim = None
+
+        #: Сколько ещё ждём второго Esc, мс; ноль — не ждём
+        self.quitting = 0
+
+        #: Клетки чужого поля, помеченные «здесь корабля нет». Клетками, а не
+        #: на спрайтах: поле при пересборке заводится заново, пометки остаются
+        self.marks = set()
 
         self.add_cell()
         try:
@@ -847,10 +902,25 @@ class PlayWithBot(Screen):
         if self.over_at is not None:
             return
 
+        if event.type == pg.KEYDOWN:
+            self.on_key(event)
+            return
+
         # Курсор по чужому полю — своё не для кликов. Ведём его вне
-        # очереди хода: наводиться можно и пока стреляет бот
+        # очереди хода: наводиться можно и пока стреляет бот. Мышь двинулась
+        # — клавиатурный прицел уходит: подсветка за раз одна
         if event.type == pg.MOUSEMOTION:
+            self.aim = None
             self.all_sprites_2.update(self.board_bot, event, POINT)
+
+        # Правая кнопка по чужому полю — пометка, а не выстрел. Ставят её в
+        # любой ход: думать над полем можно и пока стреляет бот
+        if event.type == pg.MOUSEBUTTONDOWN and event.button == MARK_BUTTON:
+            cell = next((one.pos for one in self.all_sprites_2
+                         if one.rect.collidepoint(event.pos)), None)
+            if cell is not None:
+                self.toggle_mark(cell)
+            return
 
         # Щёлкаем на выстрел, который прошёл. Нажатие не в свой ход или по
         # уже обстрелянной клетке ничего не делает — и звучать ему нечем:
@@ -860,15 +930,133 @@ class PlayWithBot(Screen):
         before = len(self.battle.open_cell_player)
 
         if self.battle.turn % 2 == 0:
+            afloat = len(self.battle.ship_cells_bot)
             self.all_sprites_2.update(self.board_bot, event)
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
+            if len(self.battle.ship_cells_bot) < afloat:
+                rumble(*RUMBLE_SANK)
 
         if aimed and len(self.battle.open_cell_player) > before:
             self.sound.play()
 
+    def on_key(self, event):
+        """Стрелки водят прицел по чужому полю, Enter и пробел стреляют"""
+        if event.key in AIM_KEYS:
+            if self.aim is None:
+                # Прицел встаёт, а не шагает: первое нажатие показывает, где
+                # он. Встаёт туда, где мышь, — если она над чужим полем
+                self.aim = next((cell.pos for cell in self.all_sprites_2
+                                 if cell.pointed), AIM_START)
+                self.unpoint()
+                self.sound.play()
+                return
+
+            dx, dy = AIM_KEYS[event.key]
+            moved = (min(max(self.aim[0] + dx, 0), 9), min(max(self.aim[1] + dy, 0), 9))
+
+            # На краю поля прицел стоит, и щёлкать нечему
+            if moved != self.aim:
+                self.aim = moved
+                self.sound.play()
+
+        elif event.key in SHOOT_KEYS and self.aim is not None:
+            # Стреляем тем же путём, что и мышь, — нажатием в середину
+            # клетки. Своего выстрела у клавиатуры нет: второй такой путь
+            # разошёлся бы с первым — в звуке, в очереди хода, в отметках
+            spot = self.layout_bot.cell_rect(*self.aim).center
+            self.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=spot))
+
+        elif event.key == MARK_KEY and self.aim is not None:
+            self.toggle_mark(self.aim)
+
+    def toggle_mark(self, cell):
+        """Поставить или снять пометку «здесь корабля нет» на чужом поле.
+
+        Как точка на бумажном поле: кольцо вокруг потопленного игра ставит
+        сама, а клетки по диагонали от раненого корабля помнят в уме. Пометка
+        ни на что не влияет — стрелять по ней можно. На обстрелянной клетке
+        она ни к чему: там уже стоит отметка выстрела
+        """
+        if cell in self.battle.open_cell_player:
+            return
+
+        self.marks ^= {cell}
+        self.sound.play()
+
+    def paint_marks(self):
+        """Пометки — точкой цвета надписей, поверх клеток и прицела: на
+        серой подсветке она так же видна, как на пустом поле"""
+        radius = max(3, self.cell // 8)
+        for cell in self.marks - set(self.battle.open_cell_player):
+            pg.draw.circle(self.screen, self.t[1],
+                           self.layout_bot.cell_rect(*cell).center, radius)
+
+    def unpoint(self):
+        """Снять серую подсветку мыши: прицел теперь клавиатурный"""
+        for cell in self.all_sprites_2:
+            cell.point((-1, -1))
+
+    def paint_aim(self):
+        """Наводка поверх клеток и отметок: прицел клавиатуры — на любой
+        клетке, мышь — на обстрелянной. Нетронутую под мышью клетка заливает
+        сама, а по отметке — только полупрозрачно, и это делаем здесь"""
+        if self.aim is not None:
+            if self.over_at is None:
+                self.paint_target(self.aim)
+            return
+
+        shots = self.battle.open_cell_player
+        pointed = next((cell.pos for cell in self.all_sprites_2
+                        if cell.pointed and cell.pos in shots), None)
+        if pointed is not None:
+            self.paint_target(pointed)
+
+    def paint_target(self, target):
+        """Серая наводка на клетку: сплошная на нетронутой, по отметке —
+        полупрозрачная"""
+        # Заливаем картинку клетки, а не всю клетку: между клетками сетка
+        cell = self.layout_bot.cell_rect(*target)
+        spot = pg.Rect(cell.x + 1, cell.y + 1, cell.width - 1, cell.height - 1)
+
+        if target in self.battle.open_cell_player:
+            veil = pg.Surface(spot.size, pg.SRCALPHA)
+            veil.fill((*CELL_POINTED, AIM_VEIL))
+            self.screen.blit(veil, spot)
+        else:
+            self.screen.fill(CELL_POINTED, spot)
+
+    def closes(self, event):
+        """Уходят ли из боя этим событием.
+
+        Esc и «назад» посреди партии переспрашивают: первое нажатие
+        показывает надпись, уходит второе. Крестик уводит сразу — по нему не
+        промахиваются. Пока ни одного выстрела не было, терять нечего, и
+        переспрашивать незачем.
+
+        После решающего выстрела не уходят вовсе: поле держится секунду до
+        экрана завершения, и уход в эту секунду терял исход партии — а с ним
+        и опыт за победу.
+        """
+        leaving = super().closes(event)
+        if not leaving:
+            return False
+
+        if self.over_at is not None:
+            return False
+
+        shot = self.battle.open_cell_player or self.battle.open_cell_bot
+        if self.quitting or not shot \
+                or not (event.type == pg.KEYDOWN or self.backs(event)):
+            return True
+
+        self.quitting = AGAIN_WAIT
+        self.sound.play()
+        return False
+
     def move_lit(self, passed):
         """Крестик, кнопки, рамка хода — и отметки, которые ещё наплывают"""
         super().move_lit(passed)
+        self.quitting = max(0, self.quitting - passed)
 
         active = self.active_board()
         self.turn_glow.step({board for board, one in (("свой", self.layout),
@@ -920,12 +1108,26 @@ class PlayWithBot(Screen):
             self.last_turn = state.turn
             self.last_shot = pg.time.get_ticks()
 
+        # Под подсказкой по клавишам бот ждёт: игрок её читает, а не смотрит
+        # на поле, и выстрелы за ней прошли бы мимо него. Пауза перед
+        # выстрелом начнётся заново, когда подсказку уберут
+        if help_shown():
+            self.last_shot = pg.time.get_ticks()
+            return
+
         if state.hits_by_player < 20 and state.hits_by_bot < 20 and state.turn % 2 == 1 and (
                 pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
             shot = self.bot.shoot(state.open_cell_bot)
             if shot is not None:
+                hits, afloat = state.hits_by_bot, len(state.ship_cells_player)
                 self.all_sprites_1.update(self.board, shot, BOT_SHOT)
                 self.all_sprites_1.update(self.board, state.sunk_around(1), AROUND_OWN)
+
+                # Потопленный вычёркивается из списка — по нему и узнаём
+                if len(state.ship_cells_player) < afloat:
+                    rumble(*RUMBLE_SUNK)
+                elif state.hits_by_bot > hits:
+                    rumble(*RUMBLE_HIT)
             self.last_shot = pg.time.get_ticks()
 
         if state.hits_by_player != 20 and state.hits_by_bot != 20:
@@ -973,6 +1175,22 @@ class PlayWithBot(Screen):
         self.ships.draw(self.screen)
         self.battle.bot_hit_group.draw(self.screen)
         self.paint_pops()
+        self.paint_aim()
+        self.paint_marks()
+
+        if self.quitting:
+            self.paint_leave_hint()
+
+    def paint_leave_hint(self):
+        """Надпись «нажми Esc ещё раз» — внизу, под полями, поверх черты
+        между ними: подложка цвета фона эту черту и перекрывает"""
+        text = self.font.render(LEAVE_HINT.format(back_key()), True, self.t[1])
+        spot = text.get_rect(center=(self.width // 2,
+                                     (self.layout.rect.bottom + self.height) // 2))
+        plate = spot.inflate(24, 0)
+        plate.height = self.height - plate.top  # до низа: черта ниже не торчит
+        pg.draw.rect(self.screen, self.t[0], plate)
+        self.screen.blit(text, spot)
 
     def active_board(self):
         """Поле, по которому сейчас ходят; None — ходить больше некому.
@@ -1110,6 +1328,10 @@ INFO_COLOR = (0, 0, 0, 200)
 
 class Play(Screen):
     """Игра по сюжету"""
+
+    KEYS_HELP = (("Вверх, вниз, PgUp, PgDn", "листать задание"),
+                 ("Влево, вправо", "выбрать «Играть» или «Сдаться»"),
+                 ("Enter", "нажать выбранную кнопку"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
@@ -1258,6 +1480,29 @@ class Play(Screen):
                                     shadow=True)
             self.play = Button("Играть", PLAY_COLOR, width=CHOICE_WIDTH, shadow=True)
 
+        #: Кнопка, которую нажмёт Enter, — подсвечена. Стоит на «Играть»:
+        #: сдача в восьмой миссии необратима, и оказаться на ней можно только
+        #: нарочно — стрелкой или мышью
+        self.cursor = len(self.choices()) - 1
+
+    def choices(self):
+        """Кнопки слева направо: «Сдаться», если она есть, и «Играть».
+
+        Не row: так зовётся первая видимая строка текста"""
+        return [button for button in (self.surrender, self.play) if button is not None]
+
+    def press(self, index, sound=True):
+        """Нажать кнопку под этим номером. Молча — когда подтверждение уже
+        прозвучало на нажатии мыши"""
+        button = self.choices()[index]
+        if button is self.surrender:
+            self.close(self.surrender_mission(sound))
+            return
+
+        if sound:
+            play_sound(self.enter)
+        self.close(self.reward())
+
     def wrap(self):
         """Разбить текст задания на строки по ширине окна.
 
@@ -1377,13 +1622,10 @@ class Play(Screen):
                 self.scrollbar.release()
 
             if event.button == 1:
-                if self.play is not None and self.clicked(event, self.play,
-                                                          sound=self.enter):
-                    self.close(self.reward())
-
-                elif self.surrender is not None and self.clicked(
-                        event, self.surrender, sound=self.enter):
-                    self.close(self.surrender_mission(sound=False))
+                pressed = next((index for index, button in enumerate(self.choices())
+                                if self.clicked(event, button, sound=self.enter)), None)
+                if pressed is not None:
+                    self.press(pressed, sound=False)
 
                 elif event.type == pg.MOUSEBUTTONDOWN:
                     row = self.scrollbar.press(event.pos)
@@ -1398,9 +1640,12 @@ class Play(Screen):
                 self.scroll(-1 if event.button == 4 else 1)
 
         elif event.type == pg.MOUSEMOTION:
-            for button in (self.play, self.surrender):
-                if button is not None:
-                    button.track(event.pos)
+            # Курсор идёт за мышью, как на экране завершения: при выборе
+            # подсвечена всегда та кнопка, которую нажмёт Enter
+            for index, button in enumerate(self.choices()):
+                button.track(event.pos)
+                if button.hover:
+                    self.cursor = index
 
             self.scrollbar.point(event.pos)
 
@@ -1409,12 +1654,19 @@ class Play(Screen):
                 self.show_row(row)
 
         elif event.type == pg.KEYDOWN:
-            if event.key == pg.K_RETURN and self.mode != "text":
-                play_sound(self.enter)
-                self.close(self.reward())
+            # Стрелки вбок ходят по кнопкам, Enter жмёт подсвеченную. Прежде
+            # «Сдаться» висела на Backspace: одно нажатие без вопроса
+            # необратимо уводило сюжет в другую ветку, а на расстановке
+            # Backspace значит «отменить»
+            if event.key in (pg.K_LEFT, pg.K_RIGHT) and self.mode != "text":
+                moved = min(max(self.cursor + (1 if event.key == pg.K_RIGHT else -1), 0),
+                            len(self.choices()) - 1)
+                if moved != self.cursor:
+                    self.sound.play()
+                    self.cursor = moved
 
-            elif event.key == pg.K_BACKSPACE and self.mode == "choice":
-                self.close(self.surrender_mission())
+            elif event.key == pg.K_RETURN and self.mode != "text":
+                self.press(self.cursor)
 
             else:
                 row = scrolled_row(event.key, self.row, self.scrollbar)
@@ -1467,9 +1719,15 @@ class Play(Screen):
 
         self.sprites.draw(self.screen)
 
-        for button in (self.play, self.surrender):
-            if button is not None:
-                button.paint(self.screen)
+        # При выборе кнопка под курсором подсвечена — иначе с клавиатуры не
+        # видно, куда нажмёт Enter. Одна «Играть» подсвечивается под мышью,
+        # как любая кнопка: Enter жмёт её и так, а горящая постоянно, она
+        # перестала бы отзываться на указатель
+        choices = self.choices()
+        for index, button in enumerate(choices):
+            if len(choices) > 1:
+                button.hover = index == self.cursor
+            button.paint(self.screen)
 
         if self.mode != "text":
             draw_panel(self.screen, self.info_rect, INFO_COLOR, radius=12)

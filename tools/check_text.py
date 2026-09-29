@@ -168,7 +168,8 @@ if stale:
 # здесь. Про Tab в настройках иначе узнать неоткуда — так и вышло.
 whole = " ".join(page.text.lines).lower()
 missing = [key for key in ("стрелки", "enter", "tab", "pgup", "pgdn", "home", "end",
-                          "esc", "f11")
+                          "esc", "f11", "«назад»", "дважды", "прицел", "wasd",
+                          "shift+tab", "backspace", " q ", "f1", "геймпад")
            if key not in whole]
 
 print(f"  управление в обучении: {'все клавиши описаны' if not missing else 'нет ' + str(missing)}")

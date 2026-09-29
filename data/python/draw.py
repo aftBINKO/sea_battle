@@ -1239,6 +1239,158 @@ def draw_panel(surface, rect, color=PANEL_COLOR, radius=PANEL_RADIUS):
     return rect
 
 
+#: Подсказка по клавишам (F1): чем приглушается экран под ней, подложка,
+#: кегли и промежутки. Подложка плотнее общей: под ней пёстрый экран, а
+#: читать её надо целиком, а не мельком
+HELP_DIM = (0, 0, 0, 150)
+HELP_PLATE = (0, 0, 0, 215)
+HELP_TITLE = 40
+HELP_TEXT = 26
+HELP_PAD = 36
+HELP_GAP = 30
+HELP_LINE = 1.35
+HELP_FOOT = "Любая клавиша или клик — закрыть"
+
+#: Вкладки подсказки — когда их две, с геймпадом: зазор между ними и
+#: толщина черты под открытой. Черта та же, что под вкладкой настроек
+HELP_TAB_GAP = 50
+HELP_TAB_LINE = 3
+
+#: Насколько подложка подсказки всплывает, появляясь, — в пикселях. Мало:
+#: подсказка проявляется, а не въезжает, — но с этим сдвигом видно, откуда
+#: она взялась и куда ушла
+HELP_RISE = 24
+
+#: Последняя собранная подложка подсказки. Собирать её каждый кадр — это
+#: полтора десятка надписей с тенью; меняется же она, только когда сменились
+#: экран, вкладка или вкладка под указателем
+_help_plate = [None, None]
+
+
+def help_layout(size, pages):
+    """Разметка подсказки: шрифты, шаг строк, подложка и вкладки.
+
+    Меряем по всем страницам сразу: переключишь вкладку — подложка не
+    прыгает. Не влезает по высоте — кегль мельчает, а не обрезается:
+    подсказка про весь экран, и половина её вводила бы в заблуждение.
+    """
+    width, height = size
+    every = [row for _name, page, _foot in pages for row in page]
+    longest = max(len(page) for _name, page, _foot in pages)
+
+    title_font = get_font(custom_font(1), HELP_TITLE)
+    room = height - 2 * HELP_PAD - title_font.get_height() - HELP_GAP * 2
+
+    text = HELP_TEXT
+    while text > 12 and (longest + 2) * round(text * HELP_LINE) > room:
+        text -= 1
+    font = get_font(custom_font(2), text)
+    step = round(font.get_height() * HELP_LINE)
+
+    names = [name for name, _page, _foot in pages]
+    if len(pages) == 1:
+        heading = title_font.size(names[0])[0]
+    else:
+        heading = (sum(title_font.size(name)[0] for name in names)
+                   + HELP_TAB_GAP * (len(names) - 1))
+
+    keys_width = max(font.size(keys)[0] for keys, _what in every)
+    what_width = max(font.size(what)[0] for _keys, what in every)
+    inner = max(keys_width + HELP_GAP + what_width, heading,
+                *(font.size(foot)[0] for _name, _page, foot in pages))
+    inner = min(inner, width - 4 * HELP_PAD)
+
+    plate = pygame.Rect(0, 0, inner + 2 * HELP_PAD,
+                        2 * HELP_PAD + title_font.get_height() + HELP_GAP
+                        + step * (longest + 1) + HELP_GAP)
+    plate.center = (width // 2, height // 2)
+
+    tabs = []
+    if len(pages) > 1:
+        left = plate.centerx - heading // 2
+        for name in names:
+            tabs.append(pygame.Rect((left, plate.y + HELP_PAD), title_font.size(name)))
+            left = tabs[-1].right + HELP_TAB_GAP
+
+    return plate, tabs, title_font, font, step, keys_width, longest
+
+
+def help_picture(size, pages, tab, hovered):
+    """Подложка подсказки со всем, что на ней, — отдельной картинкой"""
+    key = (size, tuple(pages), tab, hovered)
+    if _help_plate[0] == key:
+        return _help_plate[1]
+
+    plate, tabs, title_font, font, step, keys_width, longest = help_layout(size, pages)
+    names = [name for name, _page, _foot in pages]
+    picture = pygame.Surface(plate.size, pygame.SRCALPHA)
+    draw_panel(picture, picture.get_rect(), HELP_PLATE, radius=24)
+
+    top = HELP_PAD
+    if not tabs:
+        blit_text(picture, title_font, names[0], (plate.width // 2, top), anchor="midtop")
+    for index, (name, spot) in enumerate(zip(names, tabs)):
+        spot = spot.move(-plate.x, -plate.y)
+        if index == tab:
+            colour = (255, 255, 255)
+        elif index == hovered:
+            colour = HIGHLIGHT
+        else:
+            colour = (128, 128, 128)
+
+        blit_text(picture, title_font, name, spot.topleft, colour)
+        if index == tab:
+            pygame.draw.line(picture, colour, (spot.x, spot.bottom),
+                             (spot.right, spot.bottom), HELP_TAB_LINE)
+    top += title_font.get_height() + HELP_GAP
+
+    for keys, what in pages[tab][1]:
+        blit_text(picture, font, keys, (HELP_PAD, top), HIGHLIGHT)
+        blit_text(picture, font, what, (HELP_PAD + keys_width + HELP_GAP, top))
+        top += step
+
+    # Нижняя строка — под самой длинной страницей: на короткой она иначе
+    # поднималась бы, и подложка под ней зияла пустотой
+    foot_top = HELP_PAD + title_font.get_height() + HELP_GAP + step * longest
+    blit_text(picture, font, pages[tab][2], (plate.width // 2, foot_top + HELP_GAP),
+              (160, 160, 160), anchor="midtop")
+
+    _help_plate[:] = [key, picture]
+
+    return picture
+
+
+def draw_key_help(surface, size, pages, tab=0, pointed=None, shown=1.0):
+    """Подсказка по клавишам поверх экрана; вернуть подложку и места вкладок.
+
+    `pages` — страницы: название, пары «клавиши — что делают» и нижняя
+    строка. Одна страница — её название стоит заголовком. Несколько — вместо
+    заголовка вкладки, как у настроек: открытая `tab` белая и подчёркнута,
+    закрытые серые, та, что под указателем `pointed`, жёлтая. Клавиши
+    жёлтые, как всё, на что показывают, дело — белым.
+
+    `shown` — насколько подсказка проявилась, от нуля до единицы: экран под
+    ней темнеет, а подложка проступает и всплывает на HELP_RISE. Места
+    подложки и вкладок отдаём те, где они встанут, — по ним ловят клик.
+    """
+    plate, tabs = help_layout(size, pages)[:2]
+    hovered = next((index for index, spot in enumerate(tabs)
+                    if pointed is not None and spot.collidepoint(pointed)), None)
+    picture = help_picture(size, pages, tab, hovered)
+
+    # Приглушаем умножением прямо на холсте, а не полупрозрачным листом во
+    # весь экран: лист заводился бы каждый кадр, пока подсказка проявляется.
+    # Чёрный с долей a и умножение на 1 − a дают одно и то же
+    keep = round(255 * (1 - HELP_DIM[3] / 255 * shown))
+    surface.fill((keep, keep, keep), pygame.Rect((0, 0), size),
+                 special_flags=pygame.BLEND_RGB_MULT)
+
+    picture.set_alpha(round(255 * shown))
+    surface.blit(picture, (plate.x, plate.y + round(HELP_RISE * (1 - shown))))
+
+    return plate, tabs
+
+
 #: Уровни сложности: подпись и цвет.
 #:
 #: Индекс совпадает с числом difficulty в файлах миссий и со значением,

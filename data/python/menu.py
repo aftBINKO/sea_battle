@@ -4,16 +4,17 @@ import pygame
 from cv2 import VideoCapture  # для воспроизведения заставки по кадрам
 
 from . import storage
-from .window import terminate, present, get_events, design_size, draw_cover
+from .window import terminate, present, get_events, design_size, draw_cover, close_help, \
+    gamepad_connected, help_seen
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
     draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
-    Button, CONTENT_WIDTH, \
+    Button, BUTTON_HOVER, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound
-from .saves import format_xp, get_values, extract_files, package
-from .screen import Screen
+from .saves import format_xp, get_setting, get_values, extract_files, package, set_values
+from .screen import AGAIN_WAIT, Screen, back_key
 
 #: Высоты, под которые снята заставка
 VIDEO_HEIGHTS = (768, 1080)
@@ -51,6 +52,11 @@ BAND_COLOR = (0, 0, 0, 128)
 BAND_HEIGHT = 50
 BAND_HOLE = 250
 
+#: Подсветка соседних кнопок карусели. Они видны сквозь полосу, а та
+#: съедает половину любой заливки — обычная подсветка там едва заметна.
+#: Вдвое плотнее — и сосед под мышью светлеет так же, как кнопка в вырезе
+BEHIND_BAND_HOVER = round(BUTTON_HOVER / (1 - BAND_COLOR[3] / 255))
+
 #: Карусель: размер кнопки и шаг между кнопками. Сняты с ленты buttons.png,
 #: которую она заменила: там восемь кнопок 250×50 с рамкой в три пикселя,
 #: разложенных через полсотни пикселей. Подпись у каждой была набрана своим
@@ -69,6 +75,39 @@ TITLE_RADIUS = 12
 
 CAROUSEL_FRAME = (255, 255, 0)
 CAROUSEL_BORDER = 1
+
+#: Выход из игры — вторым нажатием Esc, а не первым. Одним нажатием игра
+#: закрывалась целиком: Esc жмут, чтобы уйти с экрана назад, и на главном
+#: меню привычка уводила прямо на рабочий стол. Первое нажатие показывает
+#: подсказку, второе в течение этого времени (мс) — выходит. Время то же,
+#: что у переспроса в настройках
+QUIT_WAIT = AGAIN_WAIT
+
+#: Подсказка после первого Esc. Встаёт на место подсказки про «Пролог» —
+#: строка внизу слева, где игрок и так ищет, что делать дальше. Клавишу
+#: подставляет back_key: с геймпадом это и B
+QUIT_HINT = "Чтобы выйти из игры, нажми {} ещё раз"
+
+#: Цифры верхнего ряда — по месту на клавиатуре: 1 ставит в вырез первую
+#: кнопку карусели, 8 — последнюю. По месту, а не по знаку: на французской
+#: раскладке этот ряд без Shift пишет «& é " ' ( - è _», и цифр там нет
+NUMBER_KEYS = tuple(getattr(pygame, f"KSCAN_{number}") for number in range(1, 9))
+
+#: Строка о подсказке по клавишам — на месте подсказки про «Пролог», пока
+#: подсказку ни разу не открывали. С геймпадом называем и Start
+HELP_HINT = "F1 покажет, какие клавиши где работают"
+HELP_HINT_PAD = "F1 или Start на геймпаде покажет, что где нажимать"
+
+#: Какой режим был выбран в прошлый раз — ключ в config.json. Меню
+#: открывается на нём: кто всегда играет против бота, не листает к нему
+#: после каждого запуска. Помним только игровые режимы: вернувшись в игру,
+#: начинают партию, а не открывают настройки
+LAST_MODE_KEY = "last_mode"
+REMEMBERED_MODES = ("Play", "Play_With_Bot", "Farm")
+
+#: Q выходит из игры сразу, без переспроса. Узнаём её по месту на
+#: клавиатуре, как и WASD: по букве в русской раскладке она — «й» и молчала
+QUIT_KEY = pygame.KSCAN_Q
 
 
 def band_surface(width):
@@ -95,6 +134,14 @@ def arrow_offset():
 class Menu(Screen):
     """Главное меню"""
 
+    #: Подсказка по F1. Esc здесь не «назад», а выход из игры — поэтому он
+    #: в списке экрана, а не в общем хвосте
+    KEYS_HELP = (("Влево, вправо", "листать режимы"),
+                 ("Enter", "открыть режим"),
+                 ("1–8", "встать на режим по номеру"),
+                 ("Клик по соседней кнопке", "подвести её в вырез"),
+                 ("Esc дважды", "выйти из игры"),
+                 ("Q", "выйти из игры сразу"))
 
     #: Кнопки карусели по порядку: чем экран отвечает и как кнопка подписана.
     #: Последняя закрывает игру, поэтому ответа у неё нет. Подписи набраны
@@ -121,7 +168,19 @@ class Menu(Screen):
         self.path_config, self.path_achievements, self.path_statistic, self.path = os.path.join(
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json"), path
-        self.n = 0
+
+        # Встаём на режим, выбранный в прошлый раз, — до первой сборки: с
+        # него карусель и начинает, а не приезжает к нему у всех на глазах
+        #
+        # Запомненный режим мог закрыться: начали новую игру, и «Против бота»
+        # снова ждёт «Пролога». Тогда — «Играть»: на погашенной кнопке стоять
+        # незачем. Новая игра перезапускает игру, так что спросить об этом
+        # здесь, при запуске, и достаточно
+        remembered = get_setting(self.path_config, LAST_MODE_KEY, None)
+        if remembered != "Play" and int(get_values(self.path_statistic, "mission")[0]) <= 1:
+            remembered = None
+        actions = [action for action, _caption in self.CAROUSEL]
+        self.n = actions.index(remembered) if remembered in REMEMBERED_MODES else 0
 
         #: Сторона, на стрелку которой наведена мышь: -1, 1 или None.
         #: Подсвечивается она тем же жёлтым, что строка настроек и крестик.
@@ -170,6 +229,10 @@ class Menu(Screen):
                     terminate()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_DELETE:
                     extract_files(package(), self.path, a=True)
+
+            # Подсказку по клавишам заставка не рисует: открытая F1 или Start,
+            # она вылезла бы в меню, едва заставка кончится
+            close_help()
 
             if img is not None:
                 # Кадр занимает экран целиком: видео снято под 16:9, и на
@@ -221,10 +284,19 @@ class Menu(Screen):
 
         self.text_menu = [["Sea Battle", (255, 255, 255), 50,
                            tuned(self.size[1], 200, 300), 50, 1]]
-        if not int(get_values(self.path_statistic, "mission")[0]) > 1:
-            self.text_menu.append(
-                ['Чтобы открыть все режимы, пройди "Пролог"', (255, 255, 255), 0,
-                 self.size[1] - tuned(self.size[1], 150, 250), 25, 2])
+
+        #: Подсказка внизу слева и её место. Своя, а не строкой среди прочих:
+        #: на это же место встаёт подсказка про выход из игры
+        self.hint_spot = (0, self.size[1] - tuned(self.size[1], 150, 250))
+        self.hint = None if int(get_values(self.path_statistic, "mission")[0]) > 1 \
+            else 'Чтобы открыть все режимы, пройди "Пролог"'
+
+        #: Сколько ещё ждём второго Esc, мс; ноль — выход не начат. Экран
+        #: открывают заново после каждого режима, и начатый выход туда не
+        #: переносится: вернувшись из партии, игрок не ждёт, что одно
+        #: нажатие закроет игру
+        self.quitting = 0
+
         if self.offline:
             self.text_menu.append(['offline', (255, 255, 255), 0, self.size[1] - 25, 25, 2])
 
@@ -286,9 +358,24 @@ class Menu(Screen):
         """Стрелки карусели: зажатая листает режимы, пока её держат"""
         return self.left_arrow, self.right_arrow
 
+    def ask_to_quit(self):
+        """Esc на главном меню: первое нажатие спрашивает, второе выходит.
+
+        Первое щёлкает — оно не пустое, на экране появляется подсказка.
+        """
+        if self.quitting:
+            terminate()
+
+        self.sound.play()
+        self.quitting = QUIT_WAIT
+
     def move_lit(self, passed):
         """Довезти карусель до выбранной кнопки и разложить всё, что едет"""
         super().move_lit(passed)
+
+        # Не дождались второго Esc — подсказка уходит, на её место
+        # возвращается прежняя
+        self.quitting = max(0, self.quitting - passed)
 
         # Путь считаем от времени, а не от числа кадров: по 150 пикселей за
         # кадр карусель на 120 кадрах приезжала вчетверо быстрее, чем на 30
@@ -303,6 +390,7 @@ class Menu(Screen):
         left = self.size[0] / 2 - CAROUSEL_WIDTH / 2 - self.x
         for index, button in enumerate(self.buttons):
             button.place(left + CAROUSEL_STEP * index, band_y)
+            button.hover_fill = BUTTON_HOVER if index == self.n else BEHIND_BAND_HOVER
 
         self.down_arrow.topleft = (self.size[0] / 2 - 25,
                                    self.size[1] - (self.base - arrow_offset()))
@@ -346,6 +434,32 @@ class Menu(Screen):
         if stop is not None:
             self.n = stop
 
+    def reach(self, event):
+        """Клик по соседней кнопке карусели — долистать до неё.
+
+        Соседние режимы видны по сторонам выреза, и нажать хочется именно на
+        них, а клик молчал: листали только стрелки. Режим клик не открывает —
+        он лишь приводит кнопку в вырез, открывает её следующий клик. Так
+        случайный клик мимо выреза не уводит в режим, которого не выбирали.
+        """
+        for index, button in enumerate(self.buttons):
+            if index != self.n and self.clicked(event, button, sound=self.sound):
+                self.n = index
+                return
+
+    def jump(self, index):
+        """Цифра — встать на кнопку карусели под этим номером.
+
+        Режим не открываем, как и клик по соседу: цифру жмут, чтобы попасть
+        на кнопку, а открывает её Enter. На закрытую и на ту, где уже стоят,
+        не встаём и не щёлкаем — ничего не случилось
+        """
+        if index == self.n or not self.buttons[index].active:
+            return
+
+        self.sound.play()
+        self.n = index
+
     def picked(self):
         """Открыт ли режим, стоящий в вырезе: закрытый не нажимается"""
         return not (self.n < len(self.actions) and self.actions[self.n] is None)
@@ -364,7 +478,12 @@ class Menu(Screen):
         if self.n == len(self.actions):
             terminate()  # последняя кнопка карусели — выход из игры
 
-        self.close(self.actions[self.n])
+        action = self.actions[self.n]
+        remembered = get_setting(self.path_config, LAST_MODE_KEY, None)
+        if action in REMEMBERED_MODES and remembered != action:
+            set_values(self.path_config, {LAST_MODE_KEY: action})
+
+        self.close(action)
 
     def handle(self, event):
         """Карусель, титул в углу и выбор режима"""
@@ -394,17 +513,20 @@ class Menu(Screen):
                                       sound=self.enter if self.picked() else None):
                         self.choose(sound=False)
 
+                    else:
+                        self.reach(event)
+
                 elif pressing and event.button == 4:
                     self.turn(-1)
                 elif pressing and event.button == 5:
                     self.turn(1)
 
             elif event.type == pygame.MOUSEMOTION:
-                # Нажимается только та кнопка, что стоит в вырезе, — её одну
-                # и подсвечиваем
-                for index, button in enumerate(self.buttons):
-                    button.hover = button.active and index == self.n \
-                        and self.frame.collidepoint(event.pos)
+                # Подсвечиваем всякую кнопку под мышью: та, что в вырезе,
+                # открывает режим, а соседние листают карусель к себе. Закрытые
+                # режимы не отзываются — погашенная кнопка мышь не ловит
+                for button in self.buttons:
+                    button.track(event.pos)
 
                 # Стрелка под мышью желтеет; за краем списка её нет, и
                 # подсвечивать пустое место не за что
@@ -429,7 +551,13 @@ class Menu(Screen):
                 elif event.key == pygame.K_RETURN:
                     self.choose()
 
-                elif event.key in (pygame.K_ESCAPE, pygame.K_q):
+                elif getattr(event, "scancode", None) in NUMBER_KEYS:
+                    self.jump(NUMBER_KEYS.index(event.scancode))
+
+                elif event.key == pygame.K_ESCAPE:
+                    self.ask_to_quit()
+
+                elif getattr(event, "scancode", None) == QUIT_KEY:
                     terminate()
 
         except pygame.error:
@@ -470,6 +598,16 @@ class Menu(Screen):
             blit_text(self.screen, get_font(custom_font(j[5]), j[4]), j[0],
                       (j[2], j[3]), j[1])
 
+        hint = QUIT_HINT.format(back_key()) if self.quitting else self.hint
+
+        # Сказать больше нечего — говорим, что есть подсказка по клавишам,
+        # пока её ни разу не открывали. Спрашиваем в отрисовке, а не при
+        # сборке: открыли её прямо тут — и строка уходит сразу
+        if hint is None and not help_seen():
+            hint = HELP_HINT_PAD if gamepad_connected() else HELP_HINT
+        if hint is not None:
+            blit_text(self.screen, get_font(custom_font(2), 25), hint, self.hint_spot)
+
         if self.nickname:
             blit_text(self.screen, get_font(self.font_1, 50), self.nickname,
                       (self.size[0], 0), anchor="topright")
@@ -485,6 +623,8 @@ class Menu(Screen):
 
 class Statistic(Screen):
     """Статистика"""
+
+    KEYS_HELP = (("Enter", "закрыть"),)
 
     #: Enter закрывает наравне с Esc: экран только показывает числа
     close_keys = (pygame.K_ESCAPE, pygame.K_RETURN)
@@ -550,6 +690,10 @@ class Statistic(Screen):
 
 class Instruction(Screen):
     """Обучение"""
+
+    KEYS_HELP = (("Вверх, вниз, PgUp, PgDn", "листать"),
+                 ("Home, End", "в начало, в конец"),
+                 ("Enter", "закрыть"))
 
     #: Enter закрывает наравне с Esc: экран только читается
     close_keys = (pygame.K_ESCAPE, pygame.K_RETURN)

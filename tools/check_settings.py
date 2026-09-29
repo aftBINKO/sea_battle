@@ -1141,4 +1141,114 @@ if after != window_module.screen_mode():
     problems.append(f"после «Применить» в файле {after}, а окно "
                     f"{window_module.screen_mode()} — настройка разошлась с игрой")
 
+# --- уход с неприменёнными правками ------------------------------------------
+
+# Esc, «назад» и крестик молча выбрасывали всё, что игрок накрутил: покрутил
+# громкость, нажал Esc — и правки пропали без единого слова. Теперь первая
+# попытка уйти ставит подсказку на место строки с версией, вторая уходит.
+print()
+print("=== уход с неприменёнными правками — со второго раза ===")
+
+from data.python.screen import AGAIN_WAIT  # noqa: E402
+
+LEAVE_ESC = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE, mod=0, unicode="")
+LEAVE_BACK = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=pygame.BUTTON_X1,
+                                pos=(300, 300))
+leave = []
+
+
+def fresh(changed):
+    """Экран настроек — с правкой или без"""
+    page = Settings(canvas, 200, path)
+    page.build()
+    page.clock = Ticking(TICK)
+    if changed:
+        page.value_volume = (page.value_volume + 1) % len(page.values_volume)
+
+    return page
+
+
+def note_frame(page):
+    """Полоса под опасной зоной, где стоит строка с версией"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+    spot = page.version_spot
+    room = pygame.Rect(spot[0], spot[1] - 20, page.panel.right - spot[0] - 40, 40)
+
+    return pygame.image.tobytes(canvas.subsurface(room), "RGB")
+
+
+def attempt(page, how):
+    """Попытка уйти этим путём; вернуть, ушли ли.
+
+    Крестик — нажатием и отпусканием: срабатывает он по отпусканию
+    """
+    if how == "крестиком":
+        return any([page.closes(event) for event in click_events(page.close_button)])
+
+    return page.closes(LEAVE_ESC if how == "Esc" else LEAVE_BACK)
+
+
+# Без правок уходим сразу, как и раньше
+calm = fresh(False).closes(LEAVE_ESC)
+print(f"  без правок Esc: {'уходит' if calm else 'ДЕРЖИТ'}")
+if not calm:
+    leave.append("без правок Esc не выпускает с экрана")
+
+# С правками — всеми тремя путями: первая попытка держит и ставит подсказку,
+# вторая уходит
+for how in ("Esc", "«назад»", "крестиком"):
+    page = fresh(True)
+    before = note_frame(page)
+    first = attempt(page, how)
+    shown = note_frame(page) != before
+    second = attempt(page, how)
+
+    print(f"  с правкой, {how}: первая попытка {'УШЛА' if first else 'держит'}, "
+          f"вторая {'уходит' if second else 'ДЕРЖИТ'}, подсказка "
+          f"{'появилась' if shown else 'НЕ ПОЯВИЛАСЬ'}")
+
+    if first:
+        leave.append(f"с правкой {how} ушёл с первого раза — правки пропали молча")
+    if not second:
+        leave.append(f"с правкой {how} не ушёл и со второго раза")
+    if not shown:
+        leave.append(f"после первой попытки {how} подсказка на экране не появилась")
+
+# Не дождались второй — подсказка уходит, и следующая попытка снова держит
+page = fresh(True)
+calm_note = note_frame(page)
+page.closes(LEAVE_ESC)
+for _ in range(AGAIN_WAIT // TICK + 2):
+    page.move_lit(TICK)
+back_note = note_frame(page)
+late = page.closes(LEAVE_ESC)
+
+print(f"  выждали {AGAIN_WAIT} мс: строка с версией "
+      f"{'вернулась' if back_note == calm_note else 'НЕ ВЕРНУЛАСЬ'}, следующий Esc "
+      f"{'УШЁЛ' if late else 'снова держит'}")
+if back_note != calm_note:
+    leave.append("не дождавшись второй попытки, подсказка не ушла")
+if late:
+    leave.append("Esc после истёкшего ожидания ушёл с первого раза")
+
+# Правки применили — держать больше нечего
+page = fresh(True)
+page.confirm(sound=False)
+applied = page.closes(LEAVE_ESC)
+print(f"  применили и Esc: {'уходит' if applied else 'ДЕРЖИТ'}")
+if not applied:
+    leave.append("после «Применить» Esc всё равно держит")
+
+# Экран собирают заново — после «Разработчиков» — и начатый уход не переносится
+page = fresh(True)
+page.closes(LEAVE_ESC)
+page.build()
+again = page.closes(LEAVE_ESC)
+print(f"  Esc, заход в «Разработчиков» и обратно, Esc: {'УШЁЛ' if again else 'держит'}")
+if again:
+    leave.append("начатый уход пережил заход в «Разработчиков» — хватило одного Esc")
+
+problems.extend(leave)
+
 sys.exit(report("экран настроек", problems))
