@@ -657,6 +657,11 @@ class Statistic(Screen):
             "impossible_levels", "completed_achievements", "mission")
         title = storage.title_field(self.path_achievements, title, "name") or "отсутствует"
 
+        # Меткость за все партии; в сохранении от прежней версии счётчиков нет
+        counters = get_values(self.path_statistic, a=True, d=True)
+        shots, hits = int(counters.get("shots", 0)), int(counters.get("hits", 0))
+        accuracy = f"{round(100 * hits / shots)}%" if shots else "—"
+
         return [
             f"Всего опыта: {xp} XP",
             f"Уровень: {format_xp(self.path_statistic)[1]}/100",
@@ -664,6 +669,7 @@ class Statistic(Screen):
             f"Количество игр: {games}",
             f"Побед: {victories}",
             f"Поражений: {defeats}",
+            f"Меткость: {accuracy}",
             f"Невозможных уровней выиграно: {impossible}",
             f"Достижений выполнено: "
             f"{completed}/{storage.achievement_count(self.path_achievements)}",

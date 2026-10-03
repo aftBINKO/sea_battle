@@ -13,6 +13,7 @@
 нажатии, иначе повтору неоткуда было бы начаться. Заодно смотрим, что
 отпускание не листает их второй раз.
 """
+import json
 import os
 import random
 import sqlite3
@@ -554,6 +555,7 @@ def key(code):
     return pygame.event.Event(pygame.KEYDOWN, key=code, mod=0, unicode="")
 
 
+RealGameOver = play_module.GameOver  # строку итога проверяем на настоящем
 play_module.GameOver = Ended
 play_module.BOT_SHOT_DELAY = 10 ** 9  # бот молчит — стреляем только мы
 
@@ -1085,6 +1087,135 @@ print(f"  400 случайных партий: точка на корабле {l
 chords += [("точка игры на клетке корабля", len(wrong), 0),
            ("правило о месте хоть раз сработало", helped > 0, True)]
 game.marks, game.auto_marks, game.unmarked = set(), set(), set()
+
+# Флот под полем: по длинам от длинных, потопленные — в конце своей длины.
+# Ряд помещается под полем на любом окне и не шире самого поля
+tally = play_module.fleet_tally([4, 3, 2, 2, 1])
+places = []
+for width, height in ((1024, window.MIN_DESIGN_HEIGHT), (1366, 768), (1920, 1080),
+                      (2560, 1080), (2560, 1440)):
+    resize(width, height)
+    game.size = window.design_size()
+    game.build()
+    for layout in (game.layout, game.layout_bot):
+        rects = [rect for rect, _alive in game.fleet_rects(layout, [4, 3, 3, 2, 2, 2, 1, 1, 1, 1])]
+        row = rects[0].unionall(rects[1:])
+        places.append(layout.rect.left <= row.left and row.right <= layout.rect.right
+                      and row.top > layout.rect.bottom and row.bottom <= game.height)
+resize(1366, 768)
+game.size = window.design_size()
+game.build()
+print(f"  флот под полем: {tally}; ряд на месте {sum(places)} из {len(places)}")
+chords += [("флот по длинам", tally,
+            [[(4, True)], [(3, True), (3, False)], [(2, True), (2, True), (2, False)],
+             [(1, True), (1, False), (1, False), (1, False)]]),
+           ("ряд флота под полем на всех окнах", all(places), True)]
+
+# Последний выстрел бота обведён — до следующего его выстрела. И рамка, и
+# флот под полями — ниже «Сложного», как прочая помощь
+game.over_at, game.battle.turn = None, 1
+game.last_shot = -10 ** 9
+delay, play_module.BOT_SHOT_DELAY = play_module.BOT_SHOT_DELAY, 0
+game.battle.hits_by_player = game.battle.hits_by_bot = 0
+game.bot_turn()
+play_module.BOT_SHOT_DELAY = delay
+fired = game.bot_last, game.battle.open_cell_bot[-1] if game.battle.open_cell_bot else None
+game.battle.ship_cells_bot = [[(0, 0), (1, 0), (2, 0), (3, 0)]]
+
+
+def help_seen(level):
+    """Видны ли рамка выстрела бота и флот противника на этом уровне"""
+    game.difficulty = level
+    game.bot_last = (2, 3)
+    game.paint()
+    cell = game.layout.cell_rect(2, 3)
+    frame = tuple(game.screen.get_at((cell.x + 1, cell.centery)))[:3] == tuple(game.t[1])[:3]
+    first = game.fleet_rects(game.layout_bot, [4])[0][0]
+    row = tuple(game.screen.get_at(first.center))[:3] == tuple(game.t[1])[:3]
+    return frame, row
+
+
+seen_levels = {level: help_seen(level) for level in (2, 3, 4, 5)}
+game.difficulty, game.battle.turn = 3, 0
+print(f"  бот выстрелил в {fired[1]}, рамка на {fired[0]}; рамка и флот по уровням: {seen_levels}")
+chords += [("рамка на последнем выстреле бота", fired[0] is not None and fired[0] == tuple(fired[1]),
+            True),
+           ("рамка и флот только ниже «Сложного»", seen_levels,
+            {2: (True, True), 3: (True, True), 4: (False, False), 5: (False, False)})]
+
+# Потопленный корабль во флоте под полем гаснет переездом, а не разом. С
+# выключенными анимациями — сразу
+from data.python import draw as draw_module  # noqa: E402
+
+full = [[(0, 0), (1, 0), (2, 0), (3, 0)], [(5, 5)]]
+game.battle.ship_cells_bot = list(full)
+game.fleet_fill["чужой"] = [draw_module.Glide(1) for _ in custom_map_module.FLEET]
+game.move_lit(16)
+game.battle.ship_cells_bot = [full[1]]  # четырёхпалубный потоплен
+game.move_lit(16)
+fading = game.fleet_fill["чужой"][0].at
+for _ in range(120):
+    game.move_lit(16)
+faded = game.fleet_fill["чужой"][0].at
+game.battle.ship_cells_bot = list(full)
+game.fleet_fill["чужой"][0].snap(1)
+draw_module.set_motion(False)
+game.battle.ship_cells_bot = [full[1]]
+game.move_lit(16)
+instant = game.fleet_fill["чужой"][0].at
+draw_module.set_motion(True)
+print(f"  силуэт потопленного: через кадр {fading:.2f}, через две секунды {faded:.2f}, "
+      f"без анимаций сразу {instant:.2f}")
+chords += [("силуэт потопленного гаснет переездом",
+            (0 < fading < 1, faded == 0, instant == 0), (True, True, True))]
+
+# Итог боя: выстрелы — только свои, без кольца вокруг потопленного, — и
+# лучшая серия попаданий подряд
+game.difficulty = 4
+game.board_bot = [[0] * 10 for _ in range(10)]
+for column in (4, 5, 6):
+    game.board_bot[4][column] = 1
+game.battle.ship_cells_bot = [[(4, 4), (5, 4), (6, 4)], [(0, 9)]]
+game.battle.open_cell_player = []
+game.shots = game.streak = game.best_streak = 0
+for cell in ((4, 4), (5, 4), (0, 0), (6, 4)):  # попал, попал, мимо, попал и потопил
+    shoot_at(cell)
+counted = game.shots, game.best_streak, game.streak, len(game.battle.open_cell_player)
+over = RealGameOver.__new__(RealGameOver)
+over.summary = (34, 20, 6)
+summary_line = over.summary_text()
+over.summary = (0, 0, 0)
+no_shots = over.summary_text()
+
+# Счётчики всех партий — в сохранении; в старом их нет, и с нуля
+from data.python.menu import Statistic  # noqa: E402
+from data.python.saves import set_statistic  # noqa: E402
+
+counters_path = os.path.join(path, "statistic.json")
+with open(counters_path, encoding="utf-8") as source:
+    old_save = json.load(source)
+old_save.pop("shots", None)
+old_save.pop("hits", None)
+with open(counters_path, "w", encoding="utf-8") as target:
+    json.dump(old_save, target)
+
+numbers = Statistic.__new__(Statistic)
+numbers.path_statistic = counters_path
+numbers.path_achievements = os.path.join(path, "achievements.sqlite")
+fresh_accuracy = numbers.rows()
+set_statistic(counters_path, 10, key="shots")
+set_statistic(counters_path, 4, key="hits")
+counted_accuracy = numbers.rows()
+print(f"  итог боя: выстрелов {counted[0]} (открыто клеток {counted[3]}), лучшая серия "
+      f"{counted[1]}, текущая {counted[2]}; строка «{summary_line}», без выстрелов "
+      f"«{no_shots}»; меткость в статистике: старое сохранение "
+      f"{[row for row in fresh_accuracy if 'Меткость' in row]}, после "
+      f"{[row for row in counted_accuracy if 'Меткость' in row]}")
+chords += [("выстрелы и серии в бою", counted[:3], (4, 2, 1)),
+           ("строка итога", (summary_line, no_shots),
+            ("Выстрелов: 34, меткость 59%, лучшая серия: 6", "")),
+           ("меткость в статистике", ("Меткость: —" in fresh_accuracy,
+                                      "Меткость: 40%" in counted_accuracy), (True, True))]
 
 play_module.key_held = lambda code: False
 game.difficulty = 3

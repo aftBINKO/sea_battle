@@ -10,7 +10,7 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
 from .saves import get_values, set_statistic
-from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START
+from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START, FLEET
 from .achievements import recount
 from .screen import AGAIN_WAIT, Screen, back_key, tab_step
 import math
@@ -98,6 +98,25 @@ AUTO_FIT_UP_TO = 1
 #: тёмный, на тёмной — светлый
 AUTO_MARK_ON_LIGHT = (0, 90, 200)
 AUTO_MARK_ON_DARK = (100, 180, 255)
+
+#: Флот под полем — что ещё на плаву, как на бумаге пишут сбоку «4, 3, 3…» и
+#: зачёркивают потопленные. Палуба силуэта — такая доля клетки поля; зазор
+#: между кораблями одной длины и между длинами — в долях палубы. Ряд из
+#: двадцати палуб с зазорами — около девяти клеток, у́же поля
+FLEET_DECK = 0.3
+FLEET_GAP = 0.6
+FLEET_GROUP_GAP = 1.4
+
+
+def fleet_tally(afloat):
+    """Флот по длинам, от длинных к коротким: (длина, на плаву ли) на
+    каждый корабль. Потопленные — в конце своей длины"""
+    tally = []
+    for length in sorted(set(FLEET), reverse=True):
+        alive = list(afloat).count(length)
+        tally.append([(length, index < alive) for index in range(FLEET.count(length))])
+    return tally
+
 
 #: Две стрелки сразу — прицел идёт по диагонали. Разом клавиши не нажимают
 #: никогда: первая успевает сдвинуть прицел, а ниже «Сложного» — и
@@ -567,6 +586,11 @@ OVER_COUNT = 60
 AGAIN_WIN = "Продолжить"
 AGAIN_LOSS = "Повторить попытку"
 
+#: Под какими ключами статистика копит выстрелы и попадания всех партий. В
+#: старых сохранениях их нет — set_statistic начинает с нуля
+SHOTS_KEY = "shots"
+HITS_KEY = "hits"
+
 
 class GameOver(Screen):
     """Завершение игры"""
@@ -584,7 +608,7 @@ class GameOver(Screen):
     close_keys = ()
 
     def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None,
-                 trophy=None):
+                 trophy=None, summary=None):
         self.path_config, path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "statistic.json")
 
@@ -592,7 +616,16 @@ class GameOver(Screen):
         self.score = score
         self.xp = xp
 
+        #: Выстрелы, попадания и лучшая серия партии; None — итога нет
+        self.summary = summary
+
         set_statistic(path_statistic, 1, key="games")
+
+        # Выстрелы и попадания копим за все партии: из них статистика считает
+        # общую меткость
+        if summary is not None:
+            set_statistic(path_statistic, summary[0], key=SHOTS_KEY)
+            set_statistic(path_statistic, summary[1], key=HITS_KEY)
         if win is not None:
             set_statistic(path_statistic, 1, key="victories" if win else "defeats")
 
@@ -643,6 +676,15 @@ class GameOver(Screen):
 
         self.shown = min(self.score * 5, self.shown + OVER_COUNT * passed / 1000)
 
+    def summary_text(self):
+        """Строка итога: выстрелы, меткость и лучшая серия попаданий"""
+        if not self.summary or not self.summary[0]:
+            return ""
+
+        shots, hits, streak = self.summary
+        return (f"Выстрелов: {shots}, меткость {round(100 * hits / shots)}%, "
+                f"лучшая серия: {streak}")
+
     def result_texts(self):
         """Итог партии — надписи по центру экрана"""
         texts = []
@@ -654,7 +696,10 @@ class GameOver(Screen):
               ("Игра завершена" if self.win is None else "Поражение")),
              OVER_TOP, OVER_TITLE, 1],
             ["Счёт:", self.size[1] // 2 - step, body, 2],
-            [f"Награда: {self.xp} XP", self.size[1] // 2 + step, body, 2]]:
+            [f"Награда: {self.xp} XP", self.size[1] // 2 + step, body, 2],
+            [self.summary_text(), self.size[1] // 2 + step * 3, body, 2]]:
+            if not line[0]:
+                continue
             text = get_font(custom_font(line[3]), line[2]).render(line[0], True, (255, 255, 255))
             texts.append([text, text.get_rect(center=(self.size[0] // 2, line[1]))])
 
@@ -872,6 +917,23 @@ class PlayWithBot(Screen):
         self.auto_marks = set()
         self.unmarked = set()
 
+        #: Куда бот выстрелил последним; None — ещё не стрелял. Его отметка
+        #: наплывает и дальше ничем не отличается от прочих: отвлёкся на
+        #: чужое поле — и куда тебе сейчас попали, уже не понять
+        self.bot_last = None
+
+        #: Итог для экрана завершения: сколько раз выстрелил игрок, сколько
+        #: попаданий подряд у него сейчас и сколько было самое большее. Свои
+        #: счётчики: среди открытых клеток врага есть и кольца вокруг
+        #: потопленных — их ставила игра, а не выстрелы
+        self.shots = 0
+        self.streak = 0
+        self.best_streak = 0
+
+        #: Насколько залит каждый силуэт флота под полями: единица — на плаву,
+        #: ноль — один контур. Потопленный гаснет переездом, а не разом
+        self.fleet_fill = {side: [Glide(1) for _ in FLEET] for side in ("свой", "чужой")}
+
         #: Последняя стрелка, шагнувшая одна, — клавиша, клетка до шага и
         #: когда: вторая стрелка сразу следом шагнёт по диагонали оттуда
         self.chord = (None, None, 0)
@@ -1064,7 +1126,16 @@ class PlayWithBot(Screen):
 
         if self.battle.turn % 2 == 0:
             afloat = len(self.battle.ship_cells_bot)
+            hits = self.battle.hits_by_player
             self.all_sprites_2.update(self.board_bot, event)
+
+            # Выстрел прошёл — в счёт, и серия попаданий растёт или рвётся.
+            # Меряем до кольца вокруг потопленного: его клетки не выстрелы
+            if len(self.battle.open_cell_player) > before:
+                self.shots += 1
+                self.streak = self.streak + 1 if self.battle.hits_by_player > hits else 0
+                self.best_streak = max(self.best_streak, self.streak)
+
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
             if len(self.battle.ship_cells_bot) < afloat:
                 rumble(*RUMBLE_SANK)
@@ -1433,6 +1504,17 @@ class PlayWithBot(Screen):
         self.battle.popping = [mark for mark in self.battle.popping
                                if mark.move_mark(passed)]
 
+        for side, ships in self.fleet_sides():
+            alive = [one for group in fleet_tally([len(ship) for ship in ships])
+                     for _length, one in group]
+            for fill, one in zip(self.fleet_fill[side], alive):
+                fill.step(1 if one else 0, passed)
+
+    def fleet_sides(self):
+        """Чей флот под каким полем: своё и чужое — с кораблями на плаву"""
+        return (("свой", self.battle.ship_cells_player),
+                ("чужой", self.battle.ship_cells_bot))
+
     def paint_pops(self):
         """Наплывающие отметки — поверх всего, что на полях.
 
@@ -1486,6 +1568,7 @@ class PlayWithBot(Screen):
                 pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
             shot = self.bot.shoot(state.open_cell_bot)
             if shot is not None:
+                self.bot_last = tuple(shot)
                 hits, afloat = state.hits_by_bot, len(state.ship_cells_player)
                 self.all_sprites_1.update(self.board, shot, BOT_SHOT)
                 self.all_sprites_1.update(self.board, state.sunk_around(1), AROUND_OWN)
@@ -1521,7 +1604,8 @@ class PlayWithBot(Screen):
 
         over = GameOver(self.screen, self.fps, self.path, win, state.hits_by_player,
                         self.xp, self.difficulty, mission=self.mission,
-                        trophy=self.trophy)
+                        trophy=self.trophy,
+                        summary=(self.shots, state.hits_by_player, self.best_streak))
         self.ending = over.outcome
 
         self.close(over)
@@ -1544,9 +1628,77 @@ class PlayWithBot(Screen):
         self.paint_pops()
         self.paint_aim()
         self.paint_marks()
+        self.paint_bot_last()
+        self.paint_fleets()
 
         if self.quitting:
             self.paint_leave_hint()
+
+    def paint_bot_last(self):
+        """Рамка на последнем выстреле бота — до следующего его выстрела.
+
+        Цвета надписей: жёлтый на поле значит наведение, красный — попадание
+        и на красном кресте пропал бы, зелёный — корабль. Чёрная или белая
+        рамка видна и на пустой клетке, и на корабле, и на отметке
+        """
+        if self.bot_last is None or not self.aim_helps():
+            return  # на «Сложном» и выше игрок следит за полем сам
+
+        rect = self.layout.cell_rect(*self.bot_last)
+        pg.draw.rect(self.screen, self.t[1], rect, max(2, self.cell // 14))
+
+    def fleet_rects(self, layout, afloat):
+        """Силуэты флота под этим полем: (место, на плаву ли) на корабль.
+
+        Ряд стоит по середине поля и по середине полосы под ним: от низа
+        поля до низа холста. Отдельно от рисования — его меряют проверки
+        """
+        deck = max(4, round(self.cell * FLEET_DECK))
+        gap, group_gap = round(deck * FLEET_GAP), round(deck * FLEET_GROUP_GAP)
+        tally = fleet_tally(afloat)
+
+        width = (sum(length * deck for group in tally for length, _alive in group)
+                 + sum(gap * (len(group) - 1) for group in tally)
+                 + group_gap * (len(tally) - 1))
+        x = layout.rect.centerx - width // 2
+        y = (layout.rect.bottom + self.height) // 2 - deck // 2
+
+        rects = []
+        for index, group in enumerate(tally):
+            if index:
+                x += group_gap - gap
+            for length, alive in group:
+                rects.append((pg.Rect(x, y, length * deck, deck), alive))
+                x += length * deck + gap
+
+        return rects
+
+    def paint_fleets(self):
+        """Что на плаву у обоих: свой флот — зелёным, как сами корабли,
+        флот противника — цветом надписей. Потопленный — одним контуром.
+
+        Какие корабли противника потоплены, игрок и так видел: это память,
+        которую на бумаге ведут сбоку от поля. Ведёт её игра — как и прочая
+        помощь, ниже «Сложного»; свой ряд — по тому же правилу, иначе под
+        одним полем ряд был бы, а под другим нет
+        """
+        if not self.aim_helps():
+            return
+
+        # Контур есть у всех; заливка поверх — насколько корабль ещё на плаву:
+        # потопленный не гаснет разом, а уходит к контуру
+        looks = {"свой": (self.layout, self.battle.green), "чужой": (self.layout_bot, self.t[1])}
+        for side, ships in self.fleet_sides():
+            layout, colour = looks[side]
+            rects = self.fleet_rects(layout, [len(ship) for ship in ships])
+            for (rect, _alive), fill in zip(rects, self.fleet_fill[side]):
+                pg.draw.rect(self.screen, colour, rect, max(1, rect.height // 6))
+                if fill.at >= 1:
+                    pg.draw.rect(self.screen, colour, rect)
+                elif fill.at > 0:
+                    body = pg.Surface(rect.size, pg.SRCALPHA)
+                    body.fill((*colour[:3], round(255 * fill.at)))
+                    self.screen.blit(body, rect)
 
     def paint_leave_hint(self):
         """Надпись «нажми Esc ещё раз» — внизу, под полями, поверх черты

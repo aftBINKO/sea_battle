@@ -144,8 +144,10 @@ def set_statistic(path, value, key="XP", add=True, t=None):
     with open(path, encoding="utf-8") as statistic_for_read:
         statistic = json.load(statistic_for_read)
 
+    # Счётчика может не быть: новые ключи приходят с версией, а сохранение
+    # остаётся от прежней — тогда начинаем с нуля
     if add:
-        statistic[key] = t(int(statistic[key]) + value)
+        statistic[key] = t(int(statistic.get(key, 0)) + value)
     else:
         statistic[key] = t(value)
 
