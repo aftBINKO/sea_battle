@@ -649,8 +649,12 @@ class Statistic(Screen):
 
     def rows(self):
         """Строки статистики — их же меряет проверка вёрстки"""
+        # По именам, а не все значения по порядку: в том же файле лежит и
+        # флот прошлой партии, и после первого же боя девятое значение
+        # роняло экран — «too many values to unpack»
         xp, title, games, victories, defeats, impossible, completed, mission = get_values(
-            self.path_statistic, a=True)
+            self.path_statistic, "XP", "title", "games", "victories", "defeats",
+            "impossible_levels", "completed_achievements", "mission")
         title = storage.title_field(self.path_achievements, title, "name") or "отсутствует"
 
         return [

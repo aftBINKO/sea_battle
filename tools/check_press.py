@@ -1772,6 +1772,22 @@ print(f"  следующая партия, R и Backspace на пустом по
 if state.placed_count != 10 or not next_battle:
     placing.append("Backspace на пустом поле не вернул флот прошлой партии")
 
+# Флот прошлой партии лежит в том же файле, что и статистика. Экран
+# статистики читал файл целиком по порядку и после первого же боя падал:
+# «too many values to unpack (expected 8, got 9)»
+from data.python.menu import Statistic  # noqa: E402
+
+numbers = Statistic.__new__(Statistic)
+numbers.path_statistic = statistic
+numbers.path_achievements = os.path.join(path, "achievements.sqlite")
+try:
+    after_battle = len(numbers.rows())
+except ValueError as error:
+    after_battle = str(error)
+print(f"  статистика после боя, когда в сохранении лежит флот: строк {after_battle}")
+if not isinstance(after_battle, int):
+    placing.append(f"экран статистики падает после боя: {after_battle}")
+
 # Ctrl+Z — то же, что Backspace, и по месту клавиши: в русской раскладке «я»
 CTRL_Z = pygame.event.Event(pygame.KEYDOWN, key=ord("я"), mod=pygame.KMOD_LCTRL,
                             scancode=pygame.KSCAN_Z, unicode="")
