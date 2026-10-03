@@ -79,6 +79,26 @@ AIM_HELP_BELOW = 4
 #: вокруг: какие из них пустые, игрок решает сам
 AIM_LINE_UP_TO = 2
 
+#: До какого уровня включительно игра сама ставит точки «здесь корабля нет»
+#: по диагоналям от попаданий — как на бумаге их ставит каждый. На
+#: «Нормальном» и выше заведомо пустые клетки игрок вычисляет сам. Бока
+#: линии из двух попаданий отдельно не нужны: каждая такая клетка лежит
+#: наискосок от соседнего попадания
+AUTO_MARK_UP_TO = 2
+
+#: До какого уровня включительно игра ставит точки и туда, куда не влезает
+#: ни один из кораблей на плаву: одиночная клетка между промахами, когда
+#: однопалубных уже не осталось. На бумаге это вычисляют только опытные
+#: игроки — помощь сильная, и она лишь «Обучению» и «Самому лёгкому»
+AUTO_FIT_UP_TO = 1
+
+#: Цвет точек, которые ставит игра, — чтобы отличать их от своих: те цвета
+#: надписей. Синий на поле свободен: серый занят прицелом, жёлтый —
+#: наведением, красный — попаданиями, зелёный — кораблями. На светлой теме
+#: тёмный, на тёмной — светлый
+AUTO_MARK_ON_LIGHT = (0, 90, 200)
+AUTO_MARK_ON_DARK = (100, 180, 255)
+
 #: Две стрелки сразу — прицел идёт по диагонали. Разом клавиши не нажимают
 #: никогда: первая успевает сдвинуть прицел, а ниже «Сложного» — и
 #: перешагнуть обстрелянные клетки. Вторая, пришедшая за столько мс, считает
@@ -846,6 +866,12 @@ class PlayWithBot(Screen):
         #: на спрайтах: поле при пересборке заводится заново, пометки остаются
         self.marks = set()
 
+        #: Какие из пометок поставила игра — их рисуют своим цветом. И клетки,
+        #: с которых игрок свою или игровую точку снял: туда игра её больше не
+        #: ставит — спорить с игроком не её дело
+        self.auto_marks = set()
+        self.unmarked = set()
+
         #: Последняя стрелка, шагнувшая одна, — клавиша, клетка до шага и
         #: когда: вторая стрелка сразу следом шагнёт по диагонали оттуда
         self.chord = (None, None, 0)
@@ -1046,6 +1072,95 @@ class PlayWithBot(Screen):
         if aimed and len(self.battle.open_cell_player) > before:
             self.sound.play()
 
+        if len(self.battle.open_cell_player) > before:
+            self.auto_mark()
+
+    def auto_mark(self):
+        """Поставить точки по диагоналям от попаданий — на лёгких уровнях.
+
+        Берём попадания по кораблям на плаву: вокруг потопленного игра уже
+        ставит кольцо. Точка — обычная пометка: стрелять по ней можно, снять
+        её — тоже, и снятую игра не ставит снова
+        """
+        if self.difficulty > AUTO_MARK_UP_TO:
+            return
+
+        state = self.battle
+        afloat = {tuple(cell) for ship in state.ship_cells_bot for cell in ship}
+        shot = set(state.open_cell_player)
+        empty = set()
+        for column, row in (cell for cell in shot if cell in afloat):
+            for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                cell = (column + dx, row + dy)
+                if 0 <= cell[0] <= 9 and 0 <= cell[1] <= 9 and cell not in shot:
+                    empty.add(cell)
+
+        if self.difficulty <= AUTO_FIT_UP_TO:
+            empty |= self.no_room(shot, empty)
+
+        for cell in empty:
+            if cell not in self.marks and cell not in self.unmarked:
+                self.marks.add(cell)
+                self.auto_marks.add(cell)
+
+    def no_room(self, shot, empty):
+        """Клетки, куда не влезает ни один корабль на плаву.
+
+        Корабль не лежит ни на промахе — и кольцо вокруг потопленного тоже
+        промахи, — ни на клетке, заведомо пустой: наискосок от попадания
+        корабля не бывает. Через попадания класть можно — там раненый и
+        лежит. Найденная пустая клетка сама мешает соседям, поэтому ищем,
+        пока находится.
+
+        Ошибиться в сторону корабля это не может: клетки настоящего корабля
+        не промахи и не диагонали, и его собственное положение проверку
+        проходит всегда. Длины кораблей на плаву игроку известны —
+        потопленные он видел
+        """
+        state = self.battle
+        lengths = {len(ship) for ship in state.ship_cells_bot}
+        if not lengths:
+            return set()
+
+        hits = {cell for cell in shot if self.board_bot[cell[1]][cell[0]] == 1}
+        blocked = (shot - hits) | empty
+
+        def room(column, row):
+            """Влезает ли через эту клетку хоть один корабль на плаву"""
+            for length in lengths:
+                for dx, dy in ((1, 0), (0, 1)):
+                    for back in range(length):
+                        cells = [(column + dx * (i - back), row + dy * (i - back))
+                                 for i in range(length)]
+                        if all(0 <= x <= 9 and 0 <= y <= 9 and (x, y) not in blocked
+                               for x, y in cells):
+                            return True
+            return False
+
+        found = set()
+        while True:
+            fresh = {(column, row) for column in range(10) for row in range(10)
+                     if (column, row) not in shot and (column, row) not in blocked
+                     and not room(column, row)}
+            if not fresh:
+                return found
+            found |= fresh
+            blocked |= fresh
+
+    def set_mark(self, cell, marking):
+        """Поставить пометку игрока или снять любую.
+
+        Поставленная игроком — его, даже там, где точку раньше ставила игра.
+        Снятую игра больше не ставит
+        """
+        self.auto_marks.discard(cell)
+        if marking:
+            self.marks.add(cell)
+            self.unmarked.discard(cell)
+        else:
+            self.marks.discard(cell)
+            self.unmarked.add(cell)
+
     def on_key(self, event):
         """Стрелки водят прицел по чужому полю, Enter и пробел стреляют"""
         if event.key in AIM_KEYS:
@@ -1111,10 +1226,7 @@ class PlayWithBot(Screen):
         if cell in self.battle.open_cell_player or (cell in self.marks) == marking:
             return
 
-        if marking:
-            self.marks.add(cell)
-        else:
-            self.marks.discard(cell)
+        self.set_mark(cell, marking)
 
     def aim_helps(self):
         """Помогает ли прицел: ниже «Сложного» — да"""
@@ -1213,7 +1325,8 @@ class PlayWithBot(Screen):
         """Поставить или снять пометку «здесь корабля нет» на чужом поле.
 
         Как точка на бумажном поле: кольцо вокруг потопленного игра ставит
-        сама, а клетки по диагонали от раненого корабля помнят в уме. Пометка
+        сама, а клетки по диагонали от раненого корабля на лёгких уровнях
+        тоже ставит она, а выше — помнят в уме. Пометка
         ни на что не влияет — стрелять по ней можно. На обстрелянной клетке
         она ни к чему: там уже стоит отметка выстрела.
 
@@ -1223,17 +1336,27 @@ class PlayWithBot(Screen):
         if cell in self.battle.open_cell_player:
             return True
 
-        self.marks ^= {cell}
+        self.set_mark(cell, cell not in self.marks)
         self.sound.play()
         return cell in self.marks
 
     def paint_marks(self):
-        """Пометки — точкой цвета надписей, поверх клеток и прицела: на
-        серой подсветке она так же видна, как на пустом поле"""
+        """Пометки — точкой поверх клеток и прицела. Свои — цвета надписей,
+        поставленные игрой — синие.
+
+        Синюю обводим цветом фона: на серой подсветке прицела синий
+        средней яркости почти сливался бы с ней, а белая или чёрная точка
+        игрока видна на ней и так
+        """
         radius = max(3, self.cell // 8)
+        auto = AUTO_MARK_ON_LIGHT if self.t[0] == (255, 255, 255) else AUTO_MARK_ON_DARK
         for cell in self.marks - set(self.battle.open_cell_player):
-            pg.draw.circle(self.screen, self.t[1],
-                           self.layout_bot.cell_rect(*cell).center, radius)
+            centre = self.layout_bot.cell_rect(*cell).center
+            if cell in self.auto_marks:
+                pg.draw.circle(self.screen, self.t[0], centre, radius + 2)
+                pg.draw.circle(self.screen, auto, centre, radius)
+            else:
+                pg.draw.circle(self.screen, self.t[1], centre, radius)
 
     def unpoint(self):
         """Снять серую подсветку мыши: прицел теперь клавиатурный"""

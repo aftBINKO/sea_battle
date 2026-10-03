@@ -14,6 +14,7 @@
 отпускание не листает их второй раз.
 """
 import os
+import random
 import sqlite3
 import sys
 
@@ -977,12 +978,120 @@ chords += [("протяжка мышью", painted, [(0, 0), (1, 0), (3, 0)]),
            ("протяжка без зажатой кнопки", lost_up, [(3, 0), (5, 5)]),
            ("протяжка Backspace с прицелом", by_keys, [(0, 9), (1, 9)])]
 
+# Ниже «Нормального» игра сама ставит точки по диагоналям от попаданий —
+# своим цветом. Снятую игроком не ставит снова; поставленная игроком — его
+def shoot_at(cell):
+    game.battle.turn = 0
+    game.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
+                                   pos=game.layout_bot.cell_rect(*cell).center))
+
+
+def auto_run(level):
+    game.difficulty = level
+    game.board_bot = [[0] * 10 for _ in range(10)]
+    for column in (4, 5, 6):
+        game.board_bot[4][column] = 1
+    game.battle.ship_cells_bot = [[(4, 4), (5, 4), (6, 4)]]
+    game.battle.open_cell_player = []
+    game.marks, game.auto_marks, game.unmarked = set(), set(), set()
+    game.aim = None
+    shoot_at((4, 4))
+    return sorted(game.auto_marks)
+
+
+one_hit = auto_run(2)
+game.toggle_mark((3, 3))  # игрок снял игровую точку
+game.toggle_mark((6, 3))  # и поставил свою туда, куда игра поставит свою
+shoot_at((5, 4))
+two_hits = sorted(game.auto_marks), (3, 3) in game.marks, (6, 3) in game.auto_marks
+
+# Цвет: игровая точка синяя и на серой подсветке прицела — её обводит фон
+game.aim = (5, 5)
+game.over_at = None
+game.paint()
+dot = game.layout_bot.cell_rect(5, 5).center
+radius = max(3, game.cell // 8)
+blue = play_module.AUTO_MARK_ON_LIGHT if game.t[0] == (255, 255, 255) \
+    else play_module.AUTO_MARK_ON_DARK
+painted_dot = tuple(game.screen.get_at(dot))[:3]
+halo = tuple(game.screen.get_at((dot[0] + radius + 1, dot[1])))[:3]
+game.aim = None
+normal_none = auto_run(3)
+print(f"  авто-точки, лёгкий: после попадания {one_hit}; после второго {two_hits[0]}, "
+      f"снятая вернулась {two_hits[1]}, своя стала игровой {two_hits[2]}; точка {painted_dot}, "
+      f"обводка {halo}; нормальный: {normal_none}")
+chords += [
+    ("авто-точки после попадания", one_hit, [(3, 3), (3, 5), (5, 3), (5, 5)]),
+    ("авто-точки после второго, снятая не вернулась, своя осталась своей", two_hits,
+     ([(3, 5), (4, 3), (4, 5), (5, 3), (5, 5), (6, 5)], False, False)),
+    ("авто-точка своим цветом с обводкой фоном", (painted_dot, halo),
+     (tuple(blue), tuple(game.t[0])[:3])),
+    ("авто-точек на нормальном нет", normal_none, []),
+]
+game.marks, game.auto_marks, game.unmarked = set(), set(), set()
+
+
+# На «Обучении» и «Самом лёгком» точки встают и туда, куда не влезает ни
+# один корабль на плаву. Здесь на плаву один двухпалубный, а угол (0, 0)
+# зажат промахами (1, 0) и (0, 1) — ему там не лечь
+def fit_run(level):
+    game.difficulty = level
+    game.board_bot = [[0] * 10 for _ in range(10)]
+    game.board_bot[9][8] = game.board_bot[9][9] = 1
+    game.battle.ship_cells_bot = [[(8, 9), (9, 9)]]
+    game.battle.open_cell_player = [(1, 0), (0, 1)]
+    game.marks, game.auto_marks, game.unmarked = set(), set(), set()
+    game.auto_mark()
+    return sorted(game.auto_marks)
+
+
+fit_easiest, fit_easy = fit_run(1), fit_run(2)
+print(f"  нет места кораблю: самый лёгкий {fit_easiest}, лёгкий {fit_easy}")
+chords += [("нет места кораблю — точка на самом лёгком", fit_easiest, [(0, 0)]),
+           ("нет места кораблю — на лёгком нет", fit_easy, [])]
+
+# Главное — правило не ошибается: на сотнях случайных партий точка игры ни
+# разу не встаёт на клетку корабля. Флот — как у бота, выстрелы — наугад,
+# кольцо вокруг потопленных — как ставит игра
+random_state = random.getstate()
+random.seed(14)
+wrong, helped = [], 0
+for _ in range(400):
+    board, ships = play_module.Bot(1, []).result()
+    shots = set(random.sample([(x, y) for x in range(10) for y in range(10)],
+                              random.randint(20, 80)))
+    afloat = []
+    for ship in ships:
+        if all(tuple(cell) in shots for cell in ship):
+            shots |= {(x + dx, y + dy) for x, y in ship for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                      if 0 <= x + dx <= 9 and 0 <= y + dy <= 9}
+        else:
+            afloat.append(ship)
+    game.board_bot, game.battle.ship_cells_bot = board, afloat
+    game.battle.open_cell_player = list(shots)
+    game.marks, game.auto_marks, game.unmarked = set(), set(), set()
+    game.difficulty = 1
+    game.auto_mark()
+    onto_ship = [cell for cell in game.auto_marks if board[cell[1]][cell[0]] == 1]
+    if onto_ship:
+        wrong.append(onto_ship)
+    shot_set = set(game.battle.open_cell_player)
+    diagonal = {(x + dx, y + dy) for x, y in shot_set if board[y][x] == 1
+                for dx in (-1, 1) for dy in (-1, 1)}
+    helped += bool(game.auto_marks - diagonal)
+random.setstate(random_state)
+print(f"  400 случайных партий: точка на корабле {len(wrong)} раз, правило о месте "
+      f"сработало в {helped}")
+chords += [("точка игры на клетке корабля", len(wrong), 0),
+           ("правило о месте хоть раз сработало", helped > 0, True)]
+game.marks, game.auto_marks, game.unmarked = set(), set(), set()
+
 play_module.key_held = lambda code: False
 game.difficulty = 3
 for name, got, wanted in chords:
     print(f"  {name}: {got}")
     if got != wanted:
-        helping_bad.append(f"{name}: прицел {got}, ждали {wanted}")
+        helping_bad.append(f"{name}: вышло {got}, ждали {wanted}")
 
 problems.extend(helping_bad)
 
