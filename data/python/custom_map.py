@@ -680,10 +680,10 @@ class Customization(Screen):
                  ("Пробел, правая кнопка, колесо", "повернуть корабль в руке"),
                  ("Правая кнопка по кораблю", "повернуть его на поле"),
                  ("Tab, Shift+Tab", "сменить корабль в руке"),
-                 ("Enter", "поставить; флот готов — в бой"),
-                 ("Enter", "поверх стоящего корабля — поднять его вместо своего"),
+                 ("Enter", "поставить; поверх стоящего — поднять его; флот готов — в бой"),
                  ("Стрелки, Enter", "весь флот на поле — выбрать корабль и поднять"),
-                 ("Backspace, Ctrl+Z", "снять последний; на пустом поле — вернуть флот"),
+                 ("Пробел", "корабль в рамке — повернуть на месте"),
+                 ("Backspace, Ctrl+Z", "снять последний или вернуть прежний флот"),
                  ("Backspace", "удержать — убрать весь флот"),
                  ("Пробел, кубик", "перемешать флот"),
                  ("R", "расставить заново"))
@@ -732,6 +732,10 @@ class Customization(Screen):
         self.wipe_for = None
         self.wipe_fleet = None
 
+        #: Снял ли последний Backspace корабль с поля — только такой,
+        #: удержанный, и стирает флот
+        self.lifted = False
+
         #: Стоящий корабль, обведённый рамкой со стрелок, когда весь флот на
         #: поле и брать в руку нечего. Enter поднимает его
         self.picked = None
@@ -745,6 +749,11 @@ class Customization(Screen):
         #: поле ставит её целиком
         self.path_statistic = os.path.join(path, "statistic.json")
         self.before_reset = last_fleet(self.path_statistic)
+
+        #: Расстановка, которую стёр кубик, и та, что он оставил. Backspace
+        #: возвращает первую, пока на поле стоит вторая, — ничего не трогали
+        self.before_shuffle = None
+        self.shuffled = None
 
         super().__init__(screen, fps)
 
@@ -1013,14 +1022,17 @@ class Customization(Screen):
                 code = None
 
             fleet = [list(cells) for cells in self.placement.placed_cells]
+            self.lifted = False
             far = bool(getattr(event, "mod", 0) & pg.KMOD_SHIFT)
             if self.on_key(code, tab_step(event), far):
                 return
 
             # Backspace снял корабль — удержанный дальше, он уберёт весь флот.
             # Только сам Backspace: Ctrl+Z держат не за этим. И только когда
-            # он снял корабль: вернувший флот на пустое поле тут же стёр бы его
-            if event.key == pg.K_BACKSPACE and self.placement.placed_count < len(fleet):
+            # он снял корабль: вернувший флот — на пустое поле или после
+            # кубика — тут же стёр бы его. Спрашиваем сам Backspace, а не
+            # считаем корабли: отмена кубика их тоже убавляет
+            if event.key == pg.K_BACKSPACE and self.lifted:
                 self.wipe_for, self.wipe_fleet = 0, fleet
 
         # Правая кнопка поворачивает то, по чему кликнули: корабль на поле —
@@ -1110,8 +1122,9 @@ class Customization(Screen):
         if key not in PLACE_KEYS:
             self.just_placed = None
 
-        # Рамку водят стрелками и снимают с неё Enter — прочие клавиши её гасят
-        if key not in AIM_KEYS and key not in PLACE_KEYS:
+        # Рамку водят стрелками, снимают с неё Enter, а пробелом поворачивают
+        # обведённый корабль — прочие клавиши её гасят
+        if key not in AIM_KEYS and key not in PLACE_KEYS and key != pg.K_SPACE:
             self.picked = None
 
         if key == pg.K_r:
@@ -1120,6 +1133,12 @@ class Customization(Screen):
 
         elif key == pg.K_SPACE and self.keyed is not None:
             self.key_turn()
+
+        # Под рамкой пробел поворачивает обведённый корабль на месте, как
+        # правый клик. Прежде он гасил рамку и перемешивал весь флот —
+        # расстановку, собранную руками, одним нажатием и без возврата
+        elif key == pg.K_SPACE and self.picked is not None:
+            self.turn_ship(self.picked)
 
         elif key == pg.K_SPACE and hand is None:
             play_sound(self.click)
@@ -1360,10 +1379,17 @@ class Customization(Screen):
         а красный — тот же, что у накрытого корпуса, — говорит почему.
         Однопалубный не поворачивается: у него нет сторон.
         """
+        self.turn_ship(self.placed_at(spot), spot)
+
+    def turn_ship(self, ship, spot=None):
+        """Повернуть этот стоящий корабль — правым кликом или пробелом под
+        рамкой. spot — где мышь; без него спрашиваем указатель сами"""
         state = self.placement
-        ship = self.placed_at(spot)
         if ship is None or ship.length == 1:
             return
+
+        if spot is None:
+            spot = mouse_spot()
 
         # Голова — верхняя левая клетка: с неё корабль растёт вправо или
         # вниз. Берём её наименьшей, а не первой в списке: список собирают
@@ -1406,15 +1432,7 @@ class Customization(Screen):
     def undo_reset(self):
         """Вернуть на поле флот, стёртый сбросом, — своим ходом из панели"""
         fleet, self.before_reset = self.before_reset, None
-        play_sound(self.click)
-
-        was = self.fleet_places()
-        self.keyed = None  # корабль в руке — из того же флота, флот собираем заново
-        self.placement.reset()
-        self.add_ship()
-        self.add_cells()
-        self.place_fleet(fleet)
-        self.fly_fleet(was)
+        self.restore_fleet(fleet)
 
     def key_lift(self):
         """Снять с поля последний поставленный корабль — на стрелки.
@@ -1425,6 +1443,13 @@ class Customization(Screen):
         в руке, а с пустой рукой возвращается запомненный флот, если он есть
         """
         state = self.placement
+
+        # Сразу после кубика — ничего с тех пор не трогали — Backspace
+        # возвращает расстановку, которую кубик стёр, а не снимает корабль
+        if self.before_shuffle and self.fleet_now() == self.shuffled:
+            fleet, self.before_shuffle = self.before_shuffle, None
+            self.restore_fleet(fleet)
+            return
 
         # На поле пусто, а в руке корабль — он и уходит, в панель. Рука на
         # стрелках лежит прямо на поле, и снятый последним корабль иначе так
@@ -1445,6 +1470,7 @@ class Customization(Screen):
 
         cells = state.placed_cells[-1]
         self.key_pick(next(one for one in state.ship_group if one.cells == cells))
+        self.lifted = True
 
     def key_pick(self, ship):
         """Поднять стоящий корабль на стрелки — там же и тем же боком.
@@ -1664,16 +1690,44 @@ class Customization(Screen):
             cell.point(spot)
 
     def shuffle(self):
-        """Разложить весь флот случайно"""
+        """Разложить весь флот случайно.
+
+        Прежнюю расстановку запоминаем: Backspace сразу после перемешивания
+        вернёт её. Кубик на геймпаде — X, та же кнопка, что поворачивает
+        корабль, и поставивший десятый корабль по привычке жал её, чтобы
+        повернуть, — а флот, собранный руками, пропадал без возврата
+        """
         self.shuffle_spin.snap(1)
 
         fleet = random_layout()
         if fleet is None:
             return  # расстановка не сложилась, оставляем поле как было
 
+        before = [list(cells) for cells in self.placement.placed_cells]
         was = self.fleet_places()
 
         self.keyed = None
+        self.placement.reset()
+        self.add_ship()
+        self.add_cells()
+        self.place_fleet(fleet)
+        self.fly_fleet(was)
+
+        # С пустого поля перемешивали — возвращать нечего
+        self.before_shuffle = before or None
+        self.shuffled = self.fleet_now()
+
+    def fleet_now(self):
+        """Расстановка на поле — клетками, без оглядки на порядок: так её
+        сравнивают с той, что оставил кубик"""
+        return sorted(sorted(map(tuple, cells)) for cells in self.placement.placed_cells)
+
+    def restore_fleet(self, fleet):
+        """Вернуть на поле запомненную расстановку — своим ходом"""
+        play_sound(self.click)
+
+        was = self.fleet_places()
+        self.keyed = None  # корабль в руке — из того же флота, флот собираем заново
         self.placement.reset()
         self.add_ship()
         self.add_cells()

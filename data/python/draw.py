@@ -1266,26 +1266,33 @@ HELP_RISE = 24
 #: экран, вкладка или вкладка под указателем
 _help_plate = [None, None]
 
+#: Последняя разметка подсказки. Её спрашивают каждый кадр, пока подсказка
+#: открыта, а подбор кегля меряет все строки на каждом шаге: на маленьком
+#: окне это больше миллисекунды на кадр, и всё время одно и то же
+_help_layout = [None, None]
+
 
 def help_layout(size, pages):
     """Разметка подсказки: шрифты, шаг строк, подложка и вкладки.
 
     Меряем по всем страницам сразу: переключишь вкладку — подложка не
-    прыгает. Не влезает по высоте — кегль мельчает, а не обрезается:
-    подсказка про весь экран, и половина её вводила бы в заблуждение.
+    прыгает. Не влезает по высоте или по ширине — кегль мельчает, а не
+    обрезается: подсказка про весь экран, и половина её вводила бы в
+    заблуждение. Прежде мельчал он только по высоте, а ширину подложки
+    просто обрезали по холсту — и длинная строка вылезала за её край.
     """
+    key = (size, tuple(pages))
+    if _help_layout[0] == key:
+        plate, tabs, *rest = _help_layout[1]
+        return (plate.copy(), [tab.copy() for tab in tabs], *rest)
+
     width, height = size
     every = [row for _name, page, _foot in pages for row in page]
     longest = max(len(page) for _name, page, _foot in pages)
 
     title_font = get_font(custom_font(1), HELP_TITLE)
     room = height - 2 * HELP_PAD - title_font.get_height() - HELP_GAP * 2
-
-    text = HELP_TEXT
-    while text > 12 and (longest + 2) * round(text * HELP_LINE) > room:
-        text -= 1
-    font = get_font(custom_font(2), text)
-    step = round(font.get_height() * HELP_LINE)
+    limit = width - 4 * HELP_PAD
 
     names = [name for name, _page, _foot in pages]
     if len(pages) == 1:
@@ -1294,11 +1301,22 @@ def help_layout(size, pages):
         heading = (sum(title_font.size(name)[0] for name in names)
                    + HELP_TAB_GAP * (len(names) - 1))
 
-    keys_width = max(font.size(keys)[0] for keys, _what in every)
-    what_width = max(font.size(what)[0] for _keys, what in every)
-    inner = max(keys_width + HELP_GAP + what_width, heading,
-                *(font.size(foot)[0] for _name, _page, foot in pages))
-    inner = min(inner, width - 4 * HELP_PAD)
+    def measure(font):
+        """Ширина ключей и всего, что стоит на подложке, — этим кеглем"""
+        keys = max(font.size(keys)[0] for keys, _what in every)
+        what = max(font.size(what)[0] for _keys, what in every)
+        return keys, max(keys + HELP_GAP + what, heading,
+                         *(font.size(foot)[0] for _name, _page, foot in pages))
+
+    text = HELP_TEXT
+    font = get_font(custom_font(2), text)
+    keys_width, inner = measure(font)
+    while text > 12 and ((longest + 2) * round(text * HELP_LINE) > room or inner > limit):
+        text -= 1
+        font = get_font(custom_font(2), text)
+        keys_width, inner = measure(font)
+    step = round(font.get_height() * HELP_LINE)
+    inner = min(inner, limit)
 
     plate = pygame.Rect(0, 0, inner + 2 * HELP_PAD,
                         2 * HELP_PAD + title_font.get_height() + HELP_GAP
@@ -1312,7 +1330,11 @@ def help_layout(size, pages):
             tabs.append(pygame.Rect((left, plate.y + HELP_PAD), title_font.size(name)))
             left = tabs[-1].right + HELP_TAB_GAP
 
-    return plate, tabs, title_font, font, step, keys_width, longest
+    # Прямоугольники отдаём копиями: подложку двигают при появлении, и
+    # сдвинутая осталась бы сдвинутой в кэше
+    _help_layout[:] = [key, (plate, tabs, title_font, font, step, keys_width, longest)]
+
+    return plate.copy(), [tab.copy() for tab in tabs], title_font, font, step, keys_width, longest
 
 
 def help_picture(size, pages, tab, hovered):

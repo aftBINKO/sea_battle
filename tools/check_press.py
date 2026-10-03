@@ -911,6 +911,72 @@ chords = [
                                                     (6, 6), (7, 7), (8, 8), (9, 9)]),
      [(0, 0)]),
 ]
+# Пометки протягиванием: правая кнопка с ведением мыши, Backspace с ведением
+# прицела. Режим — по первой клетке; обстрелянные пропускаем
+def drag(kind, cell, button=pygame.BUTTON_RIGHT, buttons=(0, 0, 1)):
+    spot = game.layout_bot.cell_rect(*cell).center
+    if kind == pygame.MOUSEMOTION:
+        return pygame.event.Event(kind, pos=spot, rel=(0, 0), buttons=buttons)
+    return pygame.event.Event(kind, pos=spot, button=button)
+
+
+DOWN_R, UP_R, MOVE = pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEMOTION
+game.build()  # бой уже закрыт и клетки отпустил — мыши нужны клетки под ней
+game.difficulty, game.marks, game.aim = 4, set(), None
+game.battle.open_cell_player = [(2, 0)]
+
+
+class Clicks:
+    """Звук боя, который считает щелчки"""
+
+    def __init__(self):
+        self.count = 0
+
+    def play(self):
+        self.count += 1
+
+
+real_sound, game.sound = game.sound, Clicks()
+for event in (drag(DOWN_R, (0, 0)), drag(MOVE, (1, 0)), drag(MOVE, (2, 0)),
+              drag(MOVE, (3, 0)), drag(UP_R, (3, 0)), drag(MOVE, (4, 0))):
+    game.handle(event)
+painted = sorted(game.marks)
+
+# Протяжка молчит: щёлкает только первая клетка. Щелчок на каждую сливался в
+# треск, стоило провести мышью по всему полю
+game.marks, game.sound.count = set(), 0
+game.handle(drag(DOWN_R, (0, 9)))
+for column in range(1, 10):
+    game.handle(drag(MOVE, (column, 9)))
+game.handle(drag(UP_R, (9, 9)))
+sweep = game.sound.count - 1, len(game.marks)
+game.sound = real_sound
+game.marks = set(painted)
+print(f"  протяжка по всей строке: точек {sweep[1]}, щелчков сверх первого {sweep[0]}")
+if sweep != (0, 10):
+    helping_bad.append(f"протяжка по строке: щелчков сверх первого {sweep[0]}, точек {sweep[1]}")
+for event in (drag(DOWN_R, (1, 0)), drag(MOVE, (0, 0)), drag(UP_R, (0, 0))):
+    game.handle(event)
+wiped = sorted(game.marks)
+# Отпустили за окном: движение без зажатой правой кончает протяжку
+for event in (drag(DOWN_R, (5, 5)), drag(MOVE, (6, 5), buttons=(0, 0, 0)), drag(MOVE, (7, 5))):
+    game.handle(event)
+lost_up = sorted(game.marks)
+
+game.marks, game.aim = set(), (0, 9)
+held_now.update({pygame.K_BACKSPACE})
+game.on_key(key(pygame.K_BACKSPACE))
+game.on_key(key(RIGHT))
+held_now.clear()
+game.on_key(key(RIGHT))
+by_keys = sorted(game.marks)
+print(f"  протяжка мышью: {painted}; обратно с помеченной: {wiped}; отпустили за окном: "
+      f"{lost_up}; Backspace с прицелом: {by_keys}")
+chords += [("протяжка мышью", painted, [(0, 0), (1, 0), (3, 0)]),
+           ("протяжка снимает с помеченной", wiped, [(3, 0)]),
+           ("протяжка без зажатой кнопки", lost_up, [(3, 0), (5, 5)]),
+           ("протяжка Backspace с прицелом", by_keys, [(0, 9), (1, 9)])]
+
 play_module.key_held = lambda code: False
 game.difficulty = 3
 for name, got, wanted in chords:
@@ -1351,6 +1417,41 @@ print(f"  Shift+влево от корабля у мыши: рамка на {far
 if far_left != [(0, 2), (0, 3), (0, 4)]:
     placing.append(f"Shift+стрелка не довела рамку до последнего корабля: {far_left}")
 
+# Пробел под рамкой поворачивает обведённый корабль на месте, а не
+# перемешивает флот. Не влезает — краснеет и стоит
+others = sorted(sorted(cells) for cells in state.placed_cells if cells != [(2, 2), (3, 2)])
+page.picked = ship_at([(2, 2), (3, 2)])
+press(pygame.K_SPACE)
+turned = sorted(page.picked.cells) if page.picked is not None else None
+kept = sorted(sorted(cells) for cells in state.placed_cells
+              if sorted(cells) != [(2, 2), (2, 3)]) == others
+press(pygame.K_SPACE)
+back = sorted(page.picked.cells) if page.picked is not None else None
+
+# Флот перемешался — четырёхпалубного на месте нет, и проверять отказ не на чем
+page.picked = next((one for one in state.ship_group
+                    if one.cells == [(0, 0), (1, 0), (2, 0), (3, 0)]), None)
+refused = (0, None)
+if page.picked is not None:
+    press(pygame.K_SPACE)
+    refused = page.picked.refused, sorted(page.picked.cells)
+page.move_lit(custom_map_module.REFUSE_FLASH + 1)
+press(pygame.K_ESCAPE)
+
+# Дальше проверки рамки ждут тот же флот и мышь там же — даже если пробел
+# его перемешал
+page.rebuild_fleet()
+page.place_fleet(fleet)
+for cell in state.cell_group:
+    cell.point(mouse_at)
+print(f"  пробел под рамкой: двухпалубный {turned}, остальной флот на месте {kept}, "
+      f"второй пробел — {back}; четырёхпалубный краснеет {refused[0]} мс, клетки {refused[1]}")
+if turned != [(2, 2), (2, 3)] or not kept or back != [(2, 2), (3, 2)]:
+    placing.append(f"пробел под рамкой не повернул корабль на месте: {turned}, флот цел {kept}, "
+                   f"обратно {back}")
+if not refused[0] or refused[1] != [(0, 0), (1, 0), (2, 0), (3, 0)]:
+    placing.append(f"пробел под рамкой повернул корабль, которому нет места: {refused}")
+
 press(pygame.K_RIGHT)
 press(pygame.K_RETURN)
 look("рамка и Enter")
@@ -1475,6 +1576,44 @@ print(f"  и ещё Backspace: поставлено {state.placed_count}")
 if state.placed_count:
     placing.append("Backspace вернул флот, стёртый сбросом, хотя после сброса уже ставили")
 press(pygame.K_ESCAPE)
+
+# Кубик отменяется: Backspace сразу после него возвращает прежнюю расстановку
+# — и только её, не запуская стирание удержанием. Тронули флот после кубика
+# — Backspace снимает корабль, как обычно. С пустого поля отменять нечего
+page.rebuild_fleet()
+page.place_fleet(fleet[:5])
+page.move_lit(16)
+manual = page.fleet_now()
+press(pygame.K_SPACE)
+shuffled_count = state.placed_count
+press(pygame.K_BACKSPACE)
+undone = state.placed_count, page.fleet_now() == manual, page.wipe_for
+
+press(pygame.K_SPACE)
+before_turn = page.fleet_now()
+for ship in [one for one in state.ship_group if one.length > 1]:
+    page.turn_ship(ship)
+    if page.fleet_now() != before_turn:
+        break
+press(pygame.K_BACKSPACE)
+touched = state.placed_count
+press(pygame.K_ESCAPE)
+
+page.rebuild_fleet()
+page.before_reset = None
+press(pygame.K_SPACE)
+press(pygame.K_BACKSPACE)
+from_empty = state.placed_count
+press(pygame.K_ESCAPE)
+print(f"  кубик и Backspace: после кубика {shuffled_count}, вернулось {undone[0]}, та же "
+      f"расстановка {undone[1]}, удержание {undone[2]}; тронули после кубика — "
+      f"Backspace оставил {touched}; кубик с пустого поля — {from_empty}")
+if shuffled_count != 10 or undone != (5, True, None):
+    placing.append(f"Backspace после кубика не вернул прежнюю расстановку: {undone}")
+if touched != 9:
+    placing.append(f"после кубика флот тронули, а Backspace сделал не то: {touched}")
+if from_empty != 9:
+    placing.append(f"кубик с пустого поля, Backspace: {from_empty}, ждали снятый корабль")
 
 # Колесо крутит корабль в руке — и на мыши, и на стрелках, а стоящий на поле
 # не трогает: прокрутка тачпада вертела бы флот без спроса

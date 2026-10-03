@@ -22,7 +22,7 @@ path, canvas = start({"mission": "8"})
 from data.python import window  # noqa: E402
 from data.python.achievements import Achievements, Titles  # noqa: E402
 from data.python.custom_map import Customization  # noqa: E402
-from data.python.draw import draw_key_help  # noqa: E402
+from data.python.draw import draw_key_help, help_layout, HELP_GAP, HELP_PAD  # noqa: E402
 from data.python.menu import Menu, Statistic, Instruction  # noqa: E402
 from data.python.play import Play, GameOver, PlayWithBot  # noqa: E402
 from data.python import screen as screen_module  # noqa: E402
@@ -105,6 +105,13 @@ for cls in SCREENS:
             fits.extend(pygame.Rect(0, 0, *size).contains(plate) for plate in plates)
             steady = steady and len({tuple(plate) for plate in plates}) == 1
 
+            # И текст — внутри подложки: прежде её ширину обрезали по холсту,
+            # а длинная строка вылезала за край
+            plate, _tabs, _title, font, _step, keys_width, _longest = help_layout(size, pages)
+            widest = max(keys_width + HELP_GAP + font.size(what)[0]
+                         for _name, rows, _foot in pages for _keys, what in rows)
+            fits.append(widest <= plate.width - 2 * HELP_PAD)
+
         for name, rows, _foot in pages:
             words = PAD_WORDS if name != "Геймпад" else KEYBOARD
             keys = [one for one, _what in rows]
@@ -140,7 +147,8 @@ for cls in SCREENS:
     if key_pages != ["Клавиши"] or pad_pages != ["Геймпад", "Клавиатура и мышь"]:
         problems.append(f"{cls.__name__}: вкладки подсказки {key_pages} и {pad_pages}")
     if not all(fits):
-        problems.append(f"{cls.__name__}: подсказка не влезает в холст {fits}")
+        problems.append(f"{cls.__name__}: подсказка не влезает в холст или текст вылезает "
+                        f"за подложку {fits}")
     if not steady:
         problems.append(f"{cls.__name__}: подложка меняет размер от вкладки к вкладке")
 

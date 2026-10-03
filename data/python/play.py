@@ -746,7 +746,8 @@ class PlayWithBot(Screen):
                  ("Стрелки", "две сразу — прицел по диагонали"),
                  ("Shift+стрелки", "прицел к краю поля"),
                  ("Enter, пробел", "выстрел"),
-                 ("Правая кнопка, Backspace", "пометить: здесь корабля нет"))
+                 ("Правая кнопка, Backspace", "пометить: здесь корабля нет"),
+                 ("Правая кнопка, Backspace", "держать и вести — пометить подряд"))
     ESC_HELP = "бросить партию — дважды"
 
     def key_help(self):
@@ -848,6 +849,12 @@ class PlayWithBot(Screen):
         #: Последняя стрелка, шагнувшая одна, — клавиша, клетка до шага и
         #: когда: вторая стрелка сразу следом шагнёт по диагонали оттуда
         self.chord = (None, None, 0)
+
+        #: Пометки протягиванием: ставят их сейчас или снимают — решает
+        #: первая клетка. None — не протягивают. У мыши и у клавиатуры
+        #: свои: правую кнопку и Backspace отпускают порознь
+        self.mouse_marking = None
+        self.key_marking = None
 
         self.add_cell()
         try:
@@ -989,6 +996,10 @@ class PlayWithBot(Screen):
             self.on_key(event)
             return
 
+        # Отпустили Backspace — протяжка пометок с клавиатуры кончилась
+        if event.type == pg.KEYUP and event.key == MARK_KEY:
+            self.key_marking = None
+
         # Курсор по чужому полю — своё не для кликов. Ведём его вне
         # очереди хода: наводиться можно и пока стреляет бот. Мышь двинулась
         # — клавиатурный прицел уходит: подсветка за раз одна
@@ -996,13 +1007,26 @@ class PlayWithBot(Screen):
             self.aim = None
             self.all_sprites_2.update(self.board_bot, event, POINT)
 
+            # Правую держат — пометка ложится на каждую клетку по пути. Не
+            # держат, а протяжка не кончилась — отпустили её за окном
+            if self.mouse_marking is not None:
+                if getattr(event, "buttons", (0, 0, 0))[2]:
+                    cell = self.enemy_cell(event.pos)
+                    if cell is not None:
+                        self.drag_mark(cell, self.mouse_marking)
+                else:
+                    self.mouse_marking = None
+
         # Правая кнопка по чужому полю — пометка, а не выстрел. Ставят её в
         # любой ход: думать над полем можно и пока стреляет бот
         if event.type == pg.MOUSEBUTTONDOWN and event.button == MARK_BUTTON:
-            cell = next((one.pos for one in self.all_sprites_2
-                         if one.rect.collidepoint(event.pos)), None)
+            cell = self.enemy_cell(event.pos)
             if cell is not None:
-                self.toggle_mark(cell)
+                self.mouse_marking = self.toggle_mark(cell)
+            return
+
+        if event.type == pg.MOUSEBUTTONUP and event.button == MARK_BUTTON:
+            self.mouse_marking = None
             return
 
         # Щёлкаем на выстрел, который прошёл. Нажатие не в свой ход или по
@@ -1042,9 +1066,11 @@ class PlayWithBot(Screen):
             if moved != self.aim:
                 self.aim = moved
                 self.sound.play()
+                self.keep_marking()
 
         elif event.key == pg.K_TAB and self.aim_helps():
             self.aim_wound(tab_step(event))
+            self.keep_marking()
 
         elif event.key in SHOOT_KEYS and self.aim is not None:
             # Стреляем тем же путём, что и мышь, — нажатием в середину
@@ -1053,8 +1079,42 @@ class PlayWithBot(Screen):
             spot = self.layout_bot.cell_rect(*self.aim).center
             self.handle(pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=spot))
 
-        elif event.key == MARK_KEY and self.aim is not None:
-            self.toggle_mark(self.aim)
+        elif event.key == MARK_KEY and self.aim is not None \
+                and not getattr(event, "repeat", False):
+            self.key_marking = self.toggle_mark(self.aim)
+
+    def keep_marking(self):
+        """Прицел встал на новую клетку, а Backspace всё держат — пометить и
+        её. Держат ли, спрашиваем устройство: отпускания может не прийти,
+        если геймпад выдернули с зажатой Y"""
+        if self.key_marking is None:
+            return
+
+        if key_held(MARK_KEY):
+            self.drag_mark(self.aim, self.key_marking)
+        else:
+            self.key_marking = None
+
+    def enemy_cell(self, spot):
+        """Клетка чужого поля под этой точкой; None — мимо поля"""
+        return next((one.pos for one in self.all_sprites_2
+                     if one.rect.collidepoint(spot)), None)
+
+    def drag_mark(self, cell, marking):
+        """Пометка протягиванием: поставить или снять, как на первой клетке.
+
+        Обстрелянную пропускаем, как и одиночная пометка. Молча: щёлкнула
+        первая клетка, на нажатии, а щелчок на каждую следующую сливался в
+        треск, стоило провести мышью по полю, — так же, как молчат повторы
+        удержанной стрелки. Точки и так видно
+        """
+        if cell in self.battle.open_cell_player or (cell in self.marks) == marking:
+            return
+
+        if marking:
+            self.marks.add(cell)
+        else:
+            self.marks.discard(cell)
 
     def aim_helps(self):
         """Помогает ли прицел: ниже «Сложного» — да"""
@@ -1155,13 +1215,17 @@ class PlayWithBot(Screen):
         Как точка на бумажном поле: кольцо вокруг потопленного игра ставит
         сама, а клетки по диагонали от раненого корабля помнят в уме. Пометка
         ни на что не влияет — стрелять по ней можно. На обстрелянной клетке
-        она ни к чему: там уже стоит отметка выстрела
+        она ни к чему: там уже стоит отметка выстрела.
+
+        Возвращает, что делает протяжка, начатая с этой клетки: ставит
+        пометки — правда, снимает — ложь. С обстрелянной — ставит
         """
         if cell in self.battle.open_cell_player:
-            return
+            return True
 
         self.marks ^= {cell}
         self.sound.play()
+        return cell in self.marks
 
     def paint_marks(self):
         """Пометки — точкой цвета надписей, поверх клеток и прицела: на
