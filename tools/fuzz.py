@@ -236,11 +236,18 @@ class Ready(Customization):
 
 
 def fought():
-    """Бой с расстановкой, которая пускает в него сразу"""
+    """Бой с расстановкой, которая пускает в него сразу.
+
+    Уровень — по сиду: помощь в бою разная на разных уровнях (синие точки
+    и правило о месте — только до «Лёгкого», рамка и флот под полями — ниже
+    «Сложного»), а с постоянным «Нормальным» половина её не гонялась вовсе
+    """
     standing = play_module.Customization
     play_module.Customization = Ready
+    level = random.randint(0, 5)
+    print(f"  бой на уровне {level}")
     try:
-        return watched(PlayWithBot)(canvas, fps, path, 300, 3, True, None, "Игрок")
+        return watched(PlayWithBot)(canvas, fps, path, 300, level, True, None, "Игрок")
     finally:
         play_module.Customization = standing
 
