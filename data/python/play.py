@@ -27,6 +27,23 @@ BOT_SHOT_DELAY = 450
 #: завершения открывался в тот же кадр, и последний ход оставался незамеченным.
 GAME_OVER_PAUSE = 1000
 
+#: А после поражения — дольше: на поле противника проявляются его корабли,
+#: которые так и не нашли. Первое, что хочется узнать, проиграв, — где же
+#: они стояли; на бумаге в конце партии поля показывают друг другу
+LOSS_PAUSE = 2500
+
+#: Через сколько мс после решающего выстрела паузу можно пропустить любым
+#: нажатием. Раньше — нельзя: по полю стреляют щелчками, и щелчок, пришедший
+#: вслед за решающим, съел бы конец партии. В серии «Ещё раз» за «Ещё раз»
+#: ждать каждый раз все две с половиной секунды было бы в тягость
+SKIP_AFTER = 500
+
+#: Проявленные корабли противника — цветом надписей: это не попадания и не
+#: свои корабли, а то, чего игрок не видел. Заливка плотная — при 90 из 255
+#: флот выходил тусклым, бледнее своих кораблей, — но ложится только на
+#: ненайденные палубы: подбитые остаются под своим красным крестом
+REVEAL_ALPHA = 180
+
 #: Соседи клетки — в том же порядке, в каком их обводили раньше
 NEIGHBOURS = ((-1, -1), (-1, 1), (-1, 0), (1, -1), (1, 1), (1, 0), (0, -1), (0, 1))
 
@@ -586,10 +603,18 @@ OVER_COUNT = 60
 AGAIN_WIN = "Продолжить"
 AGAIN_LOSS = "Повторить попытку"
 
+#: А после боя с ботом и «Добычи» — сыграть ещё одну партию того же режима,
+#: не возвращаясь в меню. Прежде кнопка была одна — «На главное меню», и за
+#: каждой партией шли через карусель
+AGAIN_BOT = "Ещё раз"
+
 #: Под какими ключами статистика копит выстрелы и попадания всех партий. В
 #: старых сохранениях их нет — set_statistic начинает с нуля
 SHOTS_KEY = "shots"
 HITS_KEY = "hits"
+
+#: И рекорд — самая длинная серия попаданий подряд за все партии
+STREAK_KEY = "best_streak"
 
 
 class GameOver(Screen):
@@ -623,9 +648,18 @@ class GameOver(Screen):
 
         # Выстрелы и попадания копим за все партии: из них статистика считает
         # общую меткость
+        #: Побила ли серия этой партии прежний рекорд. В самой первой партии
+        #: «рекордна» любая серия — об этом не говорим: надпись ничего бы не значила
+        self.record = False
+
         if summary is not None:
             set_statistic(path_statistic, summary[0], key=SHOTS_KEY)
             set_statistic(path_statistic, summary[1], key=HITS_KEY)
+
+            best = int(get_values(path_statistic, a=True, d=True).get(STREAK_KEY, 0))
+            if summary[2] > best:
+                set_statistic(path_statistic, summary[2], key=STREAK_KEY, add=False)
+                self.record = best > 0
         if win is not None:
             set_statistic(path_statistic, 1, key="victories" if win else "defeats")
 
@@ -650,12 +684,15 @@ class GameOver(Screen):
 
         self.in_main_menu = Button("На главное меню")
 
-        # Вернуться к заданию предлагаем только в сюжете: у боя с ботом и
-        # фермы задания нет, возвращаться некуда. Ширину такой кнопке не
+        # В сюжете вторая кнопка ведёт к заданию, у боя с ботом и фермы задания
+        # нет — там она начинает следующую партию того же режима. Ширину ей не
         # задаём: «Повторить попытку» длиннее прочих надписей
-        self.again = None
         if mission is not None:
             self.again = Button(AGAIN_WIN if win else AGAIN_LOSS, width=None)
+            self.again_outcome = "mission"
+        else:
+            self.again = Button(AGAIN_BOT, width=None)
+            self.again_outcome = "again"
 
         #: Кнопка, на которой стоят: по ней ходят стрелки, её нажимает Enter.
         #: Идёт за мышью, поэтому наводиться и жать можно вперемешку.
@@ -683,7 +720,7 @@ class GameOver(Screen):
 
         shots, hits, streak = self.summary
         return (f"Выстрелов: {shots}, меткость {round(100 * hits / shots)}%, "
-                f"лучшая серия: {streak}")
+                f"лучшая серия: {streak}" + (" — новый рекорд!" if self.record else ""))
 
     def result_texts(self):
         """Итог партии — надписи по центру экрана"""
@@ -725,7 +762,8 @@ class GameOver(Screen):
         self.texts = self.result_texts()
 
     def row(self):
-        """Кнопки слева направо; «Продолжить» бывает не на каждой партии"""
+        """Кнопки слева направо: «Продолжить», «Повторить попытку» или
+        «Ещё раз» — и «На главное меню»"""
         return [button for button in (self.again, self.in_main_menu)
                 if button is not None]
 
@@ -743,7 +781,7 @@ class GameOver(Screen):
         if sound:
             play_sound(self.enter)
 
-        self.close("mission" if buttons[index] is self.again else None)
+        self.close(self.again_outcome if buttons[index] is self.again else None)
 
     def on_key(self, key):
         """Стрелки ходят по кнопкам, Enter нажимает ту, на которой стоят"""
@@ -934,6 +972,13 @@ class PlayWithBot(Screen):
         #: ноль — один контур. Потопленный гаснет переездом, а не разом
         self.fleet_fill = {side: [Glide(1) for _ in FLEET] for side in ("свой", "чужой")}
 
+        #: Насколько проявились корабли противника после поражения: ноль —
+        #: не видны, единица — видны целиком
+        self.reveal = Glide(0)
+
+        #: Пропустил ли игрок паузу перед экраном завершения нажатием
+        self.skipped = False
+
         #: Последняя стрелка, шагнувшая одна, — клавиша, клетка до шага и
         #: когда: вторая стрелка сразу следом шагнёт по диагонали оттуда
         self.chord = (None, None, 0)
@@ -1078,6 +1123,11 @@ class PlayWithBot(Screen):
         решена, и лишний выстрел ушёл бы в счёт.
         """
         if self.over_at is not None:
+            # Поле держим ради последнего хода, но смотреть на него силой не
+            # заставляем: спустя полсекунды любое нажатие ведёт дальше
+            if event.type in (pg.KEYDOWN, pg.MOUSEBUTTONDOWN) \
+                    and pg.time.get_ticks() - self.over_at >= SKIP_AFTER:
+                self.skipped = True
             return
 
         if event.type == pg.KEYDOWN:
@@ -1510,6 +1560,13 @@ class PlayWithBot(Screen):
             for fill, one in zip(self.fleet_fill[side], alive):
                 fill.step(1 if one else 0, passed)
 
+        # Проиграли — корабли противника проявляются, пока держим поле
+        self.reveal.step(1 if self.lost() else 0, passed)
+
+    def lost(self):
+        """Партия решена не в пользу игрока: бот потопил весь его флот"""
+        return self.over_at is not None and self.battle.hits_by_bot == 20
+
     def fleet_sides(self):
         """Чей флот под каким полем: своё и чужое — с кораблями на плаву"""
         return (("свой", self.battle.ship_cells_player),
@@ -1590,7 +1647,8 @@ class PlayWithBot(Screen):
         if self.over_at is None:
             self.over_at = pg.time.get_ticks()
 
-        if pg.time.get_ticks() - self.over_at < GAME_OVER_PAUSE:
+        pause = LOSS_PAUSE if state.hits_by_bot == 20 else GAME_OVER_PAUSE
+        if pg.time.get_ticks() - self.over_at < pause and not self.skipped:
             return
 
         win = state.hits_by_player == 20
@@ -1630,9 +1688,38 @@ class PlayWithBot(Screen):
         self.paint_marks()
         self.paint_bot_last()
         self.paint_fleets()
+        self.paint_reveal()
 
         if self.quitting:
             self.paint_leave_hint()
+
+    def paint_reveal(self):
+        """Корабли противника, которые так и не нашли, — после поражения.
+
+        Контуром вокруг всего корабля, как свои — одним телом, и заливкой
+        цвета надписей по палубам, которые так и не нашли. Подбитые палубы
+        не заливаем: их красный крест остаётся виден как есть
+        """
+        if not self.reveal.at:
+            return
+
+        colour = self.t[1][:3]
+        shot = set(self.battle.open_cell_player)
+        fill = (*colour, round(REVEAL_ALPHA * self.reveal.at))
+        for ship in self.battle.ship_cells_bot:
+            body = None
+            for column, row in ship:
+                cell = self.layout_bot.cell_rect(column, row)
+                body = cell if body is None else body.union(cell)
+
+            plate = pg.Surface(body.size, pg.SRCALPHA)
+            for column, row in ship:
+                if (column, row) not in shot:
+                    deck = self.layout_bot.cell_rect(column, row).move(-body.x, -body.y)
+                    plate.fill(fill, deck)
+            pg.draw.rect(plate, (*colour, round(255 * self.reveal.at)),
+                         plate.get_rect(), max(3, self.cell // 12))
+            self.screen.blit(plate, body)
 
     def paint_bot_last(self):
         """Рамка на последнем выстреле бота — до следующего его выстрела.

@@ -284,6 +284,22 @@ probe("задание, «Играть»", mission_page,
 probe("завершение, кнопка", over_page,
       lambda page: page.row()[0], lambda page: page.done)
 
+# После боя с ботом вторая кнопка — «Ещё раз»: следующая партия того же
+# режима без меню. «На главное меню» уводит в меню, как прежде
+rematch = over_page()
+rematch.build()
+captions = [button.caption for button in rematch.row()]
+rematch.press(0, sound=False)
+again_outcome = rematch.outcome
+home = over_page()
+home.build()
+home.press(1, sound=False)
+print(f"  завершение боя с ботом: кнопки {captions}, «Ещё раз» — {again_outcome!r}, "
+      f"«На главное меню» — {home.outcome!r}")
+if captions != [play_module.AGAIN_BOT, "На главное меню"] or again_outcome != "again" \
+        or home.outcome is not None:
+    problems.append(f"завершение боя с ботом: {captions}, {again_outcome!r}, {home.outcome!r}")
+
 # Крестик закрывает не через handle: каркас спрашивает о нём отдельно
 closed = []
 
@@ -1169,6 +1185,75 @@ print(f"  силуэт потопленного: через кадр {fading:.2f
 chords += [("силуэт потопленного гаснет переездом",
             (0 < fading < 1, faded == 0, instant == 0), (True, True, True))]
 
+# Поражение: поле держится дольше, и корабли противника проявляются. Победа —
+# секунда, как прежде, и проявлять нечего
+def held_after(bot_won, waited):
+    """Открыт ли уже экран завершения спустя столько мс после решающего"""
+    game.finished = False
+    game.battle.hits_by_bot = 20 if bot_won else 5
+    game.battle.hits_by_player = 5 if bot_won else 20
+    game.over_at = pygame.time.get_ticks() - waited
+    game.bot_turn()
+    return game.finished
+
+
+pauses = {"поражение 1,5 с": held_after(True, 1500), "поражение 3 с": held_after(True, 3000),
+          "победа 1,5 с": held_after(False, 1500)}
+
+
+def skipped_after(waited, event):
+    """Пропустило ли это нажатие паузу после поражения спустя столько мс"""
+    game.finished, game.done, game.skipped = False, False, False
+    game.battle.hits_by_bot, game.battle.hits_by_player = 20, 5
+    game.over_at = pygame.time.get_ticks() - waited
+    game.handle(event)
+    game.bot_turn()
+    return game.finished
+
+
+CLICK_EVENT = pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(5, 5))
+pauses.update({"клавиша через 1 с": skipped_after(1000, key(pygame.K_SPACE)),
+               "клик через 1 с": skipped_after(1000, CLICK_EVENT),
+               "клик через 0,3 с": skipped_after(300, CLICK_EVENT)})
+game.skipped = False
+game.finished = False
+game.reveal.snap(0)
+game.battle.hits_by_bot, game.over_at = 20, pygame.time.get_ticks()
+game.move_lit(16)
+revealing = game.reveal.at
+game.reveal.snap(0)
+game.battle.hits_by_bot, game.battle.hits_by_player = 5, 20
+game.move_lit(16)
+won_reveal = game.reveal.at
+game.over_at, game.battle.hits_by_bot, game.battle.hits_by_player = None, 0, 0
+
+
+def reveal_pixels(shown):
+    """Цвета внутри ненайденной палубы и подбитой при таком проявлении"""
+    game.battle.ship_cells_bot = [[(2, 6), (3, 6)]]
+    game.battle.open_cell_player = [(3, 6)]
+    game.reveal.snap(shown)
+    game.done = False  # проверка паузы выше довела партию до экрана завершения
+    game.paint()
+    inside = [game.layout_bot.cell_rect(*cell).inflate(-12, -12).topleft
+              for cell in ((2, 6), (3, 6))]
+    return [tuple(game.screen.get_at(spot))[:3] for spot in inside]
+
+
+(deck_hidden, hit_hidden), (deck_shown, hit_shown) = reveal_pixels(0), reveal_pixels(1)
+game.reveal.snap(0)
+covered = deck_shown != deck_hidden, hit_shown == hit_hidden
+print(f"  проявление: ненайденная палуба {deck_hidden} -> {deck_shown}, подбитая "
+      f"{hit_hidden} -> {hit_shown}")
+chords += [("проявление заливает только ненайденные палубы", covered, (True, True))]
+print(f"  экран завершения открыт: {pauses}; проявление после поражения через кадр "
+      f"{revealing:.2f}, после победы {won_reveal:.2f}")
+chords += [("пауза после поражения дольше", pauses,
+            {"поражение 1,5 с": False, "поражение 3 с": True, "победа 1,5 с": True,
+             "клавиша через 1 с": True, "клик через 1 с": True, "клик через 0,3 с": False}),
+           ("корабли противника проявляются только после поражения",
+            (0 < revealing, won_reveal), (True, 0))]
+
 # Итог боя: выстрелы — только свои, без кольца вокруг потопленного, — и
 # лучшая серия попаданий подряд
 game.difficulty = 4
@@ -1182,7 +1267,7 @@ for cell in ((4, 4), (5, 4), (0, 0), (6, 4)):  # попал, попал, мим�
     shoot_at(cell)
 counted = game.shots, game.best_streak, game.streak, len(game.battle.open_cell_player)
 over = RealGameOver.__new__(RealGameOver)
-over.summary = (34, 20, 6)
+over.summary, over.record = (34, 20, 6), False
 summary_line = over.summary_text()
 over.summary = (0, 0, 0)
 no_shots = over.summary_text()
@@ -1216,6 +1301,17 @@ chords += [("выстрелы и серии в бою", counted[:3], (4, 2, 1)),
             ("Выстрелов: 34, меткость 59%, лучшая серия: 6", "")),
            ("меткость в статистике", ("Меткость: —" in fresh_accuracy,
                                       "Меткость: 40%" in counted_accuracy), (True, True))]
+
+# Рекорд серии: хранится за все партии, «новый рекорд!» — когда побит
+# прежний. В самой первой партии о рекорде молчим
+records = []
+for streak in (3, 5, 2):
+    finished = caught(RealGameOver, "play", False, 7, 0, 3, None, None, (10, 4, streak))
+    records.append((finished.record, finished.summary_text().endswith("новый рекорд!")))
+record_row = [row for row in numbers.rows() if row.startswith("Рекорд серии")]
+print(f"  рекорд серии по партиям 3, 5, 2: {records}; в статистике {record_row}")
+chords += [("рекорд серии", (records, record_row),
+            ([(False, False), (True, True), (False, False)], ["Рекорд серии: 5"]))]
 
 play_module.key_held = lambda code: False
 game.difficulty = 3

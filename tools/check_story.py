@@ -122,7 +122,7 @@ CASES = (
     ("победа, «Продолжить»", True, "2", lambda s: s.again.rect.center, "mission"),
     ("поражение, «Повторить попытку»", False, "2", lambda s: s.again.rect.center, "mission"),
     ("победа, «На главное меню»", True, "2", lambda s: s.in_main_menu.rect.center, None),
-    ("ферма: задания нет", None, None, None, None),
+    ("ферма: задания нет, «Ещё раз»", None, None, lambda s: s.again.rect.center, "again"),
 )
 
 for name, win, number, spot, expected in CASES:
@@ -139,9 +139,13 @@ for name, win, number, spot, expected in CASES:
     bad = []
     if over.outcome != expected:
         bad.append(f"{name}: исход {over.outcome!r} вместо {expected!r}")
-    # У партии без задания кнопки возврата быть не должно
-    if (over.again is None) != (number is None):
-        bad.append(f"{name}: кнопка {over.again!r} при задании {number!r}")
+    # Вторая кнопка есть всегда: у задания она ведёт к нему, без задания —
+    # в следующую партию того же режима
+    wanted_caption = (play.AGAIN_BOT if number is None
+                      else play.AGAIN_WIN if win else play.AGAIN_LOSS)
+    if over.again is None or over.again.caption != wanted_caption:
+        bad.append(f"{name}: кнопка {over.again and over.again.caption!r}, "
+                   f"ждали {wanted_caption!r}")
     # И кнопки не налезают друг на друга
     if over.again is not None and over.again.rect.colliderect(over.in_main_menu.rect):
         bad.append(f"{name}: кнопки наезжают друг на друга")
@@ -402,7 +406,7 @@ def played(mission, keys):
 
 
 for label, mission, wanted in (("после задания", "2", ["Продолжить", "На главное меню"]),
-                               ("после фермы", None, ["На главное меню"])):
+                               ("после фермы", None, ["Ещё раз", "На главное меню"])):
     bad = []
 
     # Стрелки ходят по кнопкам и упираются в края
@@ -421,7 +425,7 @@ for label, mission, wanted in (("после задания", "2", ["Продол
     first = played(mission, [pygame.K_RETURN]).outcome
     last = played(mission, [pygame.K_RIGHT, pygame.K_RETURN]).outcome
 
-    want_first = "mission" if len(wanted) > 1 else None
+    want_first = "mission" if mission is not None else "again"
     if first != want_first:
         bad.append(f"Enter на первой кнопке дал {first!r}, ждали {want_first!r}")
     if last is not None:

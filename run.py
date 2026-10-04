@@ -151,28 +151,27 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
             award(1, 33, True)
             Instruction(screen, fps, path).menu()
 
-        elif result == "Play_With_Bot":
-            d = ["easiest", "easy", "normal", "hard", "impossible"].index(
-                get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
-            theme_value = get_values(path_config, "theme")[0]
-            # Достижение за сыгранную партию, а не за заход в режим. Едет с
-            # партией: экран завершения выдаёт его сам, чтобы плашка выехала
-            # там, а не по возвращении в главное меню.
-            PlayWithBot(screen, fps, path, [0, 150, 300, 600, 1200, 10000][d], d,
-                        theme_value == "day" or (
-                            theme_value == "by_time_of_day" and 8 <= int(
-                                datetime.now().time().strftime("%H")) <= 18),
-                        name=nickname() or "Игрок", trophy=36)
+        elif result in ("Play_With_Bot", "Farm"):
+            # «Ещё раз» на экране завершения — следующая партия того же режима
+            # сразу, без меню. Сложность и тему спрашиваем перед каждой: тема
+            # «по времени суток» за долгую серию партий успевает смениться
+            while True:
+                d = ["easiest", "easy", "normal", "hard", "impossible"].index(
+                    get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
+                theme_value = get_values(path_config, "theme")[0]
 
-        elif result == "Farm":
-            d = ["easiest", "easy", "normal", "hard", "impossible"].index(
-                get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
-            theme_value = get_values(path_config, "theme")[0]
-            PlayWithBot(screen, fps, path, "Farm", d,
-                        theme_value == "day" or (
-                            theme_value == "by_time_of_day" and 8 <= int(
-                                datetime.now().time().strftime("%H")) <= 18),
-                        name=nickname() or "Игрок", trophy=37)
+                # Достижение за сыгранную партию, а не за заход в режим. Едет с
+                # партией: экран завершения выдаёт его сам, чтобы плашка выехала
+                # там, а не по возвращении в главное меню.
+                xp = [0, 150, 300, 600, 1200, 10000][d] if result == "Play_With_Bot" else "Farm"
+                game = PlayWithBot(screen, fps, path, xp, d,
+                                   theme_value == "day" or (
+                                       theme_value == "by_time_of_day" and 8 <= int(
+                                           datetime.now().time().strftime("%H")) <= 18),
+                                   name=nickname() or "Игрок",
+                                   trophy=36 if result == "Play_With_Bot" else 37)
+                if not (game.finished and game.ending == "again"):
+                    break
 
         elif result == "Play":
             # Экран задания держим одним объектом на весь заход в сюжет:

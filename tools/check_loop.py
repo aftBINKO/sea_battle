@@ -129,11 +129,15 @@ class FakeBattle(Stub):
     name = "бой"
     silent = True
 
-    #: Чем кончилась партия — сценарий ставит перед проходом
+    #: Чем кончилась партия — сценарий ставит перед проходом. Список — исходы
+    #: партий по очереди: «Ещё раз» играет следующую сразу
     outcome = (True, "menu")
 
     def __init__(self, *args, **kwargs):
-        self.finished, self.ending = FakeBattle.outcome
+        outcome = FakeBattle.outcome
+        if isinstance(outcome, list):
+            outcome = outcome.pop(0)
+        self.finished, self.ending = outcome
         super().__init__(*args, **kwargs)
 
     def ask(self):
@@ -284,6 +288,25 @@ for note, outcome, expected in (
     print(f"  {note}: {' → '.join(got)}")
     if got != expected:
         problems.append(f"{note}: ждали {' → '.join(expected)}")
+
+# «Ещё раз» с экрана завершения — следующая партия того же режима сразу, без
+# меню; любой другой исход, и крестик с расстановки тоже, — в меню
+for note, mode, outcomes, expected, trophy in (
+        ("«Ещё раз» после боя с ботом — следующая партия без меню", "Play_With_Bot",
+         [(True, "again"), (True, "again"), (True, None)],
+         ["меню", "бой", "бой", "бой", "пересчёт", "меню"], 36),
+        ("«Ещё раз» после фермы — тоже без меню", "Farm",
+         [(True, "again"), (True, None)],
+         ["меню", "бой", "бой", "пересчёт", "меню"], 37),
+        ("крестик с расстановки после «Ещё раз» — в меню", "Play_With_Bot",
+         [(True, "again"), (False, None)],
+         ["меню", "бой", "бой", "пересчёт", "меню"], 36)):
+    FakeBattle.outcome = list(outcomes)
+    got = walk({"меню": [mode]})
+    trophies = {item[2].get("trophy") for item in built if item[0] == "бой"}
+    print(f"  {note}: {' → '.join(got)}; трофеи партий {trophies}")
+    if got != expected or trophies != {trophy}:
+        problems.append(f"{note}: ждали {' → '.join(expected)}, трофей {trophy}")
 
 # Задание на весь заход в сюжет — одно: крестик из боя возвращает к тому же
 # тексту, прокрученному туда, где его бросили

@@ -661,6 +661,7 @@ class Statistic(Screen):
         counters = get_values(self.path_statistic, a=True, d=True)
         shots, hits = int(counters.get("shots", 0)), int(counters.get("hits", 0))
         accuracy = f"{round(100 * hits / shots)}%" if shots else "—"
+        streak = int(counters.get("best_streak", 0)) or "—"
 
         return [
             f"Всего опыта: {xp} XP",
@@ -670,6 +671,7 @@ class Statistic(Screen):
             f"Побед: {victories}",
             f"Поражений: {defeats}",
             f"Меткость: {accuracy}",
+            f"Рекорд серии: {streak}",
             f"Невозможных уровней выиграно: {impossible}",
             f"Достижений выполнено: "
             f"{completed}/{storage.achievement_count(self.path_achievements)}",
