@@ -19,13 +19,20 @@ SIGN_IN_WAIT = 6
 #: при запуске, а появиться через минуту.
 SIGN_IN_RETRY = 60
 
+#: Концовки сюжета — номера «миссий» без боя, одним текстом. С них игрок
+#: попадает к разработчикам; в первый раз — даже уходя крестиком
+ENDINGS = ("8a", "8b")
+
+#: Ключ в статистике: экран разработчиков после концовки уже показан
+ENDING_SHOWN_KEY = "developers_after_end"
+
 from data.python import storage
 from data.python.draw import set_motion
 from data.python.window import (available_sizes, create_window, current_canvas,
                                 current_fps, match_desktop, set_rumble, set_volume, terminate)
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_setting, get_values, \
-    set_statistic, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
+    set_statistic, set_values, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
 from data.python.achievements import Achievements, Titles, on_recount, set_player
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -181,6 +188,17 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
             while True:
                 theme_value = get_values(path_config, "theme")[0]
                 result_play = play.menu()
+
+                # Концовка сюжета ведёт к разработчикам: кнопкой — всегда, а
+                # уход крестиком или Esc — в первый раз, чтобы прошедший сюжет
+                # их увидел. Флажок лежит в статистике: новая игра его сбросит
+                ending = get_values(path_statistic, "mission")[0] in ENDINGS
+                shown = get_values(path_statistic, a=True, d=True).get(ENDING_SHOWN_KEY)
+                if result_play == "developers" or (result_play is None and ending and not shown):
+                    set_values(path_statistic, {ENDING_SHOWN_KEY: True})
+                    About(screen, fps, path_config, award).menu()
+                    break  # после разработчиков — в главное меню
+
                 if result_play is None:
                     break  # крестик на самом задании — в главное меню
 

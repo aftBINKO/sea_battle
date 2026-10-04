@@ -7,6 +7,7 @@
 проверяется таблица достижений, считаемых по сохранению, — она тоже жила
 внутри `run()` и никем не проверялась.
 """
+import json
 import os
 import sys
 import tempfile
@@ -288,6 +289,44 @@ for note, outcome, expected in (
     print(f"  {note}: {' → '.join(got)}")
     if got != expected:
         problems.append(f"{note}: ждали {' → '.join(expected)}")
+
+# Концовка сюжета ведёт к разработчикам: кнопкой — всегда, уход крестиком —
+# в первый раз. После них — главное меню. С обычной миссии крестик к ним не
+# ведёт, сколько бы раз ни уходили
+statistic_path = os.path.join(path, "statistic.json")
+ENDING = {"меню": ["Play"], "задание": [None], "титры": [None]}
+ending_cases = []
+for note, mission, plan, expected in (
+        ("кнопка «Разработчики» на концовке", "8a",
+         {"меню": ["Play"], "задание": ["developers"], "титры": [None]},
+         ["меню", "задание", "титры", "пересчёт", "меню"]),
+        ("первый уход крестиком с концовки", "8b", ENDING,
+         ["меню", "задание", "титры", "пересчёт", "меню"]),
+        ("второй уход крестиком с концовки", "8b", ENDING,
+         ["меню", "задание", "пересчёт", "меню"]),
+        ("кнопка и после первого раза", "8b",
+         {"меню": ["Play"], "задание": ["developers"], "титры": [None]},
+         ["меню", "задание", "титры", "пересчёт", "меню"]),
+        ("крестик с обычной миссии", "5", ENDING,
+         ["меню", "задание", "пересчёт", "меню"])):
+    # Кнопка тоже показывает разработчиков и ставит флажок — перед «первым
+    # уходом крестиком» его снимаем, как у только что дошедшего до конца
+    if note in ("кнопка «Разработчики» на концовке", "первый уход крестиком с концовки"):
+        with open(statistic_path, encoding="utf-8") as source:
+            fresh = json.load(source)
+        fresh.pop(run.ENDING_SHOWN_KEY, None)
+        with open(statistic_path, "w", encoding="utf-8") as target:
+            json.dump(fresh, target)
+    set_values(statistic_path, {"mission": mission})
+    got = walk({name: list(queue) for name, queue in plan.items()})
+    about = [item for item in built if item[0] == "титры"]
+    ending_cases.append(note)
+    print(f"  {note}: {' → '.join(got)}")
+    if got != expected:
+        problems.append(f"{note}: ждали {' → '.join(expected)}")
+    if about and len(about[0][1]) < 4:
+        problems.append(f"{note}: разработчикам не передали выдачу достижений")
+set_values(statistic_path, {"mission": "5"})
 
 # «Ещё раз» с экрана завершения — следующая партия того же режима сразу, без
 # меню; любой другой исход, и крестик с расстановки тоже, — в меню

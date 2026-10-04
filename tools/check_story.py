@@ -458,6 +458,40 @@ print(f"  крестик на расстановке: партия {'не нач
 if not left:
     problems.append("уход с расстановки не отменил партию")
 
+# Концовка: одна кнопка «Разработчики» по середине, Enter её нажимает, сведений
+# о сложности и награде нет — боя здесь нет. Подсказка F1 говорит про неё, а
+# не про «Играть» и «Сдаться»
+print()
+print("=== концовка ведёт к разработчикам ===")
+ending_bad = []
+for number in ("8a", "8b"):
+    set_values(statistic, {"mission": number})
+    ending = play.Play(canvas, 200, path)
+    ending.build()
+    captions = [button.caption for button in ending.choices()]
+    centred = bool(captions) and abs(ending.choices()[0].rect.centerx - ending.size[0] // 2) <= 1
+    ending.handle(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode=""))
+    keys = [keys for keys, _what in ending.key_help()]
+    enter = dict(ending.key_help()).get("Enter")
+    print(f"  {number}: кнопки {captions}, по середине {centred}, Enter — {ending.outcome!r}; "
+          f"F1: Enter — «{enter}», стрелки вбок {'есть' if any(k.startswith('Влево') for k in keys) else 'нет'}")
+    if captions != [play.DEVELOPERS] or not centred or ending.outcome != "developers":
+        ending_bad.append(f"концовка {number}: {captions}, по середине {centred}, "
+                          f"Enter — {ending.outcome!r}")
+    if any(key.startswith("Влево") for key in keys) or "Разработчики" not in (enter or ""):
+        ending_bad.append(f"подсказка F1 на концовке {number}: {ending.key_help()}")
+
+# На обычной миссии и на выборе — по-прежнему «Играть» и «Сдаться»
+for number, wanted in (("2", ["Играть"]), ("8", ["Сдаться", "Играть"])):
+    set_values(statistic, {"mission": number})
+    story = play.Play(canvas, 200, path)
+    story.build()
+    got = [button.caption for button in story.choices()]
+    if got != wanted:
+        ending_bad.append(f"миссия {number}: кнопки {got}, ждали {wanted}")
+set_values(statistic, {"mission": "2"})
+problems.extend(ending_bad)
+
 # Этот случай последний: terminate() гасит pygame, и дальше стенду делать нечего
 print()
 print("=== закрытие окна ===")

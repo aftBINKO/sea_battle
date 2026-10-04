@@ -1927,6 +1927,10 @@ CHOICE_WIDTH = 150
 INFO_SIZE = (310, 60)
 INFO_TEXT = 25
 
+#: Кнопка на концовке сюжета: ведёт на экран разработчиков — тот же, что
+#: открывается из настроек
+DEVELOPERS = "Разработчики"
+
 #: Плашка лежит на самой панели, а та в этом месте почти чёрная. При
 #: половинной прозрачности подложка на ней пропадала — берём почти
 #: непрозрачную.
@@ -1941,6 +1945,16 @@ class Play(Screen):
     KEYS_HELP = (("Вверх, вниз, PgUp, PgDn", "листать задание"),
                  ("Влево, вправо", "выбрать «Играть» или «Сдаться»"),
                  ("Enter", "нажать выбранную кнопку"))
+
+    def key_help(self):
+        """На концовке выбирать не из чего: одна кнопка — «Разработчики»"""
+        rows = super().key_help()
+        if getattr(self, "mode", None) == "text":
+            rows = [row for row in rows if not row[0].startswith("Влево")]
+            rows = [("Enter", "открыть «Разработчики»") if keys == "Enter" else (keys, what)
+                    for keys, what in rows]
+        return rows
+
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
@@ -2026,19 +2040,23 @@ class Play(Screen):
         # холста. В столбик они не годятся: на 2560x1080 панель обрезается
         # сверху и снизу, под полем остаётся полторы сотни пикселей, и нижняя
         # кнопка уходила за край экрана.
-        buttons = [button for button in (self.surrender, self.play) if button is not None]
+        # На концовке сведений нет — боя там нет, — и кнопка стоит одна по
+        # середине, а не справа от пустого места под сведения
+        buttons = self.choices()
         widths = [button.rect.width for button in buttons]
+        info = (0, 0) if self.mode == "text" else INFO_SIZE
 
-        row = pg.Rect(0, 0,
-                      INFO_SIZE[0] + sum(widths) + BUTTON_GAP * len(buttons),
-                      max([INFO_SIZE[1]] + [button.rect.height for button in buttons]))
+        # Зазоры — между соседями в ряду: сведения тоже сосед, если они есть
+        gaps = len(buttons) if info[0] else len(buttons) - 1
+        row = pg.Rect(0, 0, info[0] + sum(widths) + BUTTON_GAP * gaps,
+                      max([info[1]] + [button.rect.height for button in buttons]))
         row.midtop = (self.size[0] // 2, self.window.bottom + BUTTON_GAP)
         row.bottom = min(row.bottom, self.size[1] - BUTTON_GAP)
 
         self.info_rect = pg.Rect(0, 0, *INFO_SIZE)
         self.info_rect.midleft = (row.x, row.centery)
 
-        x = self.info_rect.right + BUTTON_GAP
+        x = row.x + (info[0] + BUTTON_GAP if info[0] else 0)
         for button in buttons:
             button.place(x, row.centery - button.rect.height // 2)
             x += button.rect.width + BUTTON_GAP
@@ -2075,11 +2093,16 @@ class Play(Screen):
         Заводятся заново на каждую сборку: экран переживает смену миссии, а
         вместе с ней меняется и набор кнопок.
         """
-        self.play = self.surrender = None
+        self.play = self.surrender = self.developers = None
 
         # С тенью: кнопки лежат на приборной панели — та пёстрая, и своей
         # тёмной подложки под кнопкой хватает не везде
-        if self.mode == "normal":
+        if self.mode == "text":
+            # Концовка: история договорена, дальше — кто её делал. Прежде
+            # кнопок здесь не было вовсе, и с концовки уходили крестиком
+            self.developers = Button(DEVELOPERS, PLAY_COLOR, width=None, shadow=True)
+
+        elif self.mode == "normal":
             self.play = Button("Играть", PLAY_COLOR, shadow=True)
 
         elif self.mode == "choice":
@@ -2095,10 +2118,12 @@ class Play(Screen):
         self.cursor = len(self.choices()) - 1
 
     def choices(self):
-        """Кнопки слева направо: «Сдаться», если она есть, и «Играть».
+        """Кнопки слева направо: «Сдаться», если она есть, и «Играть» — или,
+        на концовке, одна «Разработчики».
 
         Не row: так зовётся первая видимая строка текста"""
-        return [button for button in (self.surrender, self.play) if button is not None]
+        return [button for button in (self.surrender, self.play, self.developers)
+                if button is not None]
 
     def press(self, index, sound=True):
         """Нажать кнопку под этим номером. Молча — когда подтверждение уже
@@ -2106,6 +2131,12 @@ class Play(Screen):
         button = self.choices()[index]
         if button is self.surrender:
             self.close(self.surrender_mission(sound))
+            return
+
+        if button is self.developers:
+            if sound:
+                play_sound(self.enter)
+            self.close("developers")
             return
 
         if sound:
@@ -2267,14 +2298,14 @@ class Play(Screen):
             # «Сдаться» висела на Backspace: одно нажатие без вопроса
             # необратимо уводило сюжет в другую ветку, а на расстановке
             # Backspace значит «отменить»
-            if event.key in (pg.K_LEFT, pg.K_RIGHT) and self.mode != "text":
+            if event.key in (pg.K_LEFT, pg.K_RIGHT) and self.choices():
                 moved = min(max(self.cursor + (1 if event.key == pg.K_RIGHT else -1), 0),
                             len(self.choices()) - 1)
                 if moved != self.cursor:
                     self.sound.play()
                     self.cursor = moved
 
-            elif event.key == pg.K_RETURN and self.mode != "text":
+            elif event.key == pg.K_RETURN and self.choices():
                 self.press(self.cursor)
 
             else:
@@ -2322,9 +2353,8 @@ class Play(Screen):
 
         # Приборная панель пёстрая, и кнопки на ней терялись: под каждую
         # кладём тёмную подложку. Крестик носит свою с собой
-        for sprite in (self.surrender, self.play):
-            if sprite is not None:
-                draw_panel(self.screen, sprite.rect.inflate(24, 24), radius=12)
+        for sprite in self.choices():
+            draw_panel(self.screen, sprite.rect.inflate(24, 24), radius=12)
 
         self.sprites.draw(self.screen)
 
