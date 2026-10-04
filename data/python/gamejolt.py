@@ -11,6 +11,7 @@
 возвращал словарём вместо исключения.
 """
 import atexit
+import datetime
 import hashlib
 import json
 import os
@@ -263,23 +264,31 @@ def sign_in():
     return client if client.authenticate() else None
 
 
-#: Как API называет единицы времени и как их склонять по-русски: один, два и
-#: пять. Точной даты он не отдаёт, только такую фразу — «3 years ago», — и
-#: перевод держим здесь, чтобы английские причуды не расползались по игре.
-UNITS = {"second": ("секунду", "секунды", "секунд"),
-         "minute": ("минуту", "минуты", "минут"),
-         "hour": ("час", "часа", "часов"),
-         "day": ("день", "дня", "дней"),
-         "week": ("неделю", "недели", "недель"),
-         "month": ("месяц", "месяца", "месяцев"),
-         "year": ("год", "года", "лет")}
+#: Как API называет единицы времени. Точной даты он не отдаёт, только такую
+#: фразу — «3 years ago», — и разбор держим здесь, чтобы английские причуды
+#: не расползались по игре.
+UNITS = ("second", "minute", "hour", "day", "week", "month", "year")
+
+#: Месяцы коротко: в дате — родительным («28 сент.»), рядом с годом —
+#: именительным («около авг. 2025»)
+MONTHS = ("янв.", "февр.", "марта", "апр.", "мая", "июня",
+          "июля", "авг.", "сент.", "окт.", "нояб.", "дек.")
+MONTHS_ALONE = ("янв.", "февр.", "март", "апр.", "май", "июнь",
+                "июль", "авг.", "сент.", "окт.", "нояб.", "дек.")
 
 
-def how_long_ago(phrase):
-    """«3 years ago» по-русски; None, если фраза незнакомая.
+def earned_on(phrase, today=None):
+    """«3 years ago» — примерной датой: «около 2023 г.»; None, если фраза
+    незнакомая.
 
-    Незнакомую не переводим и не показываем: лучше обойтись пометкой без
-    времени, чем показать игроку английскую строку или, того хуже, соврать.
+    Прежде фразу переводили как есть — «3 года назад» — и клали в файл
+    готовым текстом. Без сети она так и висела: полгода спустя пометка всё
+    ещё говорила «1 год назад» на день последней сверки. Дату считаем от дня
+    сверки, сейчас, пока он точно известен, — и она уже не стареет.
+
+    Точность — та, что отдала площадка: годы и месяцы она округляет, поэтому
+    там «около»; дни точны до дня. Незнакомую фразу не показываем вовсе:
+    лучше пометка без времени, чем английская строка или неправда.
     """
     parts = str(phrase).split()
     if len(parts) != 3 or parts[2] != "ago":
@@ -290,20 +299,25 @@ def how_long_ago(phrase):
     except ValueError:
         return None
 
-    forms = UNITS.get(parts[1].rstrip("s"))
-    if forms is None:
+    unit = parts[1].rstrip("s")
+    if unit not in UNITS:
         return None
 
-    # Склонение: 1 год, 2 года, 5 лет, но 11-14 всегда как 5
-    tail = count % 10
-    if count % 100 // 10 == 1 or tail == 0 or tail >= 5:
-        form = forms[2]
-    elif tail == 1:
-        form = forms[0]
-    else:
-        form = forms[1]
+    today = today or datetime.date.today()
+    if unit == "year":
+        return f"около {today.year - count} г."
 
-    return f"{count} {form} назад"
+    if unit == "month":
+        month = today.month - 1 - count
+        return f"около {MONTHS_ALONE[month % 12]} {today.year + month // 12}"
+
+    days = {"week": 7 * count, "day": count}.get(unit, 0)
+    when = today - datetime.timedelta(days=days)
+    text = f"{when.day} {MONTHS[when.month - 1]}"
+    if when.year != today.year:
+        return f"{text} {when.year}"  # «около» здесь не влезло бы в колонку
+
+    return f"около {text}" if unit == "week" else text
 
 
 class Session:
@@ -382,16 +396,22 @@ def sync(path_achievements, client):
     # новую игру» стирает достижения начисто, и заработать их придётся
     # заново — но на GameJolt они остаются, и списку стоит об этом сказать:
     # иначе кажется, будто пропали и там.
+    #
+    # Чьи они — тоже: файл лежит в общей папке, и без имени второй игрок на
+    # том же компьютере без сети видел бы пометки первого
     remember_earned(os.path.dirname(path_achievements),
-                    {trophy: how_long_ago(when) for trophy, when in by_trophy.items()
-                     if when is not None})
+                    {trophy: earned_on(when) for trophy, when in by_trophy.items()
+                     if when is not None},
+                    player=client.username)
 
     for achievement_id, trophy_id, progress, synced in storage.sync_state(path_achievements):
         if synced or trophy_id not in by_trophy:
             continue
 
+        # Уже совпадает — отмечаем, но только если игра не выдала достижение,
+        # пока мы шли по снимку: тогда отправка уже её забота
         completed_here = progress == 1
         if completed_here == (by_trophy[trophy_id] is not None):
-            storage.set_sync(path_achievements, achievement_id, True)  # уже совпадает
+            storage.set_synced_if(path_achievements, achievement_id, progress)
         elif completed_here and client.add_achieved(trophy_id):
             storage.set_sync(path_achievements, achievement_id, True)

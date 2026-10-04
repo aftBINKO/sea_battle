@@ -168,6 +168,21 @@ SET sync = ?
 WHERE id = ?""", (1 if synced else 0, achievement_id))
 
 
+def set_synced_if(path, achievement_id, progress):
+    """Отметить достижение сверенным — если прогресс всё ещё тот, что видели.
+
+    Сверка при запуске идёт своим потоком по снимку, прочитанному заранее, а
+    главный поток тем временем может выдать достижение: тогда отметка «не
+    отправлено» и отправка — его, и затирать её по старому снимку нельзя.
+    Иначе неудачная отправка оставалась бы помеченной отправленной навсегда.
+    Правда — отметку поставили.
+    """
+    with connect(path) as con:
+        return con.execute("""UPDATE achievements
+SET sync = 1
+WHERE id = ? AND progress = ?""", (achievement_id, progress)).rowcount > 0
+
+
 def sync_state(path):
     """id, gamejolt_id, прогресс и отметку синхронизации по всем достижениям"""
     with connect(path) as con:

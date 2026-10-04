@@ -77,26 +77,45 @@ def write_json(path, data):
 EARNED_FILE = "earned.json"
 
 
-def remember_earned(path, trophies):
+def remember_earned(path, trophies, player=None):
     """Запомнить, что у игрока уже есть на площадке и когда получено.
 
     `trophies` — номер трофея и когда он получен, готовой строкой. Когда
     площадка времени не сказала или сказала непонятно, кладём пустое: пометка
-    будет без времени.
+    будет без времени. `player` — чьи это трофеи: файл один на всю папку
+    сохранений, а играть на одном компьютере могут разные люди.
     """
     try:
         with open(os.path.join(path, EARNED_FILE), "w", encoding="utf-8") as file:
-            json.dump({str(trophy): when or "" for trophy, when in trophies.items()}, file)
+            json.dump({"player": player or "",
+                       "trophies": {str(trophy): when or ""
+                                    for trophy, when in trophies.items()}},
+                      file, ensure_ascii=False)
     except OSError:
         pass  # не записалось — в следующий раз; пометок просто не будет
 
 
-def earned_before(path):
-    """Что площадка засчитала и когда: номер трофея -> строка. Пусто, если
-    не знаем — файла нет, или игра ни разу не выходила в сеть"""
+def earned_before(path, player=None):
+    """Что площадка засчитала и когда: номер трофея -> строка.
+
+    Пусто, если не знаем — файла нет, игра ни разу не выходила в сеть — или
+    файл записан для другого игрока: без сети иначе второй игрок на том же
+    компьютере видел бы пометки первого. Файл прежней версии не знает, чей
+    он: его показываем как раньше, до первой сверки, которая его перепишет
+    """
     try:
         with open(os.path.join(path, EARNED_FILE), encoding="utf-8") as file:
-            return {int(trophy): when for trophy, when in json.load(file).items()}
+            data = json.load(file)
+
+        if isinstance(data, dict) and isinstance(data.get("trophies"), dict):
+            owner, trophies = data.get("player") or "", data["trophies"]
+        else:
+            owner, trophies = "", data
+
+        if owner and owner != player:
+            return {}
+
+        return {int(trophy): when for trophy, when in trophies.items()}
     except (OSError, ValueError, AttributeError):
         return {}
 

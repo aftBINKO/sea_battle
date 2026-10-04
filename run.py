@@ -26,7 +26,7 @@ from data.python.window import (available_sizes, create_window, current_canvas,
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_setting, get_values, \
     set_statistic, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
-from data.python.achievements import Achievements, Titles, on_recount
+from data.python.achievements import Achievements, Titles, on_recount, set_player
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
 from data.python.play import Play, PlayWithBot
@@ -322,6 +322,9 @@ def run():
     signed = Event()
 
     if gamejolt:
+        # Пометки «есть на GameJolt» — только свои: ник берём из учётных
+        # данных рядом с игрой, он известен и без сети
+        set_player(gamejolt.read_credentials()[0])
         Thread(target=enter_gamejolt, daemon=True).start()
 
     def main_menu(screen, fps):

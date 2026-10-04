@@ -5,6 +5,7 @@
 отвергает все трофеи.
 """
 import hashlib
+import json
 import os
 import re
 import sys
@@ -419,8 +420,10 @@ from data.python.saves import remember_earned
 #: Наименьший зазор от пометки до колонки «Награда» и до низа строки
 NOTE_GAP = 5
 
-#: Самая длинная вторая строка, какую может выдать площадка
-LONGEST = "11 месяцев назад"
+#: Самые длинные вторые строки, какие может выдать перевод: месяц с годом и
+#: дата прошлого года — какая из них шире, зависит от шрифта
+LONGEST = ("около сент. 2025", "около нояб. 2025", "около февр. 2025",
+           "28 сент. 2025", "около 28 сент.")
 
 path, canvas = start()
 
@@ -436,7 +439,7 @@ for width in WIDTHS:
         reward_x = right - page.column(ROW_REWARD)
         room = reward_x - progress_x - page.column(10)
 
-        for line in (EARNED_NOTE, LONGEST):
+        for line in (EARNED_NOTE, *LONGEST):
             font = get_font(custom_font(2),
                             fit_size(line, custom_font(2), page.inside(EARNED_TEXT), room))
             gap = reward_x - progress_x - font.size(line)[0]
@@ -471,6 +474,7 @@ remember_earned(path, {})
 class Answering:
     """Площадка, у которой первые трофеи получены, а прочие нет"""
 
+    username = "BINKO"
     succeeded = staticmethod(gamejolt.Client.succeeded)
 
     def trophies(self):
@@ -481,6 +485,11 @@ class Answering:
         return True
 
 
+import datetime  # noqa: E402
+
+from data.python.achievements import set_player  # noqa: E402
+
+set_player("BINKO")
 gamejolt.sync(os.path.join(path, "achievements.sqlite"), Answering())
 kept = Achievements(canvas, 200, path).earned
 
@@ -488,18 +497,83 @@ print(f"  синхронизация запомнила: {len(kept)}, напри
 if set(kept) != set(trophies[:7]):
     problems.append(f"синхронизация запомнила {sorted(kept)}, ждали первые семь")
 
-# Время площадки — не дата, а фраза: переводим её сами, а незнакомую не
-# показываем вовсе, чтобы не соврать и не выдать английскую строку
-for phrase, want in (("3 years ago", "3 года назад"), ("1 year ago", "1 год назад"),
-                     ("11 months ago", "11 месяцев назад"), ("21 hours ago", "21 час назад"),
-                     ("1 minute ago", "1 минуту назад"), ("5 days ago", "5 дней назад"),
-                     ("just now", None), ("false", None), ("", None)):
-    got = gamejolt.how_long_ago(phrase)
-    if got != want:
-        problems.append(f"«{phrase}» переведено как «{got}», ждали «{want}»")
+# Гонка: сверка идёт своим потоком по снимку, а игра тем временем выдаёт
+# достижение и отправляет трофей сама. Отправка не прошла — отметка должна
+# остаться «не отправлено»; прежде сверка затирала её по старому снимку, и
+# трофей не уезжал уже никогда. Соседнее, не тронутое игрой, сверка отмечает
+storage = gamejolt.storage
+base = os.path.join(path, "achievements.sqlite")
+waiting = [row for row in storage.sync_state(base)
+           if row[1] in trophies[7:] and row[2] < 1]
+racer, calm = waiting[0], waiting[1]
+for row in (racer, calm):
+    storage.set_sync(base, row[0], False)
 
-print(f"  перевод времени: «3 years ago» -> «{gamejolt.how_long_ago('3 years ago')}», "
-      f"незнакомое -> {gamejolt.how_long_ago('just now')}")
+real_state = storage.sync_state
+
+
+def racing(where):
+    """Снимок прочитан — и тут игра выдаёт достижение"""
+    snapshot = real_state(where)
+    storage.set_progress(where, racer[0], 1)
+    storage.complete(where, racer[0], "04.10.2026")
+    return snapshot
+
+
+class Unreachable(Answering):
+    """Площадка, до которой трофей в момент выдачи не доехал"""
+
+    def add_achieved(self, _trophy):
+        return False
+
+
+storage.sync_state = racing
+try:
+    gamejolt.sync(base, Unreachable())
+finally:
+    storage.sync_state = real_state
+marks = {row[0]: row[3] for row in storage.sync_state(base)}
+print(f"  гонка сверки с выдачей: выданное во время сверки — отметка {marks[racer[0]]}, "
+      f"нетронутое — {marks[calm[0]]}")
+if (marks[racer[0]], marks[calm[0]]) != (0, 1):
+    problems.append(f"гонка сверки: выданное {marks[racer[0]]}, нетронутое {marks[calm[0]]}, "
+                    f"ждали 0 и 1")
+
+# Пометки — только свои: файл один на папку сохранений, и без сети второй
+# игрок на том же компьютере видел бы пометки первого. Файл прежней версии
+# не знает, чей он, — его показываем, пока сверка не перепишет
+owners = {}
+for name in ("BINKO", "ANNA", None):
+    set_player(name)
+    owners[name] = len(Achievements(canvas, 200, path).earned)
+with open(os.path.join(path, "earned.json"), "w", encoding="utf-8") as old:
+    json.dump({str(trophies[0]): "3 года назад"}, old)
+set_player("ANNA")
+old_format = len(Achievements(canvas, 200, path).earned)
+set_player("BINKO")
+print(f"  пометки по игрокам: {owners}; файл прежней версии у чужого игрока — {old_format}")
+if owners != {"BINKO": 7, "ANNA": 0, None: 0} or old_format != 1:
+    problems.append(f"пометки показаны не тому игроку: {owners}, прежний файл {old_format}")
+
+# Время площадки — не дата, а фраза. Переводим её в примерную дату от дня
+# сверки: фраза, записанная как есть, без сети так и говорила бы «1 год
+# назад» на день сверки. Незнакомую не показываем вовсе
+DAY = datetime.date(2026, 10, 4)
+for phrase, today, want in (
+        ("3 years ago", DAY, "около 2023 г."), ("1 year ago", DAY, "около 2025 г."),
+        ("11 months ago", DAY, "около нояб. 2025"), ("2 months ago", DAY, "около авг. 2026"),
+        ("3 weeks ago", DAY, "около 13 сент."), ("5 days ago", DAY, "29 сент."),
+        ("21 hours ago", DAY, "4 окт."), ("1 minute ago", DAY, "4 окт."),
+        ("1 week ago", datetime.date(2026, 1, 3), "27 дек. 2025"),
+        ("2 months ago", datetime.date(2026, 1, 3), "около нояб. 2025"),
+        ("just now", DAY, None), ("false", DAY, None), ("", DAY, None)):
+    got = gamejolt.earned_on(phrase, today)
+    if got != want:
+        problems.append(f"«{phrase}» на {today} переведено как «{got}», ждали «{want}»")
+
+print(f"  перевод времени на 4 окт. 2026: «1 year ago» -> «{gamejolt.earned_on('1 year ago', DAY)}», "
+      f"«5 days ago» -> «{gamejolt.earned_on('5 days ago', DAY)}», "
+      f"незнакомое -> {gamejolt.earned_on('just now', DAY)}")
 
 # Живая проверка `gj_status` должна пережить то, чем отвечает площадка. Она
 # считала трофеи числами и падала, когда `trophies()` стала отдавать не «да»,

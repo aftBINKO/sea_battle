@@ -473,6 +473,12 @@ class SlowGameJolt:
     DELAY = 0.4
 
     @staticmethod
+    def read_credentials(filename=None):
+        """Ник рядом с игрой: по нему запуск решает, чьи пометки «есть на
+        GameJolt» показывать, — ещё до входа и без сети"""
+        return "BINKO", "токен"
+
+    @staticmethod
     def sign_in():
         marks["вход начался"] = time.perf_counter()
         time.sleep(SlowGameJolt.DELAY)

@@ -16,6 +16,21 @@ from .assets import cover, load_image, custom_font, get_font, fit_size
 from .notify import notify
 from .saves import earned_before, set_statistic, get_values
 
+#: Ник игрока GameJolt — из учётных данных рядом с игрой, без сети. Ставит его
+#: run.py при запуске: отсюда модуль площадки не импортируем — его импорт
+#: переключает эталонные сохранения на сборку для GameJolt. None — ника нет
+_player = [None]
+
+
+def set_player(name):
+    """Чьи пометки «есть на GameJolt» показывать"""
+    _player[0] = name
+
+
+def player_name():
+    """Ник игрока GameJolt; None — сборка для GitHub или ника нет"""
+    return _player[0]
+
 
 #: Карточка титула: размер и скругление углов. Сняты с картинок
 #: square_0.png и square_1.png, которые её заменили: две одноцветные
@@ -260,8 +275,9 @@ class Achievements(Screen):
 
         # Что уже засчитано на площадке. Пусто у сборки для GitHub — там нет
         # ни площадки, ни колонки с номером трофея, — и пусто, пока игра ни
-        # разу не выходила в сеть.
-        self.earned = earned_before(path) if "gamejolt_id" in self.columns else {}
+        # разу не выходила в сеть. И только своё: кто играет, узнаём по нику
+        # рядом с игрой — так же, как вход, и без сети тоже
+        self.earned = earned_before(path, player_name()) if "gamejolt_id" in self.columns else {}
 
         # Названия титулов читаем один раз. Раньше запрос уходил в базу
         # для каждого достижения на каждом кадре.
