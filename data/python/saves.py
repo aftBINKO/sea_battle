@@ -366,10 +366,15 @@ def repair_saves(path, archive, names):
 
 
 def sync_achievement_texts(path_achievements, archive):
-    """Обновить названия и описания достижений из эталонной базы.
+    """Обновить названия и описания достижений — и названия и условия
+    титулов — из эталонной базы. Вернуть изменённые достижения.
 
     Миграция версии переносит только config.json, поэтому переименованное
     достижение у старых игроков так и осталось бы под прежним именем.
     """
     with reference_database(archive) as reference:
-        return storage.update_texts(path_achievements, storage.texts(reference))
+        updated = storage.update_texts(path_achievements, storage.texts(reference))
+        titles = ("titles", storage.TITLE_TEXTS)
+        storage.update_texts(path_achievements, storage.texts(reference, *titles), *titles)
+
+    return updated

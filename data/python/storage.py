@@ -194,34 +194,39 @@ FROM achievements""").fetchall()
 #: отметки синхронизации не трогаем — они принадлежат игроку.
 ACHIEVEMENT_TEXTS = ("name", "description")
 
+#: То же у титулов: название и чем он открывается. Прежде их не подтягивали
+#: вовсе, и условие титула оставалось у игрока тем, с каким он начинал
+TITLE_TEXTS = ("name", "access")
 
-def texts(path):
-    """Тексты достижений: id -> (название, описание)"""
+
+def texts(path, table="achievements", columns=ACHIEVEMENT_TEXTS):
+    """Тексты записей: id -> (поля по порядку). По умолчанию — названия и
+    описания достижений"""
     with connect(path) as con:
-        rows = con.execute(f"""SELECT id, {', '.join(ACHIEVEMENT_TEXTS)}
-FROM achievements""").fetchall()
+        rows = con.execute(f"""SELECT id, {', '.join(columns)}
+FROM {table}""").fetchall()
 
     return {row[0]: row[1:] for row in rows}
 
 
-def update_texts(path, fresh):
-    """Заменить названия и описания на эталонные, вернуть изменённые id.
+def update_texts(path, fresh, table="achievements", columns=ACHIEVEMENT_TEXTS):
+    """Заменить тексты на эталонные, вернуть изменённые id.
 
-    Достижения, которых у игрока нет, не добавляем: набор достижений
+    Записи, которых у игрока нет, не добавляем: набор достижений и титулов
     меняется вместе с версией базы, а не текстами.
     """
-    current = texts(path)
+    current = texts(path, table, columns)
     updated = []
 
     with connect(path) as con:
-        for achievement_id, new in fresh.items():
-            if achievement_id not in current or current[achievement_id] == new:
+        for row_id, new in fresh.items():
+            if row_id not in current or current[row_id] == new:
                 continue
 
-            con.execute(f"""UPDATE achievements
-SET {', '.join(f'{column} = ?' for column in ACHIEVEMENT_TEXTS)}
-WHERE id = ?""", (*new, achievement_id))
-            updated.append(achievement_id)
+            con.execute(f"""UPDATE {table}
+SET {', '.join(f'{column} = ?' for column in columns)}
+WHERE id = ?""", (*new, row_id))
+            updated.append(row_id)
 
     return updated
 

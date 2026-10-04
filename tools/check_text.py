@@ -554,4 +554,59 @@ if bottoms(spread) != bottoms(whole):
     problems.append(f"слова в выключенной строке не на одной линии письма: "
                     f"{bottoms(spread)} против {bottoms(whole)} одним куском")
 
+print()
+print("=== кавычки в русском тексте — «ёлочки» ===")
+
+# Всё, что игрок читает, набрано «ёлочками». Прямые кавычки вокруг русского
+# текста стояли в подсказке меню, в концовках и в условиях титулов — теперь
+# их нет нигде, и новые сюда не вернутся. Смотрим строки кода (без
+# docstring — те читает не игрок), тексты в data и базы эталонных пакетов
+import io  # noqa: E402
+import re  # noqa: E402
+import sqlite3  # noqa: E402
+import tempfile  # noqa: E402
+import tokenize  # noqa: E402
+import zipfile  # noqa: E402
+
+STRAIGHT = re.compile(r'"[^"\n]*[А-Яа-яЁё][^"\n]*"')
+straight = []
+
+for source_path in sorted(glob.glob(os.path.join("data", "python", "*.py"))) + ["run.py"]:
+    with open(source_path, encoding="utf-8") as source:
+        for token in tokenize.generate_tokens(io.StringIO(source.read()).readline):
+            if token.type != tokenize.STRING or token.string.lstrip("rbuRBU").startswith(('"""', "'''")):
+                continue
+            try:
+                value = eval(token.string)  # литерал из нашего же кода
+            except Exception:
+                continue
+            if isinstance(value, str) and STRAIGHT.search(value):
+                straight.append(f"{source_path}:{token.start[0]}: {value[:60]}")
+
+for text_path in sorted(glob.glob(os.path.join("data", "missions", "*.json"))):
+    with open(text_path, encoding="utf-8") as source:
+        for field in json.load(source).values():
+            if isinstance(field, str) and STRAIGHT.search(field):
+                straight.append(f"{text_path}: {STRAIGHT.search(field).group(0)}")
+
+with open(os.path.join("data", "txt", "instruction.txt"), encoding="utf-8") as source:
+    straight += [f"instruction.txt: {hit}" for hit in STRAIGHT.findall(source.read())]
+
+for package_path in sorted(glob.glob(os.path.join("data", "packages", "*.zip"))):
+    with zipfile.ZipFile(package_path) as archive, \
+            tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as copy:
+        copy.write(archive.read("achievements.sqlite"))
+    con = sqlite3.connect(copy.name)
+    for table, columns in (("achievements", ("name", "description")), ("titles", ("name", "access"))):
+        for row in con.execute(f"SELECT id, {', '.join(columns)} FROM {table}"):
+            for value in row[1:]:
+                if isinstance(value, str) and STRAIGHT.search(value):
+                    straight.append(f"{os.path.basename(package_path)}:{table} {row[0]}: {value}")
+    con.close()
+    os.unlink(copy.name)
+
+print(f"  прямых кавычек вокруг русского текста: {len(straight)}")
+if straight:
+    problems.append(f"прямые кавычки вместо «ёлочек»: {straight}")
+
 sys.exit(report("текстовые экраны", problems))
