@@ -1925,10 +1925,16 @@ shuffled_count = state.placed_count
 press(pygame.K_BACKSPACE)
 undone = state.placed_count, page.fleet_now() == manual, page.wipe_for
 
-press(pygame.K_SPACE)
-before_turn = page.fleet_now()
-for ship in [one for one in state.ship_group if one.length > 1]:
-    page.turn_ship(ship)
+# Кубик кладёт флот плотно, и бывает, что ни одному кораблю не повернуться:
+# тогда флот не тронут, и Backspace честно отменяет кубик — проверка падала
+# так примерно раз из восьми. Бросаем кубик, пока поворот не удастся
+for _ in range(50):
+    press(pygame.K_SPACE)
+    before_turn = page.fleet_now()
+    for ship in [one for one in state.ship_group if one.length > 1]:
+        page.turn_ship(ship)
+        if page.fleet_now() != before_turn:
+            break
     if page.fleet_now() != before_turn:
         break
 press(pygame.K_BACKSPACE)
@@ -2402,7 +2408,7 @@ print(f"  титры: первая справа — discord {first is page.disco
       f"{edge - 1}, «Спасибо» подсвечена {thank_lit}, Enter закрыл {enter_closes}, "
       f"открыто {[one[0] for one in opened]}")
 if first is not page.discord or edge != 1 or not thank_lit or enter_closes \
-        or [one[0] for one in opened] != ["https://www.donationalerts.com/r/binko"]:
+        or [one[0] for one in opened] != ["https://boosty.to/aftbinko"]:
     reach.append("по ссылкам титров стрелками не пройти или Enter их не открывает")
 
 page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=AWAY, rel=(0, 0), buttons=(0, 0, 0)))

@@ -213,7 +213,8 @@ look("статистика", page, [("крестик", page.close_button.rect.ce
 # --- меню ------------------------------------------------------------------
 page = ready(make_menu(canvas, 200, path))
 spots = [("кнопка карусели", page.frame.center, AWAY, True),
-         ("стрелка карусели", page.right_arrow.center, AWAY, True)]
+         ("стрелка карусели", page.right_arrow.center, AWAY, True),
+         ("значок Discord", page.discord_sprite.rect.center, AWAY, True)]
 
 if page.title_sprite is None:
     problems.append("меню: титул не надет — значок проверить нечем")

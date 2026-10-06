@@ -25,6 +25,12 @@ path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
 # часам, и хеши четырёх экранов зависели бы от того, когда их сняли.
 set_values(os.path.join(path, "config.json"), {"theme": "day"})
 
+# Сигнальный фонарь в меню мигает по часам с запуска: попади снимок меню на
+# передачу, хеш зависел бы от того, сколько шёл прогон. Держим его в покое
+from data.python import menu as menu_module  # noqa: E402
+
+menu_module.signal_state = lambda: None
+
 frame = [0]
 FRAMES = 3
 

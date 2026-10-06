@@ -699,6 +699,12 @@ class Film:
             return False, None
         return True, numpy.zeros((72, 128, 3), numpy.uint8)
 
+    def grab(self):
+        return self.read()[0]
+
+    def get(self, _prop):
+        return 0  # частоты файл не назвал — заставка возьмёт свою
+
 
 standing_capture = menu_module.VideoCapture
 menu_module.VideoCapture = Film

@@ -826,4 +826,163 @@ if four != (3, None, 1) or again != 1 or eight != 7:
 if locked != (0, 0):
     problems.append(f"цифра поставила в вырез закрытый режим: {locked}")
 
+# --- значок Discord ----------------------------------------------------------
+
+# Справа сверху — значок нашего Discord: туда пишут об ошибках. Под мышью или
+# под Tab он получает подложку, как значок титула, а подсказка внизу говорит,
+# зачем он. Нажимается мышью и Enter; Esc с него возвращает на карусель, а не
+# начинает выход из игры
+print()
+print("=== значок Discord ===")
+
+from data.python.menu import Menu  # noqa: E402
+from data.python.support import BUG_HINT  # noqa: E402
+
+discord = []
+statistic = os.path.join(path, "statistic.json")
+SIZE = (1024, 768)
+resize(*SIZE)
+
+
+def key(page, code, mod=0):
+    page.handle(pygame.event.Event(pygame.KEYDOWN, key=code, mod=mod, unicode="",
+                                   scancode=0))
+
+
+def move(page, spot):
+    page.handle(pygame.event.Event(pygame.MOUSEMOTION, pos=spot, rel=(0, 0),
+                                   buttons=(0, 0, 0)))
+
+
+def icon_frame(page):
+    """Кусок кадра вокруг значка: сам значок и его подложка"""
+    canvas.fill((0, 0, 0))
+    page.paint()
+
+    return pygame.image.tobytes(canvas.subsurface(
+        page.discord_sprite.rect.inflate(24, 24).clip(page.screen.get_rect())), "RGB")
+
+
+# Стоит в углу целиком; с ником — под ним, без ника — у самого края
+for name in ("Игрок", None):
+    page = Menu(canvas, 200, path, name, offline=True)
+    page.build()
+    icon = page.discord_sprite.rect
+    room = pygame.Rect(0, 0, *SIZE)
+    print(f"  ник {name!r}: значок {tuple(icon)}")
+    if not room.contains(icon) or icon.right < SIZE[0] - 30:
+        discord.append(f"ник {name!r}: значок не в правом углу: {tuple(icon)}")
+    if name and icon.top < 50:
+        discord.append(f"значок налез на ник: верх на {icon.top}")
+    if not name and icon.top > 20:
+        discord.append(f"без ника значок висит на {icon.top}, а не у края")
+
+# Наведение: подложка и подсказка про ошибки
+page = show(0)
+calm, calm_hint = icon_frame(page), hint_frame(page)
+move(page, page.discord_sprite.rect.center)
+lit, lit_hint = icon_frame(page), hint_frame(page)
+
+page.hint = BUG_HINT  # та же строка, поставленная прямо, — эталон кадра
+page.discord_lit = False
+wanted_hint = hint_frame(page)
+page.hint = None
+page.discord_lit = True
+
+print(f"  мышь на значке: подложка {'есть' if lit != calm else 'НЕТ'}, подсказка "
+      f"{'про ошибки' if lit_hint == wanted_hint else 'НЕ ТА'}")
+if lit == calm:
+    discord.append("под мышью у значка Discord нет подложки")
+if lit_hint != wanted_hint or lit_hint == calm_hint:
+    discord.append("под мышью внизу не написано, что об ошибках пишут в Discord")
+
+move(page, (5, 300))
+print(f"  увели мышь: {'погасло' if icon_frame(page) == calm else 'ГОРИТ'}")
+if icon_frame(page) != calm or hint_frame(page) != calm_hint:
+    discord.append("мышь ушла со значка, а подложка или подсказка остались")
+
+# Клик открывает Discord
+page = show(0)
+click(page, page.discord_sprite)
+print(f"  клик по значку: {page.outcome!r}")
+if page.outcome != "Discord":
+    discord.append(f"клик по значку вернул {page.outcome!r}")
+
+# Tab: без титула — карусель, Discord, снова карусель; Shift+Tab — обратно
+set_values(statistic, {"title": "not"})
+page = show(0)
+walk = []
+for mod in (0, 0, pygame.KMOD_LSHIFT, pygame.KMOD_LSHIFT):
+    key(page, pygame.K_TAB, mod)
+    walk.append(page.corner)
+print(f"  Tab, Tab, Shift+Tab, Shift+Tab без титула: {walk}")
+if walk != ["discord", None, "discord", None]:
+    discord.append(f"Tab без титула ходит не так: {walk}")
+
+# С титулом — через оба угла
+set_values(statistic, {"title": "1"})
+page = show(0)
+walk = []
+for _ in range(3):
+    key(page, pygame.K_TAB)
+    walk.append(page.corner)
+print(f"  Tab трижды с титулом: {walk}")
+if walk != ["title", "discord", None]:
+    discord.append(f"Tab с титулом ходит не так: {walk}")
+
+# Рамка Tab выглядит как наведение мышью — та же подложка и та же подсказка
+page = show(0)
+key(page, pygame.K_TAB)
+key(page, pygame.K_TAB)
+tabbed, tabbed_hint = icon_frame(page), hint_frame(page)
+print(f"  Discord под Tab: {'как под мышью' if (tabbed, tabbed_hint) == (lit, lit_hint) else 'ИНАЧЕ'}")
+if (tabbed, tabbed_hint) != (lit, lit_hint):
+    discord.append("значок под Tab выглядит не так, как под мышью")
+
+# Enter жмёт значок под рамкой
+key(page, pygame.K_RETURN)
+print(f"  Enter на Discord: {page.outcome!r}")
+if page.outcome != "Discord":
+    discord.append(f"Enter на значке Discord вернул {page.outcome!r}")
+
+page = show(0)
+key(page, pygame.K_TAB)
+key(page, pygame.K_RETURN)
+print(f"  Enter на титуле: {page.outcome!r}")
+if page.outcome != "Titles":
+    discord.append(f"Enter на значке титула вернул {page.outcome!r}")
+
+# Esc на значке — назад на карусель, без вопроса о выходе
+page = show(0)
+key(page, pygame.K_TAB)
+key(page, pygame.K_ESCAPE)
+print(f"  Esc на значке: рамка {page.corner!r}, выход спрошен: {page.quitting}, "
+      f"открыто {page.outcome!r}")
+if page.corner is not None or page.quitting or page.outcome is not None:
+    discord.append("Esc на угловом значке не вернул на карусель")
+
+# Стрелка и мышь тоже возвращают на карусель; Enter после этого — режим в вырезе
+page = show(0)
+key(page, pygame.K_TAB)
+key(page, pygame.K_RIGHT)
+arrow = page.corner
+key(page, pygame.K_TAB)
+move(page, (5, 300))
+mouse = page.corner
+print(f"  после стрелки рамка {arrow!r}, после мыши {mouse!r}")
+if arrow is not None or mouse is not None:
+    discord.append(f"рамка Tab не ушла со значка: после стрелки {arrow!r}, после мыши {mouse!r}")
+
+# Мышь на Discord, Tab увёл рамку на титул — горит один титул, и подсказка
+# не про Discord
+page = show(0)
+move(page, page.discord_sprite.rect.center)
+key(page, pygame.K_TAB)
+print(f"  мышь на Discord, Tab: рамка {page.corner!r}, Discord горит: {page.discord_active()}")
+if page.corner != "title" or page.discord_active():
+    discord.append("мышь на Discord и рамка Tab на титуле подсвечивают оба значка")
+
+set_values(statistic, {"title": "not"})
+problems.extend(discord)
+
 sys.exit(report("карусель меню", problems))

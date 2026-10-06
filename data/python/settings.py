@@ -8,6 +8,7 @@ from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, b
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import AGAIN_WAIT, Screen, tab_step
+from .support import BOOSTY_URL, DISCORD_URL
 from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
 
@@ -1330,11 +1331,11 @@ class About(Screen):
         #: Иконка, куда она ведёт и за какое достижение. Порядок разбора
         #: клика тот же, каким он был ветками.
         self.links = (
-            (self.discord, "https://discord.gg/scu923dpdA", 32),
+            (self.discord, DISCORD_URL, 32),
             (self.vk, "https://vk.ru/aftcis", 32),
             (self.yandex, "https://ya.ru", 32),
             (self.pygame_sprite, "https://github.com/pygame-community/pygame-ce", 32),
-            (self.thank, "https://www.donationalerts.com/r/binko", 31),
+            (self.thank, BOOSTY_URL, 31),
         )
 
         #: В каком порядке их обходят стрелки вбок: как читают — сперва

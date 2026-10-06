@@ -167,7 +167,26 @@ def cover(name, size):
     а лишнее обрезается поровну с двух сторон — так фон всегда выглядит
     самим собой, меняется только то, сколько его видно.
     """
-    return cover_surface(load_image(name), size)
+    return opaque(cover_surface(load_image(name), size))
+
+
+def opaque(surface):
+    """Та же картинка без прозрачности.
+
+    Фоны лежат в PNG с альфой, а smoothscale при обрезке оставлял её
+    251–253 из 255 по всему кадру: каждый кадр фон примешивал к себе
+    полтора процента прошлого, а по правому краю — до трети. На глаз почти не
+    видно, но картинка зависела от того, что было на холсте до неё. Цвет
+    берём как есть, альфу отбрасываем — не смешиваем с чёрным, иначе края
+    потемнеют. Панели с нарочным вырезом сюда не идут: им прозрачность нужна
+    """
+    if pygame.display.get_surface() is not None:
+        return surface.convert()
+
+    # Без окна convert недоступен — переносим цвет напрямую
+    result = pygame.Surface(surface.get_size())
+    pygame.surfarray.blit_array(result, pygame.surfarray.array3d(surface))
+    return result
 
 
 def day_time(theme_value):

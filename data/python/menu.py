@@ -1,23 +1,76 @@
 import os
 
 import pygame
-from cv2 import VideoCapture  # для воспроизведения заставки по кадрам
+from cv2 import CAP_PROP_FPS, VideoCapture  # для воспроизведения заставки по кадрам
 
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover, close_help, \
-    gamepad_connected, help_seen
+    gamepad_connected, help_seen, key_held, buttons_held
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
     draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
     Button, BUTTON_HOVER, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
-    get_sound, play_sound
+    get_sound, play_sound, cover_geometry, day_time
 from .saves import format_xp, get_setting, get_values, extract_files, package, set_values
-from .screen import AGAIN_WAIT, Screen, back_key
+from .screen import AGAIN_WAIT, LONGEST_FRAME, Screen, back_key, tab_step
+from .support import BUG_HINT
 
 #: Высоты, под которые снята заставка
 VIDEO_HEIGHTS = (768, 1080)
+
+#: Частота ролика, если файл её не назвал. Заставка снята под 59,94
+VIDEO_RATE = 60
+
+#: Сколько меню проступает сквозь последний кадр заставки, мс. Раньше меню
+#: вставало на место логотипа разом — единственный резкий переход в игре
+VEIL_TIME = 600
+
+#: Сколько держать Delete на заставке, чтобы сбросить все данные, мс. Дольше,
+#: чем стирание флота Backspace: того не вернуть одним нажатием
+RESET_HOLD = 1500
+
+#: Сколько после сброса держать на экране надпись о нём, мс: ролик мог уже
+#: кончиться, и без этого надпись мелькнула бы и ушла вместе с заставкой
+RESET_SHOWN = 1200
+
+#: Полоса удержания Delete — прямо под надписью ролика «Удерживайте DEL»:
+#: середина по высоте и ширина в долях кадра видео. Надпись лежит в обоих
+#: роликах на 94–96 % высоты и занимает четверть ширины
+RESET_BAR_Y = 0.975
+RESET_BAR_WIDTH = 0.26
+
+#: Нижний край надписи ролика в долях кадра. На очень широком окне кадр
+#: срезан снизу вместе с ней — тогда надпись рисует сама игра
+RESET_HINT_BOTTOM = 0.96
+RESET_HINT_TOP = 0.94
+RESET_HINT = "Удерживайте DEL, чтобы сбросить все данные"
+
+#: На геймпаде то же — удержанием Y. Y в игре и так «стереть»: это Backspace,
+#: и на расстановке удержанный Y стирает флот. Клавиатурный Backspace здесь
+#: не сбрасывает: в ролике сказано про DEL, и случайно задетый Backspace
+#: стирать всё не должен
+RESET_BUTTON = pygame.CONTROLLER_BUTTON_Y
+RESET_HINT_PAD = "Удерживайте DEL или Y, чтобы сбросить все данные"
+
+#: Кегль строки про Y в долях высоты кадра — как у надписи ролика
+RESET_PAD_SIZE = 0.027
+RESET_PAD_LINE = "На геймпаде — удерживайте Y"
+
+RESET_DONE = "Все данные сброшены"
+RESET_FAILED = "Сбросить данные не вышло: перезапусти игру и попробуй снова"
+
+
+def now():
+    """Часы заставки, мс. Отдельно — чтобы проверки могли их подменить"""
+    return pygame.time.get_ticks()
+
+
+def veil_share(left):
+    """Насколько ещё виден кадр заставки: от 1 до 0, плавно с обоих концов"""
+    t = max(0.0, min(1.0, left / VEIL_TIME))
+    return t * t * (3 - 2 * t)
 
 #: Первая строка обоих экранов
 TEXT_TOP = 150
@@ -109,6 +162,15 @@ REMEMBERED_MODES = ("Play", "Play_With_Bot", "Farm")
 #: клавиатуре, как и WASD: по букве в русской раскладке она — «й» и молчала
 QUIT_KEY = pygame.KSCAN_Q
 
+#: Значок Discord в правом верхнем углу: отступ от края и где он стоит, когда
+#: над ним ник (в сборке для GameJolt) и когда ника нет
+DISCORD_MARGIN = 10
+DISCORD_BELOW_NICK = 60
+
+#: Угловые значки, до которых доходит Tab: титул — если надет — и Discord. С
+#: клавиатуры и геймпада до углов прежде было не дойти вовсе
+CORNERS = ("title", "discord")
+
 
 def band_surface(width):
     """Полоса с вырезом посередине"""
@@ -131,6 +193,115 @@ def arrow_offset():
     return travelled if travelled <= ARROW_TRAVEL else 2 * ARROW_TRAVEL - travelled
 
 
+#: Пасхалка: сигнальный фонарь корабля на фоне меню передаёт азбукой Морзе
+#: намёк на 2.0 для телефонов. Не объявление, а загадка — кто заметит и
+#: расшифрует, расскажет в Discord. Передают так и на флоте: ратьером
+SIGNAL_TEXT = "ЖДИ НА ТЕЛЕФОНЕ"
+
+#: Русская азбука — только буквы, что нужны фразе. Проверка сверяет её с
+#: таблицей сама, так что чужая буква тут не пройдёт незамеченной
+MORSE = {"Ж": "...-", "Д": "-..", "И": "..", "Н": "-.", "А": ".-", "Т": "-",
+         "Е": ".", "Л": ".-..", "Ф": "..-.", "О": "---"}
+
+#: Длина точки, мс. Тире — три точки, между знаками буквы — одна, между
+#: буквами — три, между словами — семь. Медленнее, чем у сигнальщиков на
+#: самом деле: разбирать будут на глаз или по записи экрана
+SIGNAL_UNIT = 250
+
+#: Тишина перед каждой передачей, мс. Первая начинается через столько же
+#: после запуска: заставка кончилась, игрок осмотрелся — и огонёк ожил
+SIGNAL_PAUSE = 30000
+
+#: Где фонарь на ночной фотографии меню, в пикселях исходника 1920×1080: у
+#: рубки корабля «97» он горит на самом снимке. Передача идёт только на
+#: ночной теме — так решил Роман; на дневном фото тот же корабль стоит на том
+#: же месте, но фонарь там молчит
+SIGNAL_SOURCE = (1920, 1080)
+SIGNAL_SPOT = (1337, 631)
+SIGNAL_LAMP = (13, 9)
+
+#: Ореол вспышки в пикселях исходника: сам фонарь на экране — пять пикселей
+#: в высоту, и без ореола вспышку не заметить
+SIGNAL_GLOW = 30
+
+#: Чем закрывать горящий на ночном фото фонарь, пока он погашен: цвет рубки
+#: вокруг (замерен по снимку) и размер в пикселях исходника — со свечением
+#: вокруг фонаря, иначе от погашенного оставалась жёлтая кайма
+SIGNAL_DARK = (24, 52, 68)
+SIGNAL_COVER = (30, 24)
+
+#: За сколько вспышка разгорается и гаснет, мс. Лампа, а не затвор: щелчок
+#: за кадр бил по глазам — с тёмного на белый больше двухсот единиц яркости
+#: за кадр при обычных для игры шестидесяти. Меньше ~145 мс не уложиться:
+#: ночью вспышка разом снимает заплатку и зажигает огонь, и перепад круче.
+#: Точка всё равно читается — до следующего знака она успевает погаснуть
+SIGNAL_RISE = 160
+
+#: Темнота перед первым знаком и после последнего, мс, и за сколько в ней
+#: ночной огонь с фото гаснет и загорается снова. Без неё жёлтый фонарь
+#: чернел разом, и первая точка сливалась с этим затуханием
+SIGNAL_LEAD = 700
+SIGNAL_FADE = 400
+
+
+def morse_flashes(text):
+    """Вспышки фразы: (начало, конец) в мс от начала передачи, и её длина —
+    вместе с темнотой до первого знака и после последнего"""
+    flashes, at = [], SIGNAL_LEAD
+    for w, word in enumerate(text.split()):
+        if w:
+            at += 7 * SIGNAL_UNIT  # между словами; паузы между буквами тут нет
+        for i, letter in enumerate(word):
+            if i:
+                at += 3 * SIGNAL_UNIT
+            for j, mark in enumerate(MORSE[letter]):
+                if j:
+                    at += SIGNAL_UNIT
+                length = SIGNAL_UNIT * (1 if mark == "." else 3)
+                flashes.append((at, at + length))
+                at += length
+
+    return flashes, at + SIGNAL_LEAD
+
+
+SIGNAL_FLASHES, SIGNAL_LENGTH = morse_flashes(SIGNAL_TEXT)
+
+
+def ramp(share):
+    """Плавный переход от 0 к 1 — без рывков на обоих концах"""
+    share = max(0.0, min(1.0, share))
+    return share * share * (3 - 2 * share)
+
+
+def signal_state(ticks=None):
+    """Что делает фонарь сейчас: None — передачи нет, фото как есть; иначе
+    (присутствие, свет), оба от 0 до 1. Присутствие — насколько передача
+    перекрыла фото: в начале и в конце она входит и уходит плавно. Свет —
+    насколько разгорелась вспышка.
+
+    Время — от запуска игры, а не от открытия меню: меню собирают заново
+    после каждого режима, и передача начиналась бы сначала всякий раз"""
+    if not moving():
+        return None  # анимации выключены — фонарь молчит
+
+    ticks = pygame.time.get_ticks() if ticks is None else ticks
+    phase = ticks % (SIGNAL_PAUSE + SIGNAL_LENGTH) - SIGNAL_PAUSE
+    if phase < 0:
+        return None
+
+    presence = ramp(min(phase, SIGNAL_LENGTH - phase) / SIGNAL_FADE)
+
+    light = 0.0
+    for start, end in SIGNAL_FLASHES:
+        if start <= phase < end + SIGNAL_RISE:
+            # Разгорается от начала знака, гаснет от его конца
+            light = ramp((phase - start) / SIGNAL_RISE) if phase < end \
+                else 1 - ramp((phase - end) / SIGNAL_RISE)
+            break
+
+    return presence, light
+
+
 class Menu(Screen):
     """Главное меню"""
 
@@ -140,6 +311,7 @@ class Menu(Screen):
                  ("Enter", "открыть режим"),
                  ("1–8", "встать на режим по номеру"),
                  ("Клик по соседней кнопке", "подвести её в вырез"),
+                 ("Tab, Shift+Tab", "значки в углах: титул и Discord"),
                  ("Esc дважды", "выйти из игры"),
                  ("Q", "выйти из игры сразу"))
 
@@ -189,8 +361,22 @@ class Menu(Screen):
         #: Насколько разгорелась подсветка каждой стрелки
         self.glow = Glow()
 
-        #: Стоит ли мышь на значке надетого титула
+        #: Стоит ли мышь на значке надетого титула — и на значке Discord
         self.title_lit = False
+        self.discord_lit = False
+
+        #: Угловой значок, на котором стоит рамка Tab; None — рамка на карусели
+        self.corner = None
+
+        #: Последний кадр заставки, сквозь который проступает меню, и сколько
+        #: ему ещё таять, мс. veil_fresh — первый кадр меню: его время мерено
+        #: от создания меню, то есть вместе с заставкой, и в таяние не идёт
+        self.veil = None
+        self.veil_left = 0
+        self.veil_fresh = False
+
+        #: Сбросили ли на заставке данные: None — нет, False — не вышло
+        self.wiped = None
 
         super().__init__(screen, fps)
         # Ролик снят под 768 и 1080; для высоты, под которую его не снимали,
@@ -206,44 +392,173 @@ class Menu(Screen):
         self.offline = offline
 
     def screensaver(self):
-        """Заставка"""
-        # воспроизводим видео, в соответствии разрешения
+        """Заставка. Вернуть её последний кадр — сквозь него проступит меню;
+        None — заставки не было.
+
+        Кадр ролика берём по прошедшему времени, а не по кадру игры. Раньше
+        на каждый кадр игры шёл кадр видео, и ролик под 60 кадров в секунду
+        при 30 в настройках тянулся вдвое дольше звука, а при 120 кончался
+        вдвое раньше и обрывал звук на главном ударе.
+
+        Delete, удержанный полторы секунды, сбрасывает все данные — так и
+        написано в самом ролике; на геймпаде то же делает Y. Раньше
+        сбрасывало первое же нажатие Delete, молча, а с геймпада — ничто.
+        Пока Delete держат, заставка не кончается: иначе удержание, начатое
+        под конец ролика, оборвалось бы на полпути
+        """
         cap = VideoCapture(self.path_screensaver)
 
-        # т.к видео воспроизводится без звука, мы его добавим вручную
+        # Ролик без звука: звук идёт отдельным файлом
         s = get_sound(self.sound_screensaver)
 
         running, img = cap.read()  # running — кадры остались? img — изображение
         if not running:
-            return  # файла заставки нет — сразу в меню, а не падать на кадре
+            return None  # файла заставки нет — сразу в меню, а не падать на кадре
 
         shape = img.shape[1::-1]
+        rate = cap.get(CAP_PROP_FPS) or VIDEO_RATE
         clock = pygame.time.Clock()
-        s.play()  # воспроизводим звук
+        s.play()
 
-        while running:
+        start, shown = now(), 0  # shown — номер кадра ролика в img
+        held, since = 0, 0  # удержание Delete и время после сброса, мс
+
+        while True:
             clock.tick(self.fps)
-            running, img = cap.read()
+            passed = min(clock.get_time(), LONGEST_FRAME)
+
+            # Кадры, которые за этот кадр игры уже прошли, пропускаем не
+            # разбирая: на 30 кадрах в секунду их по два на каждый
+            due = int((now() - start) * rate / 1000)
+            while running and shown < due:
+                if shown + 1 < due:
+                    running = cap.grab()
+                else:
+                    running, fresh = cap.read()
+                    if running:
+                        img = fresh
+                if running:
+                    shown += 1
+
             for event in get_events():
                 if event.type == pygame.QUIT:
                     terminate()
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_DELETE:
-                    extract_files(package(), self.path, a=True)
 
             # Подсказку по клавишам заставка не рисует: открытая F1 или Start,
             # она вылезла бы в меню, едва заставка кончится
             close_help()
 
-            if img is not None:
-                # Кадр занимает экран целиком: видео снято под 16:9, и на
-                # окне другой ширины его иначе окружали бы поля
-                draw_cover(self.screen, pygame.image.frombuffer(img.tobytes(), shape, "BGR"),
-                           design_size())
+            if self.wiped is None:
+                pressed = key_held(pygame.K_DELETE) or buttons_held([RESET_BUTTON])
+                held = held + passed if pressed else 0
+                if held >= RESET_HOLD:
+                    self.wiped = self.reset_data()
+            else:
+                since += passed
+
+            # Кадр занимает экран целиком: видео снято под 16:9, и на окне
+            # другой ширины его иначе окружали бы поля
+            draw_cover(self.screen, pygame.image.frombuffer(img.tobytes(), shape, "BGR"),
+                       design_size())
+            self.draw_reset(shape, held)
 
             # Рисуем на холст, а показывает его present. С display.update
             # заставка уходила в никуда: окно оставалось чёрным.
             present()
-        s.stop()
+
+            holding = self.wiped is None and held
+            telling = self.wiped is not None and since < RESET_SHOWN
+            if not running and not holding and not telling:
+                break
+
+        # Звук не обрываем: гаснет вместе с кадром заставки
+        s.fadeout(VEIL_TIME)
+
+        # Только видимую часть: холст заведён под самое широкое окно, и
+        # копия целиком не совпала бы с меню по размеру
+        return self.screen.subsurface(pygame.Rect((0, 0), design_size())).copy()
+
+    def reset_data(self):
+        """Сбросить все данные — сохранение, настройки, достижения. Удалось ли.
+
+        Файл может держать открытым вход в GameJolt, который идёт рядом
+        отдельным потоком, — тогда Windows его не отдаст. Падать из-за этого
+        незачем: говорим, что не вышло
+        """
+        try:
+            extract_files(package(), self.path, a=True)
+        except OSError:
+            return False
+
+        play_sound(self.enter)
+        return True
+
+    def draw_reset(self, shape, held):
+        """Полоса удержания Delete под надписью ролика; после сброса — итог.
+
+        Место считаем так же, как draw_cover кладёт кадр: надпись в ролике
+        едет вместе с ним. На очень широком окне кадр срезан сверху и снизу
+        вместе с надписью — тогда пишем её сами, а полоса упирается в нижний
+        край, а не уходит за него. Пока Delete не трогали, полосы нет.
+
+        Размер — нынешнего окна, а не меню: окно меняют и посреди заставки,
+        мышью или F11, а меню узнаёт об этом, только открывшись
+        """
+        width, height = design_size()
+        scale = max(width / shape[0], height / shape[1])
+        top = (height - shape[1] * scale) / 2
+
+        # Толщина и отступы — от высоты холста, как вся вёрстка; от кадра
+        # ролика зависят только место и ширина: полоса лежит под его надписью
+        unit = height / 768
+        bar = pygame.Rect(0, 0, round(shape[0] * scale * RESET_BAR_WIDTH),
+                          max(3, round(4 * unit)))
+        bar.center = (width // 2, min(round(top + shape[1] * scale * RESET_BAR_Y),
+                                      height - 2 * bar.height))
+
+        # Надпись ролика знает только про DEL. С геймпадом говорим и про Y:
+        # над ней отдельной строкой, а если её срезало — в своей надписи.
+        # После сброса строка уходит — на её месте итог
+        pad = gamepad_connected()
+        if top + shape[1] * scale * RESET_HINT_BOTTOM > height:
+            blit_text(self.screen, get_font(custom_font(2), 25),
+                      RESET_HINT_PAD if pad else RESET_HINT,
+                      (width // 2, bar.top - 4), anchor="midbottom")
+        elif pad and self.wiped is None:
+            # Тем же кеглем, что надпись ролика: она вписана в кадр и растёт
+            # вместе с ним, поэтому и кегль — в долях высоты кадра, а не холста
+            blit_text(self.screen,
+                      get_font(custom_font(2), round(RESET_PAD_SIZE * shape[1] * scale)),
+                      RESET_PAD_LINE,
+                      (width // 2, round(top + shape[1] * scale * RESET_HINT_TOP
+                                         - 8 * unit)), anchor="midbottom")
+
+        if not held and self.wiped is None:
+            return
+
+        share = 1 if self.wiped else min(1, held / RESET_HOLD)
+        pygame.draw.rect(self.screen, (70, 70, 70), bar)
+        pygame.draw.rect(self.screen, (255, 255, 255),
+                         (bar.left, bar.top, round(bar.width * share), bar.height))
+
+        if self.wiped is not None:
+            blit_text(self.screen, get_font(custom_font(2), 25),
+                      RESET_DONE if self.wiped else RESET_FAILED,
+                      (width // 2, bar.top - round(50 * unit)), anchor="midbottom")
+
+    def show_through(self, frame):
+        """Проступить сквозь этот кадр заставки. Без анимаций — сразу"""
+        if frame is None or not moving():
+            return
+
+        self.veil = frame
+        self.veil_left = VEIL_TIME
+        self.veil_fresh = True
+
+    def close(self, outcome=None):
+        """Уходя в режим, кадр заставки бросаем: вернувшись, его не дотаивать"""
+        self.veil = None
+        super().close(outcome)
 
     #: Крестика нет: из меню выходят в игру или из игры
     close_colour = None
@@ -251,7 +566,9 @@ class Menu(Screen):
 
     def build(self):
         """Всё, что привязано к краям холста, плюс сама карусель кнопок"""
-        self.fon = add_fon(get_values(self.path_config, "theme")[0], self.size)
+        theme = get_values(self.path_config, "theme")[0]
+        self.fon = add_fon(theme, self.size)
+        self.build_signal(day_time(theme))
 
         if int(get_values(self.path_statistic, "mission")[0]) > 1:
             bot, farm = "Play_With_Bot", "Farm"
@@ -279,6 +596,11 @@ class Menu(Screen):
         self.frame.topleft = (self.size[0] / 2 - CAROUSEL_WIDTH / 2, band_y)
         if self.title_sprite is not None:
             put_sprite(self.title_sprite, self.size[0] - 100, self.size[1] - 100)
+
+        # Discord — в правом верхнем углу; есть ник — под ним
+        put_sprite(self.discord_sprite,
+                   self.size[0] - self.discord_sprite.rect.width - DISCORD_MARGIN,
+                   DISCORD_BELOW_NICK if self.nickname else DISCORD_MARGIN)
 
         self.base = tuned(self.size[1], 250, 350)
 
@@ -341,6 +663,10 @@ class Menu(Screen):
             self.title_sprite = pygame.sprite.Sprite()
             create_sprite(self.title_sprite, picture, 0, 0, self.sprites)
 
+        # Значок Discord — тот же, что у «Разработчиков»: туда пишут об ошибках
+        self.discord_sprite = pygame.sprite.Sprite()
+        create_sprite(self.discord_sprite, "discord.png", 0, 0, self.sprites)
+
         #: Карусель едет к позиции выбранной кнопки; x — где она сейчас
         #: Где карусель стоит сейчас — в кнопках, дробным. Догоняет self.n
         #: тем же переездом, каким едут списки и текст: своя скорость у неё
@@ -376,6 +702,16 @@ class Menu(Screen):
         # Не дождались второго Esc — подсказка уходит, на её место
         # возвращается прежняя
         self.quitting = max(0, self.quitting - passed)
+
+        # Кадр заставки тает. Окно сменило размер — бросаем его: растянутый
+        # заново, он бы дёрнулся, а дотаивать ему считанные доли секунды
+        if self.veil is not None:
+            if self.veil_fresh:
+                self.veil_fresh = False
+            else:
+                self.veil_left -= passed
+            if self.veil_left <= 0 or self.veil.get_size() != tuple(self.size):
+                self.veil = None
 
         # Путь считаем от времени, а не от числа кадров: по 150 пикселей за
         # кадр карусель на 120 кадрах приезжала вчетверо быстрее, чем на 30
@@ -460,6 +796,19 @@ class Menu(Screen):
         self.sound.play()
         self.n = index
 
+    def step_corner(self, step):
+        """Tab — перевести рамку с карусели на угловые значки и обратно по
+        кругу, Shift+Tab — в обратную сторону. Титул — только если надет"""
+        stops = [None] + [corner for corner in CORNERS
+                          if corner != "title" or self.title_sprite is not None]
+        self.corner = stops[(stops.index(self.corner) + step) % len(stops)]
+        self.sound.play()
+
+        # Клавиатура забирает подсветку у мыши: иначе мышь, оставленная на
+        # Discord, держала бы его подсвеченным рядом с рамкой на титуле, и
+        # подсказка внизу говорила бы не о том значке, что выбран
+        self.title_lit = self.discord_lit = False
+
     def picked(self):
         """Открыт ли режим, стоящий в вырезе: закрытый не нажимается"""
         return not (self.n < len(self.actions) and self.actions[self.n] is None)
@@ -509,6 +858,9 @@ class Menu(Screen):
                             event, self.title_sprite, sound=self.sound):
                         self.close("Titles")
 
+                    elif self.clicked(event, self.discord_sprite, sound=self.sound):
+                        self.close("Discord")
+
                     elif self.clicked(event, self.frame,
                                       sound=self.enter if self.picked() else None):
                         self.choose(sound=False)
@@ -536,8 +888,27 @@ class Menu(Screen):
 
                 self.title_lit = self.title_sprite is not None and bool(
                     self.title_sprite.rect.collidepoint(event.pos))
+                self.discord_lit = bool(self.discord_sprite.rect.collidepoint(event.pos))
+
+                # Мышь взялась за дело — рамка Tab уходит: подсветка за раз одна
+                self.corner = None
+
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
+                self.step_corner(tab_step(event))
+
+            elif event.type == pygame.KEYDOWN and self.corner is not None \
+                    and event.key in (pygame.K_RETURN, pygame.K_ESCAPE):
+                # Рамка на угловом значке: Enter его нажимает, Esc возвращает
+                # рамку на карусель, а не начинает выход из игры
+                self.sound.play()
+                corner, self.corner = self.corner, None
+                if event.key == pygame.K_RETURN:
+                    self.close("Titles" if corner == "title" else "Discord")
 
             elif event.type == pygame.KEYDOWN:
+                # Любая другая клавиша — снова карусель
+                self.corner = None
+
                 if event.key == pygame.K_LEFT:
                     if self.able(-1):
                         self.sound.play()
@@ -566,6 +937,7 @@ class Menu(Screen):
     def paint(self):
         """Меню"""
         self.screen.blit(self.fon, (0, 0))
+        self.draw_signal(signal_state())
 
         # Карусель едет под полосой и видна только в её вырезе, поэтому
         # рисуется до неё; рамка выреза — поверх всего
@@ -573,9 +945,14 @@ class Menu(Screen):
             button.paint(self.screen)
 
         # Значок надетого титула нажимается и ведёт на экран титулов, но по
-        # самой картинке это никак не читается — под указателем даём подложку
-        if self.title_lit and self.title_sprite is not None:
+        # самой картинке это никак не читается — под указателем даём подложку.
+        # Та же подложка — под значком Discord и под рамкой Tab: выбор с
+        # клавиатуры в игре везде выглядит как наведение мышью
+        if self.title_sprite is not None and (self.title_lit or self.corner == "title"):
             draw_panel(self.screen, self.title_sprite.rect.inflate(TITLE_PAD, TITLE_PAD),
+                       TITLE_HOVER, radius=TITLE_RADIUS)
+        if self.discord_active():
+            draw_panel(self.screen, self.discord_sprite.rect.inflate(TITLE_PAD, TITLE_PAD),
                        TITLE_HOVER, radius=TITLE_RADIUS)
 
         self.sprites.draw(self.screen)
@@ -598,7 +975,9 @@ class Menu(Screen):
             blit_text(self.screen, get_font(custom_font(j[5]), j[4]), j[0],
                       (j[2], j[3]), j[1])
 
-        hint = QUIT_HINT.format(back_key()) if self.quitting else self.hint
+        # На значке Discord — зачем он: писать нам об ошибках
+        hint = QUIT_HINT.format(back_key()) if self.quitting \
+            else BUG_HINT if self.discord_active() else self.hint
 
         # Сказать больше нечего — говорим, что есть подсказка по клавишам,
         # пока её ни разу не открывали. Спрашиваем в отрисовке, а не при
@@ -611,6 +990,83 @@ class Menu(Screen):
         if self.nickname:
             blit_text(self.screen, get_font(self.font_1, 50), self.nickname,
                       (self.size[0], 0), anchor="topright")
+
+        # Поверх всего — тающий кадр заставки: меню проступает сквозь него
+        if self.veil is not None:
+            self.veil.set_alpha(round(255 * veil_share(self.veil_left)))
+            self.screen.blit(self.veil, (0, 0))
+
+    def build_signal(self, daylight):
+        """Где на экране сигнальный фонарь и чем его рисовать.
+
+        Место считаем так же, как фон ложится на холст, — cover_geometry:
+        фотографию обрезают по-разному на разной ширине окна, и фонарь едет
+        вместе с ней
+        """
+        scale, left, top = cover_geometry(SIGNAL_SOURCE, self.size)
+        self.signal_spot = (round(SIGNAL_SPOT[0] * scale) - left,
+                            round(SIGNAL_SPOT[1] * scale) - top)
+
+        lamp = pygame.Rect(0, 0, max(3, round(SIGNAL_LAMP[0] * scale)),
+                           max(2, round(SIGNAL_LAMP[1] * scale)))
+        lamp.center = self.signal_spot
+        self.signal_lamp = lamp
+
+        # Сам огонь — отдельной картинкой, чтобы разгораться прозрачностью
+        core = pygame.Surface(lamp.size, pygame.SRCALPHA)
+        pygame.draw.ellipse(core, (255, 250, 225), core.get_rect())
+        self.signal_core = core
+
+        # Фонарь передаёт только на ночном фоне. Там он горит на самом
+        # снимке, и между вспышками его гасим: иначе тире не отличить от паузы
+        self.signal_night = not daylight
+
+        # Заплатка с мягким краем: сплошная внутри, к краю тает. С резким
+        # краем на большом экране было видно пятно, а не погасший фонарь
+        width, height = (max(4, round(side * scale)) for side in SIGNAL_COVER)
+        patch = pygame.Surface((width, height), pygame.SRCALPHA)
+        steps = max(2, min(width, height) // 3)
+        for step in range(steps):
+            share = step / steps  # 0 — внешний обвод, ближе к 1 — середина
+            inset = pygame.Rect(0, 0, width, height).inflate(
+                -round(width * share * 0.6), -round(height * share * 0.6))
+            pygame.draw.ellipse(patch, (*SIGNAL_DARK, round(255 * min(1, 0.35 + share * 1.6))),
+                                inset)
+        self.signal_cover = patch
+
+        # Ореол — от прозрачного к тёплому белому; собираем раз на размер
+        radius = max(6, round(SIGNAL_GLOW * scale))
+        glow = pygame.Surface((2 * radius, 2 * radius), pygame.SRCALPHA)
+        for r in range(radius, 0, -1):
+            share = 1 - r / radius
+            pygame.draw.circle(glow, (255, 236, 170, round(200 * share ** 2)),
+                               (radius, radius), r)
+        self.signal_glow = glow
+
+    def draw_signal(self, state):
+        """Фонарь в этот миг: None — как на фото; иначе (присутствие, свет)
+        из signal_state. Днём — всегда как на фото"""
+        if state is None or not self.signal_night:
+            return
+
+        presence, light = state
+
+        # Огонь с фото гаснет, пока передача идёт и вспышки нет
+        self.signal_cover.set_alpha(round(255 * presence * (1 - light)))
+        self.screen.blit(self.signal_cover,
+                         self.signal_cover.get_rect(center=self.signal_spot))
+
+        if light > 0:
+            alpha = round(255 * light)
+            self.signal_glow.set_alpha(alpha)
+            self.signal_core.set_alpha(alpha)
+            self.screen.blit(self.signal_glow,
+                             self.signal_glow.get_rect(center=self.signal_spot))
+            self.screen.blit(self.signal_core, self.signal_lamp)
+
+    def discord_active(self):
+        """Стоит ли на значке Discord мышь или рамка Tab"""
+        return self.discord_lit or self.corner == "discord"
 
     def set_n(self, n):
         """Поставить элемент"""

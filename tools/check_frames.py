@@ -499,4 +499,31 @@ if len(drawing._arrow_glyphs) > drawing.ARROW_CACHE:
     problems.append(f"кэш стрелок разросся до {len(drawing._arrow_glyphs)} "
                     f"при крае {drawing.ARROW_CACHE}")
 
+# --- фоны непрозрачны ---------------------------------------------------------
+
+# Фоны лежат в PNG с альфой, и после обрезки smoothscale оставлял её 251–253
+# из 255 по всему кадру, а по правому краю — около 200. Каждый кадр фон
+# примешивал к себе прошлый: картинка зависела от того, что было на холсте до
+# неё. Кладём фон на два разных холста — выйти должно одно и то же
+print()
+print("=== фоны непрозрачны ===")
+
+from data.python.assets import cover  # noqa: E402
+
+for number in range(1, 7):
+    for size in ((1366, 768), (1920, 1080), (2560, 1080)):
+        fon = cover(f"fon_{number}.png", size)
+        shots = []
+        for under in ((0, 0, 0), (255, 0, 255)):
+            sheet = pygame.Surface(size)
+            sheet.fill(under)
+            sheet.blit(fon, (0, 0))
+            shots.append(pygame.image.tobytes(sheet, "RGB"))
+        see_through = bool(fon.get_flags() & pygame.SRCALPHA) or shots[0] != shots[1]
+        if see_through:
+            problems.append(f"fon_{number} на {size[0]}x{size[1]} просвечивает")
+
+print(f"  fon_1…fon_6 на трёх размерах: "
+      f"{'все непрозрачны' if not any('просвечивает' in one for one in problems) else 'ЕСТЬ ПРОЗРАЧНЫЕ'}")
+
 sys.exit(report("холостой кадр", problems))

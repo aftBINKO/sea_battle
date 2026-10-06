@@ -42,6 +42,12 @@ built = []
 #: Сами меню: по ним видно, перенеслось ли место карусели на новое
 menus = []
 
+#: Кадр заставки, с которым открывали каждое показанное меню, по порядку
+opened = []
+
+#: Последний кадр подменной заставки
+SPLASH_FRAME = "кадр заставки"
+
 
 class Stub:
     """Подменённый экран: отмечается в журнале и отвечает по сценарию"""
@@ -83,8 +89,23 @@ class FakeMenu(Stub):
         menus.append(self)
         super().__init__(*args, **kwargs)
 
+    #: Данные на заставке не сбрасывали
+    wiped = None
+
+    #: Кадр заставки, сквозь который меню проступает; None — встаёт разом
+    veiled = None
+
     def screensaver(self):
         self.saw_screensaver = True
+        return SPLASH_FRAME
+
+    def show_through(self, frame):
+        self.veiled = frame
+
+    def menu(self, *args, **kwargs):
+        # Какое меню показали и с каким кадром — то, что видит игрок
+        opened.append(self.veiled)
+        return super().menu(*args, **kwargs)
 
     def get_n(self):
         return self.n
@@ -181,6 +202,7 @@ run.Achievements, run.Titles = FakeAchievements, FakeTitles
 run.Statistic, run.Instruction = FakeStatistic, FakeInstruction
 run.Play, run.PlayWithBot = FakePlay, FakeBattle
 run.create_window, run.terminate = new_window, stop
+run.open_discord = lambda: seen.append("discord")  # браузер стенд и так не откроет
 
 windows = [canvas]
 
@@ -245,6 +267,10 @@ SCENARIOS = (
     ("достижение за обучение выдаётся до открытия экрана",
      {"меню": ["Instruction"], "обучение": [None]},
      ["меню", "награда 33", "обучение", "пересчёт", "меню"]),
+
+    ("значок Discord открывает сервер, даёт достижение и оставляет в меню",
+     {"меню": ["Discord"]},
+     ["меню", "награда 32", "discord", "пересчёт", "меню"]),
 
     ("бой с ботом идёт прямо из меню",
      {"меню": ["Play_With_Bot"]},
@@ -444,6 +470,53 @@ shown = sum(1 for screen in menus if screen.saw_screensaver)
 print(f"  заставку показали {shown} раз на {len(menus)} меню")
 if shown != 1 or not menus[0].saw_screensaver:
     problems.append(f"заставку показали {shown} раз")
+
+# Сквозь кадр заставки проступает то меню, которое показали, — и только на
+# первом круге. Кадр сперва отдавали меню, собранному в run(), а цикл на
+# каждом круге строит своё: показанное меню кадра не получало, и переход
+# выходил мгновенным. Проверка тогда смотрела, что кадр отдали, а не кому
+menus.clear()
+opened.clear()
+answers.update({"меню": ["Statistic"], "статистика": [None]})
+try:
+    run.run()
+except (Done, Quit):
+    pass
+
+print(f"  кадр заставки у показанных меню по кругам: {opened}")
+if opened[:1] != [SPLASH_FRAME]:
+    problems.append(f"первое показанное меню открылось без кадра заставки: {opened[:1]}")
+if len(opened) < 2 or any(frame is not None for frame in opened[1:]):
+    problems.append(f"кадр заставки всплывает и на следующих кругах: {opened}")
+
+
+# Сбросили данные на заставке — меню собирают заново: прежнее прочитало
+# сохранение до сброса и встало бы на запомненный режим, которого уже нет.
+# Место карусели цикл берёт у нового
+class WipingMenu(FakeMenu):
+    def screensaver(self):
+        self.wiped = True
+        self.n = 1  # запомненный режим, который сброс снова закрыл
+        return super().screensaver()
+
+
+run.Menu = WipingMenu
+menus.clear()
+opened.clear()
+answers.clear()
+try:
+    run.run()
+except (Done, Quit):
+    pass
+run.Menu = FakeMenu
+
+shown = menus[-1]
+print(f"  сброс на заставке: меню собрано {len(menus)} раз, показанное стоит на "
+      f"{shown.n}, кадр заставки {opened}")
+if shown.n != 0:
+    problems.append(f"после сброса на заставке меню встало на прежний режим {shown.n}")
+if opened != [SPLASH_FRAME]:
+    problems.append(f"после сброса меню открылось без кадра заставки: {opened}")
 
 # Настройка анимаций доезжает до draw и при запуске, а не только по
 # «Применить»: выключив её, игрок закрывает игру, и открыться она обязана

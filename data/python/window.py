@@ -400,7 +400,15 @@ def key_held(key):
         if key in sides and _stick.get(axis, 0) == (-1 if key == sides[0] else 1):
             return True
 
-    buttons = [button for button, (one, _mod) in GAMEPAD.items() if one == key]
+    return buttons_held([button for button, (one, _mod) in GAMEPAD.items() if one == key])
+
+
+def buttons_held(buttons):
+    """Держат ли какую-нибудь из этих кнопок на каком-нибудь геймпаде.
+
+    Отдельно от key_held — для мест, где кнопка геймпада значит не то же,
+    что её клавиша: на заставке Y сбрасывает данные, а Backspace — нет
+    """
     for pad in list(_gamepads.values()):
         try:
             if any(pad.get_button(button) for button in buttons):

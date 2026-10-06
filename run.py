@@ -4,6 +4,8 @@ import ctypes.wintypes
 import pygame
 import os
 
+import sys
+
 from datetime import datetime
 from functools import partial
 from sys import exit
@@ -34,6 +36,7 @@ from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_setting, get_values, \
     set_statistic, set_values, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
 from data.python.achievements import Achievements, Titles, on_recount, set_player
+from data.python.support import open_discord, remember_place, report_crash
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
 from data.python.play import Play, PlayWithBot
@@ -94,7 +97,7 @@ def count_progress(path, award, trophy=None):
                   key="completed_achievements", add=False)
 
 
-def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
+def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, splash=None):
     """Главный цикл: открывает экран по ответу меню и возвращается в меню.
 
     Вынесен из `run()` отдельной функцией, чтобы стенд мог провести по нему
@@ -107,6 +110,11 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
     `nickname` — не строка, а вопрос: вход в GameJolt может состояться и
     посреди игры, если сети при запуске не было. Спроси мы имя один раз, в
     бою так и осталось бы «Игрок», пока игру не перезапустят.
+
+    `splash` — последний кадр заставки: сквозь него проступает меню первого
+    круга. Отдаём его здесь, а не меню, пришедшему из `run()`: цикл каждый
+    круг строит меню заново, и кадр, отданный прежнему, пропадал вместе с
+    ним — меню вставало разом.
     """
     path_config = os.path.join(path, "config.json")
     path_statistic = os.path.join(path, "statistic.json")
@@ -118,6 +126,9 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname):
         menu, settings, achievements = make_menu(screen, fps), Settings(
             screen, fps, path), Achievements(screen, fps, path)
         menu.set_n(x)  # и вставим обратно
+
+        menu.show_through(splash)
+        splash = None  # заставка одна на запуск
 
         result = menu.menu()  # меню
 
@@ -222,6 +233,11 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
                 if titles.menu() is None:
                     break
 
+        elif result == "Discord":
+            # То же достижение, что за ссылку в «Разработчиках»: ссылка одна
+            award(1, 32, True)
+            open_discord()
+
         recount()
 
 
@@ -236,6 +252,9 @@ def run():
     # достижения у них разные, и одно сохранение на двоих не годится
     if gamejolt:
         path = gamejolt.save_directory(path)
+
+    # Упадёт игра — журнал ляжет рядом с сохранением
+    remember_place(path)
 
     """Основные переменные"""
     archive, cfg, ach, stat = package(), \
@@ -357,7 +376,13 @@ def run():
 
     pygame.mouse.set_visible(False)  # погашаем мышь
 
-    menu.screensaver()  # заставка
+    last_frame = menu.screensaver()
+
+    # На заставке сбросили данные — меню собираем заново: прежнее успело
+    # прочитать сохранение и встало бы на запомненный режим, которого уже нет.
+    # Главный цикл берёт у него место карусели для своего первого меню
+    if menu.wiped:
+        menu = main_menu(screen, fps)
 
     # Заставка кончилась — даём входу немного времени доехать, чтобы ник
     # появился сразу. Ждём с запасом: своё время ожидания у запроса уже есть,
@@ -405,8 +430,16 @@ def run():
     on_achievements(show_achievements)
     award(1, 1, True)  # достижение за вход в игру
 
-    main_loop(screen, fps, path, menu, main_menu, award, recount, nickname)
+    # Меню не встаёт на место заставки разом, а проступает сквозь её кадр
+    main_loop(screen, fps, path, menu, main_menu, award, recount, nickname,
+              splash=last_frame)
 
 
 if __name__ == "__main__":
-    exit(run())
+    # Упала — журнал в файл и окно с тем, куда писать. Выход и закрытие
+    # окна — SystemExit — не падения: их пропускаем как есть
+    try:
+        exit(run())
+    except Exception:
+        report_crash(*sys.exc_info())
+        exit(1)
