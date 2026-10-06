@@ -1,2 +1,2 @@
-opencv-python>=4.5.5.64
-pygame-ce>=2.5.2
+opencv-python>=5.0.0.93
+pygame-ce>=2.5.8
