@@ -421,6 +421,35 @@ def heart_glyph(colour, size=HEART_SIZE):
     return _heart_glyphs[key]
 
 
+#: Стрелка «скачать» — над лотком, в долях своей клетки: стержень, остриё и
+#: лоток с бортиками. Рисуется крупно и сжимается, как сердце: края мягкие
+DOWNLOAD_PARTS = {
+    "shaft": (0.41, 0.04, 0.18, 0.44),
+    "head": ((0.16, 0.40), (0.84, 0.40), (0.50, 0.74)),
+    "tray": ((0.06, 0.84, 0.88, 0.12), (0.06, 0.62, 0.13, 0.34), (0.81, 0.62, 0.13, 0.34)),
+}
+_download_glyphs = {}
+
+
+def download_glyph(colour, size=HEART_SIZE[0]):
+    """Стрелка вниз над лотком — «скачать». Для кнопки и значка новой версии"""
+    key = (tuple(colour), size)
+    if key not in _download_glyphs:
+        side = size * HEART_SCALE
+        sheet = pygame.Surface((side, side), pygame.SRCALPHA)
+
+        x, y, width, height = DOWNLOAD_PARTS["shaft"]
+        pygame.draw.rect(sheet, colour, (x * side, y * side, width * side, height * side))
+        pygame.draw.polygon(sheet, colour, [(px * side, py * side)
+                                            for px, py in DOWNLOAD_PARTS["head"]])
+        for x, y, width, height in DOWNLOAD_PARTS["tray"]:
+            pygame.draw.rect(sheet, colour, (x * side, y * side, width * side, height * side))
+
+        _download_glyphs[key] = pygame.transform.smoothscale(sheet, (size, size))
+
+    return _download_glyphs[key]
+
+
 def arrow_glyph(direction, colour, vertical=False, size=ARROW_SIZE, edge=ARROW_EDGE,
                 shape=None):
     """Галочка с обводкой и мягкими краями — остриём в сторону direction.

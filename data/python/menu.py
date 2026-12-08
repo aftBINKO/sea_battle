@@ -6,7 +6,7 @@ from cv2 import CAP_PROP_FPS, VideoCapture  # для воспроизведен�
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover, close_help, \
     gamepad_connected, help_seen, key_held, buttons_held
-from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, \
+from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, download_glyph, \
     draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
     Button, BUTTON_HOVER, CONTENT_WIDTH, \
     HIGHLIGHT, TEXT_SIZE, \
@@ -15,6 +15,7 @@ from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound, cover_geometry, day_time
 from .saves import format_xp, get_setting, get_values, extract_files, package, set_values
 from .screen import AGAIN_WAIT, LONGEST_FRAME, Screen, back_key, tab_step
+from . import updates
 from .support import BUG_HINT
 
 #: Высоты, под которые снята заставка
@@ -167,9 +168,25 @@ QUIT_KEY = pygame.KSCAN_Q
 DISCORD_MARGIN = 10
 DISCORD_BELOW_NICK = 60
 
-#: Угловые значки, до которых доходит Tab: титул — если надет — и Discord. С
-#: клавиатуры и геймпада до углов прежде было не дойти вовсе
-CORNERS = ("title", "discord")
+#: Угловые значки, до которых доходит Tab: титул — если надет, — Discord и
+#: значок новой версии — если она вышла. С клавиатуры и геймпада до углов
+#: прежде было не дойти вовсе
+CORNERS = ("title", "discord", "update")
+
+#: Чем закрывается меню, когда нажали угловой значок
+CORNER_OUTCOMES = {"title": "Titles", "discord": "Discord", "update": "Update"}
+
+#: Значок новой версии — слева от значка Discord, в один с ним ряд: правый
+#: верхний угол и так ведёт наружу, а ряд значков читается как набор ссылок.
+#: Зелёный квадрат со стрелкой «скачать». Сначала здесь была строка «Вышла
+#: версия 1.4.1» под Discord, но на большом экране она мельчала у края, и
+#: по ней не читалось, что она нажимается, — всё нажимаемое в углу значки.
+#: Номер версии — в подсказке внизу
+UPDATE_GAP = 10
+UPDATE_GREEN = (46, 160, 67)
+UPDATE_BORDER = 1
+UPDATE_ARROW = 30
+UPDATE_HINT = "Вышла версия {} — открыть страницу на GitHub"
 
 
 def band_surface(width):
@@ -302,6 +319,24 @@ def signal_state(ticks=None):
     return presence, light
 
 
+_update_icons = {}
+
+
+def update_icon(side):
+    """Значок новой версии: зелёный квадрат в тонкой белой рамке — в пару
+    соседнему Discord, — на нём белая стрелка «скачать»"""
+    if side not in _update_icons:
+        icon = pygame.Surface((side, side), pygame.SRCALPHA)
+        icon.fill(UPDATE_GREEN)
+        pygame.draw.rect(icon, (255, 255, 255), icon.get_rect(), UPDATE_BORDER)
+
+        arrow = download_glyph((255, 255, 255), round(side * UPDATE_ARROW / 50))
+        icon.blit(arrow, arrow.get_rect(center=icon.get_rect().center))
+        _update_icons[side] = icon
+
+    return _update_icons[side]
+
+
 class Menu(Screen):
     """Главное меню"""
 
@@ -311,7 +346,7 @@ class Menu(Screen):
                  ("Enter", "открыть режим"),
                  ("1–8", "встать на режим по номеру"),
                  ("Клик по соседней кнопке", "подвести её в вырез"),
-                 ("Tab, Shift+Tab", "значки в углах: титул и Discord"),
+                 ("Tab, Shift+Tab", "значки и ссылки в углах"),
                  ("Esc дважды", "выйти из игры"),
                  ("Q", "выйти из игры сразу"))
 
@@ -364,6 +399,13 @@ class Menu(Screen):
         #: Стоит ли мышь на значке надетого титула — и на значке Discord
         self.title_lit = False
         self.discord_lit = False
+        self.update_lit = False
+
+        #: Место строки о новой версии и для какой версии оно посчитано. Один
+        #: и тот же прямоугольник, а не новый на каждый вопрос: нажатие
+        #: сверяет место по самому объекту, и новый не узнало бы
+        self.update_place = None
+        self.update_for = None
 
         #: Угловой значок, на котором стоит рамка Tab; None — рамка на карусели
         self.corner = None
@@ -601,6 +643,7 @@ class Menu(Screen):
         put_sprite(self.discord_sprite,
                    self.size[0] - self.discord_sprite.rect.width - DISCORD_MARGIN,
                    DISCORD_BELOW_NICK if self.nickname else DISCORD_MARGIN)
+        self.update_for = None  # значок сдвинулся — строку под ним считаем заново
 
         self.base = tuned(self.size[1], 250, 350)
 
@@ -800,14 +843,14 @@ class Menu(Screen):
         """Tab — перевести рамку с карусели на угловые значки и обратно по
         кругу, Shift+Tab — в обратную сторону. Титул — только если надет"""
         stops = [None] + [corner for corner in CORNERS
-                          if corner != "title" or self.title_sprite is not None]
+                          if self.corner_shown(corner)]
         self.corner = stops[(stops.index(self.corner) + step) % len(stops)]
         self.sound.play()
 
         # Клавиатура забирает подсветку у мыши: иначе мышь, оставленная на
         # Discord, держала бы его подсвеченным рядом с рамкой на титуле, и
         # подсказка внизу говорила бы не о том значке, что выбран
-        self.title_lit = self.discord_lit = False
+        self.title_lit = self.discord_lit = self.update_lit = False
 
     def picked(self):
         """Открыт ли режим, стоящий в вырезе: закрытый не нажимается"""
@@ -861,6 +904,10 @@ class Menu(Screen):
                     elif self.clicked(event, self.discord_sprite, sound=self.sound):
                         self.close("Discord")
 
+                    elif self.update_spot() is not None and self.clicked(
+                            event, self.update_spot(), sound=self.sound):
+                        self.close("Update")
+
                     elif self.clicked(event, self.frame,
                                       sound=self.enter if self.picked() else None):
                         self.choose(sound=False)
@@ -889,6 +936,8 @@ class Menu(Screen):
                 self.title_lit = self.title_sprite is not None and bool(
                     self.title_sprite.rect.collidepoint(event.pos))
                 self.discord_lit = bool(self.discord_sprite.rect.collidepoint(event.pos))
+                spot = self.update_spot()
+                self.update_lit = spot is not None and bool(spot.collidepoint(event.pos))
 
                 # Мышь взялась за дело — рамка Tab уходит: подсветка за раз одна
                 self.corner = None
@@ -903,7 +952,7 @@ class Menu(Screen):
                 self.sound.play()
                 corner, self.corner = self.corner, None
                 if event.key == pygame.K_RETURN:
-                    self.close("Titles" if corner == "title" else "Discord")
+                    self.close(CORNER_OUTCOMES[corner])
 
             elif event.type == pygame.KEYDOWN:
                 # Любая другая клавиша — снова карусель
@@ -977,7 +1026,8 @@ class Menu(Screen):
 
         # На значке Discord — зачем он: писать нам об ошибках
         hint = QUIT_HINT.format(back_key()) if self.quitting \
-            else BUG_HINT if self.discord_active() else self.hint
+            else BUG_HINT if self.discord_active()             else UPDATE_HINT.format(updates.available()[0]) if self.update_active() \
+            else self.hint
 
         # Сказать больше нечего — говорим, что есть подсказка по клавишам,
         # пока её ни разу не открывали. Спрашиваем в отрисовке, а не при
@@ -990,6 +1040,15 @@ class Menu(Screen):
         if self.nickname:
             blit_text(self.screen, get_font(self.font_1, 50), self.nickname,
                       (self.size[0], 0), anchor="topright")
+
+        # Вышла новая версия — значок слева от Discord. Под мышью и под Tab —
+        # та же подложка, что у соседей
+        spot = self.update_spot()
+        if spot is not None:
+            if self.update_active():
+                draw_panel(self.screen, spot.inflate(TITLE_PAD, TITLE_PAD), TITLE_HOVER,
+                           radius=TITLE_RADIUS)
+            self.screen.blit(update_icon(spot.width), spot)
 
         # Поверх всего — тающий кадр заставки: меню проступает сквозь него
         if self.veil is not None:
@@ -1063,6 +1122,32 @@ class Menu(Screen):
             self.screen.blit(self.signal_glow,
                              self.signal_glow.get_rect(center=self.signal_spot))
             self.screen.blit(self.signal_core, self.signal_lamp)
+
+    def corner_shown(self, corner):
+        """Есть ли этот угловой значок сейчас: титул — если надет, строка о
+        новой версии — если та вышла"""
+        if corner == "title":
+            return self.title_sprite is not None
+        if corner == "update":
+            return self.update_spot() is not None
+        return True
+
+    def update_spot(self):
+        """Где значок новой версии; None — новой нет. Спрашиваем каждый раз:
+        ответ GitHub может прийти, пока меню уже открыто"""
+        found = updates.available()
+        if found is None:
+            return None
+
+        if found != self.update_for:
+            spot = self.discord_sprite.rect.copy()
+            spot.right = self.discord_sprite.rect.left - UPDATE_GAP
+            self.update_place, self.update_for = spot, found
+        return self.update_place
+
+    def update_active(self):
+        """Стоит ли на строке о новой версии мышь или рамка Tab"""
+        return self.update_spot() is not None and (self.update_lit or self.corner == "update")
 
     def discord_active(self):
         """Стоит ли на значке Discord мышь или рамка Tab"""

@@ -11,6 +11,7 @@ import platform
 import subprocess
 import sys
 import tempfile
+import threading
 import traceback
 import webbrowser
 from threading import Thread
@@ -104,6 +105,26 @@ def ask(title, text):
         return False
 
     return answer == IDYES
+
+
+def thread_crash(args):
+    """Ошибка в фоновом потоке: в журнал, но без окна и без выхода.
+
+    Фоном идут вход в GameJolt, сверка и отправка трофеев, отметка сессии.
+    Упав, такой поток умирал молча: трофеи переставали доезжать, а игра
+    продолжала работать, и понять, почему, было не из чего. Игра и теперь
+    продолжает — пугать окном незачем, — но журнал остаётся, и с ним можно
+    прийти в Discord. Для threading.excepthook
+    """
+    if issubclass(args.exc_type, SystemExit):
+        return  # поток просто закончился — как и у стандартного обработчика
+
+    name = args.thread.name if args.thread is not None else "?"
+    write_crash(f"Фоновый поток «{name}» упал, игра продолжала работать.\n"
+                + crash_text(args.exc_type, args.exc_value, args.exc_traceback))
+
+    # И в консоль, как стандартный обработчик: при запуске из неё видно сразу
+    threading.__excepthook__(args)
 
 
 def report_crash(error_type, error, trace, asking=ask):

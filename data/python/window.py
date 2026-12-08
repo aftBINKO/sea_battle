@@ -4,6 +4,7 @@ import pygame
 import sys
 import math
 import os
+import subprocess
 
 from pygame._sdl2 import controller
 
@@ -23,6 +24,53 @@ def terminate(remember=True):
 
     pygame.quit()
     sys.exit()
+
+
+#: Метка в окружении перезапущенной игры: её подняли заново, поэтому заставку
+#: она не показывает. Значение — куда открыться: в настройки или в меню
+RESTART_ENV = "SEA_BATTLE_RESTARTED"
+RESTART_PLACES = ("settings", "menu")
+
+
+def restart_command():
+    """Чем поднять игру заново: тем же Python и тем же файлом. Собранная в
+    один exe — самим exe, без имени скрипта"""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *sys.argv[1:]]
+    return [sys.executable, *sys.argv]
+
+
+def restart(remember=True, launch=None, opening="settings"):
+    """Закрыться и тут же подняться заново — в настройки или в главное меню.
+
+    Нужен там, где новое вступает в силу только при запуске: разрешение
+    полноэкранного режима SDL на живом окне не меняет, а восстановленные
+    настройки и новая игра должны прочитаться с чистого листа. Прежде игра
+    просто закрывалась, и запускать её снова игрок должен был сам.
+
+    `opening` — куда открыться: из настроек — обратно в них, со сброса на
+    заставке — в главное меню. Не поднялась — уходим всё равно: так же, как
+    было до этого, и игрок запустит её сам. `launch` — для проверок, вместо
+    настоящего запуска
+    """
+    if remember:
+        remember_window()
+    pygame.quit()
+
+    try:
+        (launch or subprocess.Popen)(restart_command(), cwd=os.getcwd(),
+                                     env={**os.environ, RESTART_ENV: opening})
+    except OSError:
+        pass
+
+    sys.exit()
+
+
+def restarted():
+    """Куда открыться поднятой перезапуском игре: "settings" или "menu";
+    None — это обычный запуск"""
+    place = os.environ.get(RESTART_ENV)
+    return place if place in RESTART_PLACES else None
 
 
 def set_volume(percent):

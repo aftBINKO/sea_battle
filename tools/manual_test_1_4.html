@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Проверка Морского боя 1.4</title>
+<meta name="claude:search" content="Чек-лист ручной проверки игры перед выпуском: пункты по экранам (меню, настройки, бой, расстановка, геймпад), у каждого — что сделать и что должно получиться. Каждому пункту ставят отметку «работает», «не работает» или «пропустил» с заметкой; есть сводка и фильтр. Тест-план, QA-чек-лист на клетчатом листе.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+  :root {
+    --paper: #fbfcfe;
+    --grid: #e2e9f3;
+    --ink: #1b2433;
+    --ink-soft: #566176;
+    --line: #cfd8e6;
+    --card: #ffffff;
+    --accent: #1f5fae;
+    --ok: #237a4b;
+    --ok-bg: #e3f3ea;
+    --bad: #c8323a;
+    --bad-bg: #fbe5e6;
+    --skip: #7b8495;
+    --skip-bg: #eceff4;
+    --kbd-bg: #eef2f8;
+    --kbd-edge: #c3cddc;
+    --focus: #f0b400;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #10151d;
+      --grid: #19212d;
+      --ink: #e5eaf2;
+      --ink-soft: #9aa5b8;
+      --line: #2a3445;
+      --card: #161d28;
+      --accent: #7fb0f0;
+      --ok: #5fcb8e;
+      --ok-bg: #16302a;
+      --bad: #f07178;
+      --bad-bg: #3a1d22;
+      --skip: #98a1b2;
+      --skip-bg: #232b38;
+      --kbd-bg: #222b39;
+      --kbd-edge: #3a4659;
+      --focus: #f0c040;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #10151d;
+    --grid: #19212d;
+    --ink: #e5eaf2;
+    --ink-soft: #9aa5b8;
+    --line: #2a3445;
+    --card: #161d28;
+    --accent: #7fb0f0;
+    --ok: #5fcb8e;
+    --ok-bg: #16302a;
+    --bad: #f07178;
+    --bad-bg: #3a1d22;
+    --skip: #98a1b2;
+    --skip-bg: #232b38;
+    --kbd-bg: #222b39;
+    --kbd-edge: #3a4659;
+    --focus: #f0c040;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: var(--ink);
+    font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .wrap {
+    max-width: 880px;
+    margin: 0 auto;
+    padding-inline: 16px;
+    padding-block: 28px 64px;
+  }
+
+  header { display: grid; gap: 12px; margin-bottom: 20px; }
+  h1 {
+    font-family: "Unbounded", "Segoe UI", sans-serif;
+    font-weight: 700;
+    font-size: clamp(22px, 4.6vw, 32px);
+    line-height: 1.15;
+    margin: 0;
+    text-wrap: balance;
+  }
+  .lede { margin: 0; color: var(--ink-soft); max-width: 65ch; }
+
+  .bar {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    padding: 10px 14px;
+    margin-bottom: 22px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .tally { display: flex; flex-wrap: wrap; gap: 6px 14px; font-variant-numeric: tabular-nums; }
+  .tally b { font-weight: 600; }
+  .tally .t-ok b { color: var(--ok); }
+  .tally .t-bad b { color: var(--bad); }
+  .tally .t-left b { color: var(--accent); }
+  .meter {
+    flex: 1 1 160px;
+    height: 8px;
+    border-radius: 4px;
+    background: var(--skip-bg);
+    overflow: hidden;
+    display: flex;
+  }
+  .meter span { display: block; height: 100%; }
+  .meter .m-ok { background: var(--ok); }
+  .meter .m-bad { background: var(--bad); }
+  .meter .m-skip { background: var(--skip); }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .filters button, .acts button {
+    font: inherit;
+    font-size: 13px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--ink);
+    border-radius: 999px;
+    padding: 3px 11px;
+    cursor: pointer;
+  }
+  .filters button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .store { font-size: 12.5px; color: var(--ink-soft); width: 100%; }
+
+  section { margin-bottom: 30px; }
+  h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-family: "Unbounded", "Segoe UI", sans-serif;
+    font-weight: 600;
+    font-size: 17px;
+    margin: 0 0 4px;
+  }
+  h2 .col {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 14px;
+    color: var(--accent);
+    border: 1.5px solid var(--accent);
+    border-radius: 4px;
+    padding: 0 6px;
+  }
+  .sec-note { margin: 0 0 10px; color: var(--ink-soft); font-size: 14px; max-width: 65ch; }
+
+  .item {
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    gap: 4px 12px;
+    padding: 12px 14px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--line);
+    border-radius: 8px;
+    margin-bottom: 8px;
+  }
+  .item[data-status="ok"] { border-left-color: var(--ok); }
+  .item[data-status="bad"] { border-left-color: var(--bad); background: var(--bad-bg); }
+  .item[data-status="skip"] { border-left-color: var(--skip); }
+  .item[data-status="ok"] .body, .item[data-status="skip"] .body { opacity: 0.72; }
+  .cell {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 15px;
+    color: var(--ink-soft);
+    padding-top: 1px;
+  }
+  .body { min-width: 0; }
+  .body h3 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  .body p { margin: 0 0 4px; max-width: 70ch; }
+  .lbl { color: var(--ink-soft); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; margin-right: 4px; }
+  kbd {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-size: 12.5px;
+    background: var(--kbd-bg);
+    border: 1px solid var(--kbd-edge);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 5px;
+    white-space: nowrap;
+  }
+  .acts { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+  .acts button[data-pick="ok"][aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--card); }
+  .acts button[data-pick="bad"][aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: var(--card); }
+  .acts button[data-pick="skip"][aria-pressed="true"] { background: var(--skip); border-color: var(--skip); color: var(--card); }
+  .note {
+    grid-column: 2;
+    width: 100%;
+    min-height: 2.4em;
+    margin-top: 6px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 8px;
+    resize: vertical;
+  }
+  .saved { font-size: 12px; color: var(--ink-soft); }
+  button:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .empty { color: var(--ink-soft); font-style: italic; }
+
+  @media (max-width: 520px) {
+    .item { grid-template-columns: 1fr; }
+    .acts, .note { grid-column: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Морской бой 1.4: проверка вживую</h1>
+    <p class="lede">Всё, что появилось после проверки 6 сентября: кнопки на отпускание, клавиатура,
+      геймпад, подсказка F1, помощь в бою по уровням, итог боя. Отметь каждый пункт — «Не работает»
+      открывает поле для заметки. Отметки сохраняются здесь же, Claude прочитает их сам.</p>
+  </header>
+
+  <div class="bar" id="bar" role="region" aria-label="Итог проверки">
+    <div class="tally" aria-live="polite">
+      <span class="t-ok">Работает: <b id="n-ok">0</b></span>
+      <span class="t-bad">Не работает: <b id="n-bad">0</b></span>
+      <span>Пропущено: <b id="n-skip">0</b></span>
+      <span class="t-left">Осталось: <b id="n-left">0</b></span>
+    </div>
+    <div class="meter" aria-hidden="true"><span class="m-ok" id="m-ok"></span><span class="m-bad" id="m-bad"></span><span class="m-skip" id="m-skip"></span></div>
+    <div class="filters" role="group" aria-label="Что показывать">
+      <button type="button" id="f-all" data-filter="all" aria-pressed="true">Все</button>
+      <button type="button" id="f-left" data-filter="left" aria-pressed="false">Непроверенные</button>
+      <button type="button" id="f-bad" data-filter="bad" aria-pressed="false">Не работает</button>
+    </div>
+    <div class="store" id="store">Подключаю хранилище отметок…</div>
+  </div>
+
+  <main id="plan"></main>
+</div>
+
+<script>
+const K = (s) => s.split(" ").map((k) => "<kbd>" + k + "</kbd>").join(" ");
+
+const PLAN = [
+  { col: "А", key: "a", name: "Кнопки, окно, тема",
+    note: "Общее для всех экранов. Удобнее проверять на главном меню и в настройках.",
+    items: [
+      ["Кнопка срабатывает на отпускании", "Нажми любую кнопку мышью, не отпуская уведи указатель с кнопки и отпусти. Потом нажми и отпусти прямо на ней.", "Щелчок звучит на нажатии; увёл с кнопки — ничего не произошло; отпустил на кнопке — сработала."],
+      ["F11 — весь экран и обратно", "На любом экране нажми " + K("F11") + ", затем ещё раз. На расстановке — то же с кораблём в руке.", "Игра разворачивается в разрешении из настроек и возвращается в окно; корабль в руке не пропадает."],
+      ["Зелёный и кресты по теме", "Сыграй бой на светлой и на тёмной теме.", "Свои корабли, «В бой» и «Все на месте» читаются на обеих; крест на своём подбитом корабле на светлой теме белый."],
+      ["Боковая кнопка мыши «назад»", "Нажми боковую кнопку «назад» в настройках, достижениях, обучении и на главном меню.", "Закрывает экран; на главном меню из игры не выходит."],
+      ["Подсветка не залипает", "Наведи мышь на кнопку и выведи указатель за пределы окна.", "Подсветка кнопки гаснет."]
+    ] },
+  { col: "Б", key: "b", name: "Главное меню",
+    items: [
+      ["Выход вторым Esc и Q", "Нажми " + K("Esc") + " один раз, подожди, потом дважды. Отдельно — " + K("Q") + ", в том числе в русской раскладке (там это «й»).", "Первый Esc — надпись «нажми Esc ещё раз», второй — выход. Q выходит сразу."],
+      ["Цифры 1–8", "Нажимай " + K("1") + "…" + K("8") + ", потом " + K("Enter") + ".", "Карусель встаёт на режим по номеру, Enter его открывает."],
+      ["Клик по соседней кнопке карусели", "Кликни по кнопке слева или справа от выреза.", "Она подъезжает в вырез."],
+      ["Меню помнит режим", "Открой «Игра против бота», вернись и перезапусти игру.", "Меню открывается на «Игра против бота»."],
+      ["Строка про F1", "На свежей игре посмотри на строку внизу меню, нажми " + K("F1") + " и закрой подсказку.", "Пока F1 не открывали, внизу подсказка про F1; после — пропадает насовсем."],
+      ["Значок Discord", "Наведи мышь на значок справа сверху, кликни. Потом с клавиатуры: " + K("Tab") + ", " + K("Shift+Tab") + ", " + K("Enter") + ", " + K("Esc") + ". На сборке для GameJolt посмотри, где он относительно ника.", "Под мышью и под Tab — подложка и внизу «Нашёл ошибку? Напиши нам в Discord»; клик и Enter открывают сервер и дают достижение; Tab ходит: карусель → титул → Discord; Esc со значка возвращает на карусель, из игры не выходит; на GameJolt значок под ником."],
+      ["Окно при падении", "Из папки игры выполни <code>.venv\\Scripts\\python.exe -c \"from data.python.support import report_crash as r; r(ZeroDivisionError, ZeroDivisionError('проверка'), None)\"</code> — один раз ответь «Нет», другой «Да».", "Окно Windows с красным значком поверх всего, в тексте путь к crash.log; «Да» открывает наш Discord и проводник с выделенным файлом; в файле — версия, дата и ошибка «проверка»."],
+      ["Переход из заставки", "Запусти игру при 30 и при 120 FPS (строка FPS в настройках, затем перезапуск). Досмотри заставку; в другой раз жми стрелки сразу, как проступает меню. Потом выключи «Анимации» и запусти ещё раз.", "Заставка и звук одной длины при любом FPS, удар звука не обрывается; меню плавно проступает сквозь логотип и сразу слушается стрелок; без анимаций — меню сразу."],
+      ["Сброс удержанием Delete", "<b>Сначала скопируй папку сохранения</b> (Документы → Sea Battle). На заставке нажми " + K("Delete") + " и отпусти; в другой раз подержи полсекунды; потом держи до конца. Ещё раз — с геймпадом: подержи Y; отдельно зажми Backspace на клавиатуре. Если есть широкий монитор 21:9 — посмотри и на нём.", "Короткое нажатие ничего не стирает; под надписью наливается полоса и пропадает, если отпустить; додержал — «Все данные сброшены», заставка ждёт, затем игра перезапускается сама прямо в главное меню, без заставки: меню на «Играть», прогресс сброшен, игра во весь экран под монитор (а не окном 1366×768) — и при следующем запуске тоже. С геймпадом над надписью строка «На геймпаде — удерживайте Y», удержанный Y сбрасывает так же; Backspace на клавиатуре не стирает ничего. На 21:9 надпись про DEL видна."],
+      ["Сигнальный фонарь (пасхалка)", "Поставь тему «Ночь», запусти игру и полминуты ничего не нажимай в главном меню; смотри на корабль. Потом то же на теме «День». Для расшифровки удобно записать экран.", "Ночью через ~30 с после запуска огонь у рубки корабля начинает мигать: точки и тире, около 30 с, затем пауза 30 с и снова. Вспышки разгораются и гаснут мягко, без щелчков; жёлтый огонь плавно гаснет перед передачей и загорается после неё, между вспышками — без жёлтой каймы. Днём фонарь молчит — корабль как на фото. По записи читается «ЖДИ НА ТЕЛЕФОНЕ». С выключенными «Анимациями» фонарь не мигает."],
+      ["Новая версия на GitHub", "Сборка для GitHub: во временной копии игры поменяй в data/python/saves.py строку _version на \"1.2\" и запусти. Потом то же без сети. Сборка для GameJolt — запусти как есть.", "С сетью слева от значка Discord зелёный значок со стрелкой; под мышью и Tab подсвечивается, внизу «Вышла версия 1.3 — открыть страницу на GitHub», клик и Enter открывают страницу выпуска v1.3. В «Разработчиках» справа вверху «Версия 1.2» и зелёная кнопка «Скачать 1.3» — мышью и стрелками открывает ту же страницу. Без сети значка и кнопки нет, номер версии есть. В сборке для GameJolt значка и кнопки нет никогда."]
+    ] },
+  { col: "В", key: "c", name: "Подсказка F1",
+    items: [
+      ["Подсказка на каждом экране", "Нажми " + K("F1") + " в меню, настройках, достижениях, титрах, обучении, на расстановке и в бою.", "Плавно появляется список клавиш этого экрана; любая клавиша или клик закрывает; в бою бот ждёт, пока она открыта."],
+      ["Подсказка помещается", "Сделай окно самым маленьким и открой F1 на расстановке — там больше всего строк.", "Весь текст внутри подложки, ничего не обрезано справа."]
+    ] },
+  { col: "Г", key: "d", name: "Настройки, достижения, титры, статистика",
+    items: [
+      ["Настройки с клавиатуры", "Стрелки по строкам, " + K("Tab") + " и " + K("Shift+Tab") + " по разделам; с последней строки вниз — на кнопки. Поменяй значение и нажми " + K("Esc") + ".", "Всё достижимо без мыши; с неприменёнными правками Esc переспрашивает, уходит вторым нажатием."],
+      ["Достижения и титулы", "Стрелки по карточкам, Tab по разделам, на титульной — " + K("Enter") + " на открытом титуле.", "Курсор виден, список едет следом, Enter надевает титул."],
+      ["Ссылки в титрах", "В «Разработчиках» стрелки вбок и " + K("Enter") + ".", "Стрелки переходят по ссылкам, Enter открывает ссылку."],
+      ["«Статистика» после боя", "Сыграй любую партию до конца и открой «Статистику».", "Экран открывается (раньше падал), есть строки «Меткость» и «Рекорд серии»."],
+      ["«Есть на GameJolt» без сети", "Сборка для GameJolt: запусти игру с сетью, потом без неё и открой достижения. Потом поменяй ник в файле учётки рядом с игрой и снова открой без сети.", "Под пометкой — примерная дата («около 2025 г.»), без сети та же; с чужим ником пометок нет."],
+      ["Концовка → «Разработчики»", "Пройди последнюю миссию (или сдайся в ней). На концовке уйди крестиком; зайди в сюжет снова и уйди ещё раз; потом нажми кнопку «Разработчики».", "На концовке кнопка «Разработчики» по середине, Enter её жмёт; первый уход крестиком всё равно открывает разработчиков, второй — нет; после разработчиков — главное меню."],
+      ["Перезапуск из настроек", "В полноэкранном режиме смени разрешение и нажми «Применить». Отдельно: правой кнопкой «Восстановить настройки» (настройки сбросятся — сначала скопируй config.json).", "Над настройками надпись «для смены разрешения игра перезапустится»; игра закрывается и сама поднимается снова — без заставки, сразу в настройках, с новым разрешением. «Восстановить настройки» так же поднимает игру в настройках, уже во весь экран под монитор. В зоне написано «Игра перезапустится и откроется здесь же»."]
+    ] },
+  { col: "Д", key: "e", name: "Расстановка с клавиатуры",
+    note: "Мышь при этом держи в стороне от поля.",
+    items: [
+      ["Корабль на стрелках", K("→") + " или " + K("Enter") + " — взять; стрелки водят, " + K("Пробел") + " поворачивает, " + K("Tab") + " / " + K("Shift+Tab") + " меняют длину, Enter ставит.", "Берётся самый длинный; после установки сразу берётся следующий; у края корабль упирается целиком на поле."],
+      ["Shift со стрелкой", "С кораблём в руке нажми " + K("Shift+→") + ", " + K("Shift+↓") + ".", "Корабль сразу у края поля."],
+      ["Поднять стоящий Enter", "Наведи корабль в руке на один стоящий и нажми Enter. Потом наведи на два сразу. Потом поставь корабль и сразу ещё раз Enter.", "Один накрытый — поднимается, прежний уходит в панель; два — ничего; второй Enter сразу после установки корабль не снимает."],
+      ["Рамка при полном флоте", "Расставь все 10, нажимай стрелки, " + K("Shift+стрелку") + ", " + K("Пробел") + ", " + K("Enter") + ", " + K("Esc") + ".", "Жёлтая рамка ходит по кораблям; Shift — до последнего в ту сторону; пробел крутит обведённый на месте (не влезает — краснеет); Enter поднимает; Esc гасит рамку, не уводя с экрана."],
+      ["Backspace и Ctrl+Z", K("Backspace") + " несколько раз, " + K("Ctrl+Z") + " (и в русской раскладке).", "Снимают последний корабль в руку; поле опустошается до конца."],
+      ["Удержание Backspace", "При нескольких поставленных кораблях зажми " + K("Backspace") + " на секунду, потом нажми Backspace ещё раз.", "«Сброс» наливается слева направо, поле пустеет; следующий Backspace возвращает весь флот."],
+      ["R и кубик отменяются", "Нажми " + K("R") + " (и «к» в русской раскладке), потом Backspace. Расставь часть флота, нажми " + K("Пробел") + " без корабля в руке, потом Backspace.", "Сброс и перемешивание возвращаются Backspace сразу после них."],
+      ["Флот прошлой партии", "Сыграй бой, начни новый и на пустом поле нажми Backspace.", "Встаёт флот, с которым уходил в бой в прошлый раз."],
+      ["Esc с кораблём в руке", "Возьми корабль стрелками или мышью и нажми Esc, потом ещё раз.", "Первый Esc возвращает корабль в панель, второй уводит с экрана."]
+    ] },
+  { col: "Е", key: "f", name: "Расстановка мышью",
+    items: [
+      ["Поворот правой кнопкой и колесом", "С кораблём на мыши — правая кнопка и колесо. Правый клик по стоящему кораблю.", "Корабль в руке поворачивается; стоящий поворачивается на месте или коротко краснеет, если места нет."],
+      ["Мышь отбирает корабль у стрелок", "Возьми корабль стрелками и кликни мышью.", "Корабль со стрелок уходит в панель."]
+    ] },
+  { col: "Ж", key: "g", name: "Бой",
+    items: [
+      ["Прицел с клавиатуры", "Стрелки, " + K("Enter") + " / " + K("Пробел") + "; " + K("Shift+стрелка") + "; две стрелки сразу, например " + K("↑") + " с " + K("→") + ".", "Прицел выглядит как подсветка мыши; Shift — к краю; две стрелки — по диагонали, даже через обстрелянные клетки."],
+      ["Пометки и протяжка", "Правый клик по клетке, " + K("Backspace") + " на прицеле. Зажми правую кнопку и проведи по строке. Зажми Backspace и води прицел.", "Точка ставится и снимается; протяжка ставит точки на всех клетках по пути и звучит один раз; начатая с точки — снимает."],
+      ["Уход из боя", "Посреди партии нажми " + K("Esc") + " один раз, потом дважды. После решающего выстрела — тоже.", "Первый Esc переспрашивает, второй уводит; после решающего выстрела уйти нельзя."],
+      ["Итог боя", "Доиграй партию. Потом сыграй ещё и побей лучшую серию попаданий.", "На экране завершения: выстрелы, меткость, лучшая серия; при побитом рекорде — «новый рекорд!» (в самой первой партии надписи нет)."],
+      ["«Ещё раз»", "После «Игры против бота» и «Добычи» нажми «Ещё раз». В сюжете проверь кнопки после миссии.", "Сразу открывается расстановка того же режима и уровня; в сюжете по-прежнему «Продолжить» / «Повторить попытку»."],
+      ["Корабли бота после поражения", "Проиграй партию (удобно на «Невозможном»). В другой раз нажми клавишу или кликни через секунду после решающего выстрела.", "Ненайденные корабли проявляются плотными силуэтами с контуром, подбитые палубы остаются красными; поле держится 2,5 с; нажатие спустя полсекунды пропускает паузу."]
+    ] },
+  { col: "З", key: "h", name: "Помощь в бою по уровням",
+    note: "Уровень меняется в настройках, строкой «Сложность бота».",
+    items: [
+      ["Флот под полями и рамка выстрела бота", "Сыграй на «Нормальном». Потопи корабль бота, дай боту потопить твой.", "Под полями ряды силуэтов; потопленный плавно гаснет до контура; последний выстрел бота обведён рамкой."],
+      ["Лёгкие: Tab по линии и синие точки", "На «Лёгком»: подбей корабль, жми " + K("Tab") + " / " + K("Shift+Tab") + "; посмотри на клетки наискосок от попаданий; сними одну синюю точку.", "Стрелки перешагивают обстрелянные клетки; Tab — только к концам линии; по диагоналям встают синие точки; снятая не возвращается."],
+      ["«Самый лёгкий»: точки «некуда лечь»", "Доиграй до конца, когда однопалубные уже потоплены.", "Синие точки встают и на одиночные клетки, куда не влезает ни один корабль; ни одна не оказывается на корабле."],
+      ["«Нормальный»: Tab вокруг", "Подбей корабль и жми Tab.", "Tab ходит по всем клеткам вокруг, включая диагонали; синих точек нет."],
+      ["«Сложный»: без помощи", "Сыграй на «Сложном».", "Стрелки по каждой клетке, Tab ничего не делает, рядов флота и рамки выстрела бота нет; F1 не упоминает Tab."]
+    ] },
+  { col: "И", key: "i", name: "Геймпад",
+    note: "Пока проверено только имитацией — здесь главное.",
+    items: [
+      ["Подключение", "Подключи геймпад при запущенной игре.", "По центру внизу — плашка о подключённом геймпаде."],
+      ["Кнопки", "Крестовина и левый стик — по меню, настройкам, расстановке; A, B, X, Y, LB, RB, Back.", "Крестовина и стик — стрелки, A — Enter, B и Back — назад, X — пробел, Y — Backspace, LB/RB — разделы."],
+      ["Start и вкладки подсказки", "Нажми Start на разных экранах, переключи вкладки LB/RB.", "Подсказка с вкладками «Геймпад» и «Клавиатура и мышь»."],
+      ["Курки и правый стик", "В обучении, достижениях, титрах и задании — курки LT/RT и правый стик.", "Курки листают страницами; правый стик — плавно, быстрее при сильном наклоне."],
+      ["Вибрация", "Сыграй бой; потом выключи «Вибрация геймпада» в настройках.", "Толчок, когда по тебе попали и когда потопили; после выключения — тишина."],
+      ["Удержание Y и выдёргивание", "На расстановке зажми Y; в другой раз выдерни геймпад, держа Y или крестовину.", "Удержанный Y стирает флот; выдернутый геймпад ничего не стирает и ничего не листает сам."],
+      ["Диагональ крестовиной", "В бою нажми крестовину по диагонали или наклони стик наискосок.", "Прицел идёт по диагонали."]
+    ] }
+];
+
+const ITEMS = [];
+PLAN.forEach((sec) => sec.items.forEach((it, i) => ITEMS.push({ id: sec.key + (i + 1), cell: sec.col + (i + 1) })));
+
+const state = {};          // id -> {status, note}
+let filter = "all";
+let db = null;
+let store = "local";
+const LOCAL_KEY = "sb14-manual";
+
+function readLocal() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || "{}"); } catch (e) { return {}; }
+}
+function writeLocal() {
+  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); } catch (e) { /* без хранилища — только в памяти */ }
+}
+
+function render() {
+  const plan = document.getElementById("plan");
+  plan.textContent = "";
+  let shown = 0;
+  PLAN.forEach((sec) => {
+    const s = document.createElement("section");
+    const h = document.createElement("h2");
+    h.innerHTML = '<span class="col">' + sec.col + "</span>";
+    h.appendChild(document.createTextNode(sec.name));
+    s.appendChild(h);
+    if (sec.note) {
+      const n = document.createElement("p");
+      n.className = "sec-note";
+      n.textContent = sec.note;
+      s.appendChild(n);
+    }
+    let any = false;
+    sec.items.forEach(([title, todo, expect], i) => {
+      const id = sec.key + (i + 1);
+      const st = (state[id] && state[id].status) || "";
+      if (filter === "left" && st) return;
+      if (filter === "bad" && st !== "bad") return;
+      any = true;
+      shown++;
+      const el = document.createElement("article");
+      el.className = "item";
+      el.dataset.status = st;
+      el.innerHTML =
+        '<div class="cell">' + sec.col + (i + 1) + "</div>" +
+        '<div class="body"><h3></h3><p><span class="lbl">Сделай</span>' + todo + "</p>" +
+        '<p><span class="lbl">Должно</span>' + expect + "</p></div>";
+      el.querySelector("h3").textContent = title;
+      const acts = document.createElement("div");
+      acts.className = "acts";
+      [["ok", "Работает"], ["bad", "Не работает"], ["skip", "Пропустить"]].forEach(([pick, label]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.pick = pick;
+        b.textContent = label;
+        b.setAttribute("aria-pressed", String(st === pick));
+        b.addEventListener("click", () => mark(id, st === pick ? "" : pick));
+        acts.appendChild(b);
+      });
+      const saved = document.createElement("span");
+      saved.className = "saved";
+      saved.id = "saved-" + id;
+      acts.appendChild(saved);
+      el.appendChild(acts);
+      const noteText = (state[id] && state[id].note) || "";
+      if (st === "bad" || noteText) {
+        const ta = document.createElement("textarea");
+        ta.className = "note";
+        ta.id = "note-" + id;
+        ta.placeholder = "Что пошло не так — что нажал и что увидел";
+        ta.value = noteText;
+        ta.addEventListener("input", () => queueNote(id, ta.value));
+        el.appendChild(ta);
+      }
+      s.appendChild(el);
+    });
+    if (any) plan.appendChild(s);
+  });
+  if (!shown) {
+    const p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = filter === "bad" ? "Ни одного пункта с «Не работает»." : "Все пункты отмечены.";
+    plan.appendChild(p);
+  }
+  tally();
+}
+
+function tally() {
+  const n = { ok: 0, bad: 0, skip: 0 };
+  ITEMS.forEach(({ id }) => { const s = state[id] && state[id].status; if (s) n[s]++; });
+  const total = ITEMS.length;
+  const left = total - n.ok - n.bad - n.skip;
+  document.getElementById("n-ok").textContent = n.ok;
+  document.getElementById("n-bad").textContent = n.bad;
+  document.getElementById("n-skip").textContent = n.skip;
+  document.getElementById("n-left").textContent = left;
+  document.getElementById("m-ok").style.width = (100 * n.ok / total) + "%";
+  document.getElementById("m-bad").style.width = (100 * n.bad / total) + "%";
+  document.getElementById("m-skip").style.width = (100 * n.skip / total) + "%";
+}
+
+async function save(id) {
+  const body = { status: (state[id] && state[id].status) || "", note: (state[id] && state[id].note) || "",
+                 cell: (ITEMS.find((it) => it.id === id) || {}).cell || id, at: Date.now() };
+  writeLocal();
+  if (!db) return;
+  const flag = document.getElementById("saved-" + id);
+  try {
+    await db.doc("results/" + id).set(body);
+    if (flag) flag.textContent = "сохранено";
+  } catch (e) {
+    if (flag) flag.textContent = "не сохранилось: " + (e && e.code ? e.code : "ошибка");
+  }
+}
+
+function mark(id, status) {
+  state[id] = { status, note: (state[id] && state[id].note) || "" };
+  render();
+  save(id);
+}
+
+const timers = {};
+function queueNote(id, text) {
+  state[id] = { status: (state[id] && state[id].status) || "", note: text };
+  clearTimeout(timers[id]);
+  timers[id] = setTimeout(() => save(id), 700);
+}
+
+document.querySelectorAll(".filters button").forEach((b) => b.addEventListener("click", () => {
+  filter = b.dataset.filter;
+  document.querySelectorAll(".filters button").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+  render();
+}));
+
+Object.assign(state, readLocal());
+render();
+
+(async () => {
+  const label = document.getElementById("store");
+  try {
+    db = window.claude && window.claude.use ? await window.claude.use("db") : null;
+  } catch (e) { db = null; }
+  if (!db) {
+    label.textContent = "Отметки сохраняются только в этом браузере — Claude их не увидит. Перешли результат словами.";
+    return;
+  }
+  label.textContent = "Отметки сохраняются на странице — Claude прочитает их сам.";
+  db.collection("results").onSnapshot((snap) => {
+    snap.docs.forEach((d) => {
+      const v = d.data() || {};
+      const id = d.id;
+      const typing = document.activeElement && document.activeElement.id === "note-" + id;
+      state[id] = { status: v.status || "", note: typing ? (state[id] || {}).note || "" : (v.note || "") };
+    });
+    writeLocal();
+    const focused = document.activeElement && document.activeElement.id;
+    const caret = focused && document.activeElement.selectionStart;
+    render();
+    if (focused) {
+      const back = document.getElementById(focused);
+      if (back) { back.focus(); if (caret != null && back.setSelectionRange) back.setSelectionRange(caret, caret); }
+    }
+  }, () => {
+    label.textContent = "Хранилище отметок отвалилось — отметки остаются в этом браузере.";
+  });
+})();
+</script>
+</body>
+</html>

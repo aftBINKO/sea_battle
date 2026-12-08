@@ -97,6 +97,34 @@ class Quit(Exception):
     """terminate() гасит pygame, а стенду он нужен живым"""
 
 
+#: Перезапуски, которые игра попросила бы, — вместо самого перезапуска.
+#:
+#: Настоящий restart() гасит pygame и поднимает вторую копию игры. Опасная
+#: зона настроек зовёт его правой кнопкой, и проверка, нажавшая её, — или
+#: фаззер, ткнувший туда наугад, — открыла бы окно игры посреди прогона.
+#: Подменяем здесь, до того как модули игры его импортируют: стенд
+#: импортирует каждая проверка, и первой. Настоящий — в real_restart, для
+#: той проверки, что меряет сам перезапуск
+restarts = []
+real_restart = window.restart
+
+
+def _no_restart(remember=True, launch=None, opening="settings"):
+    restarts.append((remember, opening))
+    raise Quit
+
+
+window.restart = _no_restart
+
+#: Проверка обновлений спрашивает GitHub — стенду в сеть ходить незачем: ответ
+#: зависел бы от того, что сейчас выложено, и от самой сети. Кому нужен
+#: ответ, ставит свой; настоящий запрос — в real_ask_github
+from data.python import updates  # noqa: E402
+
+real_ask_github = updates.ask_github
+updates.ask_github = lambda: None
+
+
 def start(statistic=None):
     """Развернуть сохранение, открыть окно; вернуть путь и холст"""
     path = tempfile.mkdtemp(prefix="sea-battle-check-")

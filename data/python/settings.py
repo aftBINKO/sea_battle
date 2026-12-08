@@ -1,15 +1,16 @@
-from .window import (terminate, present, get_events, design_size, available_sizes,
+from .window import (restart, terminate, present, get_events, design_size, available_sizes,
                      match_desktop, screen_mode, set_rumble, set_volume)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_HOVER_DARK, BUTTON_WIDTH, ARROW_SIZE, Button, \
-    draw_arrow, heart_glyph, \
+    draw_arrow, download_glyph, heart_glyph, \
     put_sprite, scroll_width, scrolled_row, set_motion, Glide, Glow, Scrollbar, \
     HIGHLIGHT
 from .assets import cover, load_image, add_fon, custom_font, get_font, scale_logo, \
     fit_size, play_sound
 from .screen import AGAIN_WAIT, Screen, tab_step
+from . import updates
 from .support import BOOSTY_URL, DISCORD_URL
-from .saves import get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
+from .saves import version, get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
 
 import webbrowser
@@ -147,7 +148,7 @@ class Settings(Screen):
 
     #: Предупреждение в зоне: строки, отступы им даёт DANGER_WARNING
     WARNING = ("Если вы уверены, нажмите ПКМ на нужную кнопку.",
-               "Игра закроется — запустите её заново")
+               "Игра перезапустится и откроется здесь же")
 
     #: Все настройки — стрелки заводятся на каждую, показываются по разделу
     OPTIONS = tuple(name for _title, names in TABS for name in names)
@@ -960,8 +961,10 @@ class Settings(Screen):
                     match_desktop(self.path_config, available_sizes(SCREEN_SIZES))
 
                 # Размер окна и его место лежат там же и тоже настройки:
-                # записанные при выходе, они пережили бы восстановление
-                terminate(remember=not settings_restored)
+                # записанные при выходе, они пережили бы восстановление.
+                # Сохранение читается при запуске — игра поднимается заново
+                # сама и открывается прямо здесь, в настройках
+                restart(remember=not settings_restored)
 
     def texts(self):
         """Настройка -> подпись, значение, цвет подписи, цвет значения.
@@ -1069,7 +1072,7 @@ class Settings(Screen):
         # заголовком, там ширины хватает всегда.
         if self.needs_restart():
             note = get_font(custom_font(2), 25).render(
-                "смена разрешения потребует перезапуска игры", True, self.NOTE_COLOUR)
+                "для смены разрешения игра перезапустится", True, self.NOTE_COLOUR)
             self.screen.blit(note, note.get_rect(midtop=(self.rows_x + self.ROWS_WIDTH // 2, 60)))
 
         # Начатый уход с неприменёнными правками — на месте строки с версией:
@@ -1170,6 +1173,14 @@ class About(Screen):
     #: Цвет кнопки «Сказать спасибо» — снят с картинки thank.png
     THANK_COLOR = (255, 0, 0)
 
+    #: Справа в верхнем ряду — номер версии, серым и всегда: игрок, который
+    #: пишет об ошибке, видит, какая у него. Вышла новая — рядом зелёная
+    #: кнопка «Скачать», тем же зелёным, что «Применить» в настройках
+    VERSION_TEXT = "Версия {}"
+    VERSION_COLOUR = (170, 170, 170)
+    DOWNLOAD_TEXT = "Скачать {}"
+    DOWNLOAD_COLOR = (0, 255, 0)
+
     #: Подложка под значком ссылки, когда на нём указатель: тот же жёлтый,
     #: что и везде, но едва различимый — значок под ней должен остаться
     #: читаемым, а не превратиться в жёлтое пятно. Поле и скругление такие,
@@ -1255,6 +1266,9 @@ class About(Screen):
         put_sprite(self.vk, self.discord.rect.right + self.GAP,
                    top + (row - self.vk.rect.height) // 2)
 
+        # Справа в том же ряду — номер версии и, если вышла новая, кнопка
+        self.place_version(right, top + row // 2)
+
         # Нижняя: слева «сказать спасибо», справа те, на чём игра сделана
         bottom = self.panel.bottom - self.INSET
         self.thank.place(left, bottom - self.thank.rect.height)
@@ -1267,7 +1281,8 @@ class About(Screen):
         # Титры — столбцом по середине подложки, между полосами. Кегль один
         # и тот же на любом экране: на низком строки не мельчают, а
         # прокручиваются, как текст обучения и задания
-        head = max(self.logo.rect.bottom, self.vk.rect.bottom)
+        head = max(self.logo.rect.bottom, self.vk.rect.bottom,
+                   self.download.rect.bottom if self.download else 0)
         foot = min(self.thank.rect.top, self.yandex.rect.top,
                    self.pygame_sprite.rect.top)
 
@@ -1328,8 +1343,14 @@ class About(Screen):
         #: ссылки водит мышь. Без этого с клавиатуры не открыть ни одной
         self.link_focus = None
 
+        #: Кнопка «Скачать» новой версии и для какой версии она собрана;
+        #: None — новой нет. Собирает её build: ответ GitHub приходит фоном
+        self.download = None
+        self.download_for = None
+
         #: Иконка, куда она ведёт и за какое достижение. Порядок разбора
-        #: клика тот же, каким он был ветками.
+        #: клика тот же, каким он был ветками. Кнопку «Скачать» к ним
+        #: добавляет build — когда она есть
         self.links = (
             (self.discord, DISCORD_URL, 32),
             (self.vk, "https://vk.ru/aftcis", 32),
@@ -1342,16 +1363,47 @@ class About(Screen):
         #: верхний ряд слева направо, затем нижний. Вверх-вниз листают титры
         self.key_order = (self.discord, self.vk, self.thank, self.yandex,
                           self.pygame_sprite)
+        self.base_links, self.base_order = self.links, self.key_order
+
+    def place_version(self, right, middle):
+        """Номер версии и кнопка «Скачать» — у правого края верхнего ряда.
+
+        Вышла новая версия — кнопка встаёт к краю, номер левее неё, и обе
+        входят в ссылки: мышью и стрелками до кнопки доходят так же, как до
+        значков. Нет новой — номер стоит у самого края, ссылок как было
+        """
+        found = updates.available()
+        if found is None:
+            self.download = None
+        elif found != self.download_for:
+            self.download = Button(self.DOWNLOAD_TEXT.format(found[0]), self.DOWNLOAD_COLOR,
+                                   icon=download_glyph(self.DOWNLOAD_COLOR),
+                                   text=(255, 255, 255), hover=BUTTON_HOVER_DARK)
+        self.download_for = found
+
+        self.links, self.key_order = self.base_links, self.base_order
+        edge = right
+        if self.download is not None:
+            self.download.place(right - self.download.rect.width,
+                                middle - self.download.rect.height // 2)
+            self.links = self.base_links + ((self.download, found[1], None),)
+            # По ряду слева направо: Discord, VK, «Скачать» — затем нижний
+            self.key_order = (self.discord, self.vk, self.download) + self.base_order[2:]
+            edge = self.download.rect.left - self.GAP
+
+        version_text = self.VERSION_TEXT.format(version().split("_")[0])
+        self.version_spot = (edge, middle)
+        self.version_text = version_text
 
     def point_links(self, position):
         """Значок под указателем — тот, на котором стоит мышь.
 
-        Кнопку «Сказать спасибо» сюда не берём: она и так светится, как
-        всякая кнопка, а подложка под подложкой ни к чему.
+        Кнопки «Сказать спасибо» и «Скачать» сюда не берём: они и так
+        светятся, как всякая кнопка, а подложка под подложкой ни к чему.
         """
         self.lit_link = next(
             (sprite for sprite, _link, _achievement in self.links
-             if sprite is not self.thank and sprite.rect.collidepoint(position)), None)
+             if not isinstance(sprite, Button) and sprite.rect.collidepoint(position)), None)
 
     def closes(self, event):
         """Enter закрывает титры, но не когда стоят на ссылке — тогда он её
@@ -1366,7 +1418,8 @@ class About(Screen):
         """Открыть ссылку значка и выдать достижение за неё"""
         link, achievement = next((link, achievement) for one, link, achievement
                                  in self.links if one is sprite)
-        self.award(1, achievement, True)
+        if achievement is not None:  # за «Скачать» достижения нет
+            self.award(1, achievement, True)
 
         # Отдельным потоком: запуск браузера отдаёт управление не сразу,
         # и игра замирала на секунды ровно в момент клика по ссылке
@@ -1376,9 +1429,11 @@ class About(Screen):
     def focus_link(self, index):
         """Встать стрелками на ссылку под этим номером"""
         self.thank.hover = False
+        if self.download is not None:
+            self.download.hover = False
         self.link_focus = index
         sprite = self.key_order[index]
-        self.lit_link = None if sprite is self.thank else sprite
+        self.lit_link = None if isinstance(sprite, Button) else sprite
 
     def on_close(self, event):
         """Крестик щёлкает, Esc выходит молча — так было и раньше.
@@ -1473,6 +1528,8 @@ class About(Screen):
         if event.type == pygame.MOUSEMOTION:
             self.link_focus = None  # мышь двинулась — ссылки снова водит она
             self.thank.track(event.pos)  # подсвечивается, как всякая кнопка
+            if self.download is not None:
+                self.download.track(event.pos)
             self.scrollbar.point(event.pos)
             self.point_links(event.pos)
 
@@ -1540,9 +1597,16 @@ class About(Screen):
                        self.LINK_HOVER, radius=self.LINK_RADIUS)
 
         self.sprites.draw(self.screen)
-        if self.link_focus is not None and self.key_order[self.link_focus] is self.thank:
-            self.thank.hover = True
-        self.thank.paint(self.screen)
+        focused = self.key_order[self.link_focus] if self.link_focus is not None else None
+        for button in (self.thank, self.download):
+            if button is None:
+                continue
+            if focused is button:
+                button.hover = True
+            button.paint(self.screen)
+
+        blit_text(self.screen, get_font(custom_font(2), 25), self.version_text,
+                  self.version_spot, self.VERSION_COLOUR, anchor="midright")
 
         # Столбец рисуем в его окне: прокрученные строки не должны выезжать
         # на полосы со значками, а заголовок вдвое выше строки и выехал бы

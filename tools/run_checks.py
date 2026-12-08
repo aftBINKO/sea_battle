@@ -31,6 +31,7 @@ CHECKS = (
     ("Discord и падение игры", ["check_support.py"]),
     ("заставка и переход в меню", ["check_splash.py"]),
     ("сигнальный фонарь в меню", ["check_signal.py"]),
+    ("проверка обновлений", ["check_updates.py"]),
     ("геометрия расстановки", ["check_place.py"]),
     ("окно и разрешения", ["check_screensizes.py"]),
     ("экран настроек", ["check_settings.py"]),

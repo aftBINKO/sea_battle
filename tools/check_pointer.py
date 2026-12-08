@@ -167,6 +167,15 @@ look("титры", page, [
     ("крестик", page.close_button.rect.center, AWAY, True),
 ] + scroll_spots(page))
 
+# Вышла новая версия — в титрах кнопка «Скачать»
+from data.python import updates  # noqa: E402
+
+updates._found[0] = ("9.9", "https://github.com/aftBINKO/sea_battle/releases")
+page = ready(About(canvas, 200, os.path.join(path, "config.json")))
+look("титры с новой версией", page, [
+    ("кнопка «Скачать»", page.download.rect.center, AWAY, True)])
+updates._found[0] = None
+
 # --- достижения ------------------------------------------------------------
 page = ready(Achievements(canvas, 200, path))
 look("достижения", page, [
@@ -216,12 +225,20 @@ spots = [("кнопка карусели", page.frame.center, AWAY, True),
          ("стрелка карусели", page.right_arrow.center, AWAY, True),
          ("значок Discord", page.discord_sprite.rect.center, AWAY, True)]
 
+# Значок новой версии — когда та вышла
+from data.python import updates  # noqa: E402
+
+updates._found[0] = ("9.9", "https://github.com/aftBINKO/sea_battle/releases")
+page = ready(make_menu(canvas, 200, path))
+spots.append(("значок новой версии", page.update_spot().center, AWAY, True))
+
 if page.title_sprite is None:
     problems.append("меню: титул не надет — значок проверить нечем")
 else:
     spots.append(("значок титула", page.title_sprite.rect.center, AWAY, True))
 
 look("меню", page, spots)
+updates._found[0] = None  # дальше новой версии нет
 
 # --- плашка с наградой -----------------------------------------------------
 # Она не экран: рисуется поверх любого из них и событий не разбирает вовсе,

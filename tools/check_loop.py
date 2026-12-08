@@ -192,6 +192,18 @@ def stop():
     raise Quit
 
 
+#: С чем позвали перезапуск: (записать ли окно, куда открыться)
+relaunches = []
+
+
+def relaunch(remember=True, opening="settings"):
+    """Перезапуск: игра закрывается и поднимается сама — отмечаем отдельно
+    от простого выхода, чтобы было видно, что позвали именно его"""
+    seen.append("поднялась заново")
+    relaunches.append((remember, opening))
+    raise Quit
+
+
 def make(screen, fps):
     """То же, что `main_menu` в `run()`: меню строится на нынешнем окне"""
     return FakeMenu(screen, fps)
@@ -201,13 +213,18 @@ run.Settings, run.About = FakeSettings, FakeAbout
 run.Achievements, run.Titles = FakeAchievements, FakeTitles
 run.Statistic, run.Instruction = FakeStatistic, FakeInstruction
 run.Play, run.PlayWithBot = FakePlay, FakeBattle
-run.create_window, run.terminate = new_window, stop
+run.create_window, run.terminate, run.restart = new_window, stop, relaunch
 run.open_discord = lambda: seen.append("discord")  # браузер стенд и так не откроет
+
+#: С какой версией игра спросила GitHub о новой — по разу на запуск run()
+update_checks = []
+run.updates.start_check = update_checks.append
+run.updates.open_release = lambda: seen.append("страница выпуска")
 
 windows = [canvas]
 
 
-def walk(plan, place=0):
+def walk(plan, place=0, start=None):
     """Провести цикл по сценарию; вернуть журнал"""
     answers.clear()
     answers.update({name: list(queue) for name, queue in plan.items()})
@@ -222,7 +239,8 @@ def walk(plan, place=0):
     built.clear()
 
     try:
-        run.main_loop(canvas, FPS, path, menu, make, award, recount, lambda: "Игрок")
+        run.main_loop(canvas, FPS, path, menu, make, award, recount, lambda: "Игрок",
+                      start=start)
     except (Done, Quit):
         pass
 
@@ -243,9 +261,9 @@ SCENARIOS = (
      {"меню": ["Settings"], "настройки": ["apply"]},
      ["меню", "настройки", "новое окно", "пересчёт", "меню"]),
 
-    ("«Перезапустить» закрывает игру",
+    ("смена разрешения в полноэкранном поднимает игру заново",
      {"меню": ["Settings"], "настройки": ["restart"]},
-     ["меню", "настройки", "перезапуск"]),
+     ["меню", "настройки", "поднялась заново"]),
 
     ("крестик на настройках возвращает в меню",
      {"меню": ["Settings"], "настройки": [None]},
@@ -272,6 +290,10 @@ SCENARIOS = (
      {"меню": ["Discord"]},
      ["меню", "награда 32", "discord", "пересчёт", "меню"]),
 
+    ("строка о новой версии открывает её страницу и оставляет в меню",
+     {"меню": ["Update"]},
+     ["меню", "страница выпуска", "пересчёт", "меню"]),
+
     ("бой с ботом идёт прямо из меню",
      {"меню": ["Play_With_Bot"]},
      ["меню", "бой", "пересчёт", "меню"]),
@@ -297,6 +319,13 @@ for note, plan, expected in SCENARIOS:
     print(f"  {note}: {' → '.join(got)}")
     if got != expected:
         problems.append(f"{note}: ждали {' → '.join(expected)}")
+
+# Поднятая перезапуском игра открывается прямо в настройках, минуя меню, —
+# и только в первый раз: выйдя из них, игрок попадает в обычное меню
+got = walk({"настройки": [None]}, start="Settings")
+print(f"  поднятая перезапуском — сразу настройки: {' → '.join(got)}")
+if got != ["настройки", "пересчёт", "меню"]:
+    problems.append(f"после перезапуска цикл открылся так: {' → '.join(got)}")
 
 # Партия в сюжете: «Продолжить» с экрана завершения возвращает к заданию, а
 # любой другой исход — в главное меню. Ответ задания уезжает в бой как есть,
@@ -464,6 +493,25 @@ print(f"  запуск игры: сохранение развёрнуто — {
 if not started or "меню" not in seen:
     problems.append("запуск игры не доходит до главного цикла")
 
+# Ошибки фоновых потоков — вход и сверка с GameJolt — уходят в журнал
+import threading  # noqa: E402
+
+from data.python import support  # noqa: E402
+
+# Сборка для GitHub при запуске спрашивает, не вышла ли новая версия, — со
+# своей версией
+from data.python.saves import version as saves_version  # noqa: E402
+
+print(f"  сборка для GitHub спросила о новой версии: {update_checks}")
+if update_checks != [saves_version()]:
+    problems.append(f"сборка для GitHub спросила о новой версии не так: {update_checks}")
+
+hooked = threading.excepthook is support.thread_crash
+threading.excepthook = threading.__excepthook__
+print(f"  ошибки фоновых потоков пишутся в журнал: {'да' if hooked else 'НЕТ'}")
+if not hooked:
+    problems.append("run() не ставит обработчик ошибок фоновых потоков")
+
 # Заставку показывают один раз, до цикла, и на том же меню, что открывается
 # первым: иначе игрок увидел бы её при каждом возвращении в меню
 shown = sum(1 for screen in menus if screen.saw_screensaver)
@@ -490,33 +538,60 @@ if len(opened) < 2 or any(frame is not None for frame in opened[1:]):
     problems.append(f"кадр заставки всплывает и на следующих кругах: {opened}")
 
 
-# Сбросили данные на заставке — меню собирают заново: прежнее прочитало
-# сохранение до сброса и встало бы на запомненный режим, которого уже нет.
-# Место карусели цикл берёт у нового
+# Сбросили данные на заставке — игра поднимается заново, сразу в главное
+# меню: сохранение и настройки читаются при запуске. Эталонный config.json —
+# окно 1366x768, поэтому режим сперва подбирается под монитор, как у кнопки
+# «Восстановить настройки», а размер окна не записывается
 class WipingMenu(FakeMenu):
     def screensaver(self):
         self.wiped = True
-        self.n = 1  # запомненный режим, который сброс снова закрыл
         return super().screensaver()
 
 
+matched = []
+standing_match, run.match_desktop = run.match_desktop, lambda *a: matched.append(a)
 run.Menu = WipingMenu
 menus.clear()
 opened.clear()
+relaunches.clear()
 answers.clear()
 try:
     run.run()
 except (Done, Quit):
     pass
-run.Menu = FakeMenu
+run.Menu, run.match_desktop = FakeMenu, standing_match
 
-shown = menus[-1]
-print(f"  сброс на заставке: меню собрано {len(menus)} раз, показанное стоит на "
-      f"{shown.n}, кадр заставки {opened}")
-if shown.n != 0:
-    problems.append(f"после сброса на заставке меню встало на прежний режим {shown.n}")
-if opened != [SPLASH_FRAME]:
-    problems.append(f"после сброса меню открылось без кадра заставки: {opened}")
+print(f"  сброс на заставке: режим под монитор подобран {len(matched)} раз, "
+      f"перезапуск {relaunches}, меню открыто {len(opened)} раз")
+if relaunches != [(False, "menu")]:
+    problems.append(f"после сброса на заставке игра не поднялась заново в меню: {relaunches}")
+if len(matched) != 1:
+    problems.append("после сброса на заставке режим окна не подобран под монитор")
+if opened:
+    problems.append("после сброса на заставке старая копия игры успела открыть меню")
+
+# Поднятая перезапуском игра заставку не показывает — её только что видели —
+# и открывается, куда просили: из настроек — в них, со сброса — в меню
+for place, wanted in (("settings", "настройки"), ("menu", "меню")):
+    os.environ[window.RESTART_ENV] = place
+    menus.clear()
+    opened.clear()
+    seen.clear()
+    answers.clear()
+    try:
+        run.run()
+    except (Done, Quit):
+        pass
+    del os.environ[window.RESTART_ENV]
+
+    splashed = any(screen.saw_screensaver for screen in menus)
+    first = next((name for name in seen if name in ("меню", "настройки")), None)
+    print(f"  запуск после перезапуска в «{place}»: заставка "
+          f"{'ПОКАЗАНА' if splashed else 'нет'}, первым открыт экран «{first}»")
+    if splashed:
+        problems.append(f"поднятая перезапуском в «{place}» игра снова показала заставку")
+    if first != wanted:
+        problems.append(f"поднятая перезапуском в «{place}» игра открылась в «{first}»")
 
 # Настройка анимаций доезжает до draw и при запуске, а не только по
 # «Применить»: выключив её, игрок закрывает игру, и открыться она обязана
@@ -622,12 +697,19 @@ run.Achievements = FakeAchievements
 seen.clear()
 menus.clear()
 answers.clear()
+github_checks = len(update_checks)
 
 started = time.perf_counter()
 try:
     run.run()
 except (Done, Quit):
     pass
+
+# Сборку для GameJolt обновляет его приложение — GitHub она не спрашивает
+print(f"  сборка для GameJolt спросила GitHub о новой версии: "
+      f"{'ДА' if len(update_checks) > github_checks else 'нет'}")
+if len(update_checks) > github_checks:
+    problems.append("сборка для GameJolt спрашивает GitHub о новой версии")
 
 reached_menu = time.perf_counter() - started
 

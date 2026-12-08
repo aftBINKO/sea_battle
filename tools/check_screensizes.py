@@ -407,13 +407,27 @@ print("=== кнопка «Восстановить настройки» ===")
 from harness import set_events
 from data.python import settings as settings_module
 
+#: Чем кончилась кнопка: перезапуском или простым выходом
+endings = []
+
+
 def leave(remember=True):
     """Настоящий выход, только без гашения pygame: стенду он нужен живым"""
     if remember:
         window.remember_window()
 
 
-settings_module.terminate = leave
+def relaunch(remember=True):
+    endings.append("перезапуск")
+    leave(remember)
+
+
+def close(remember=True):
+    endings.append("выход")
+    leave(remember)
+
+
+settings_module.restart, settings_module.terminate = relaunch, close
 set_events(lambda: [], "settings")
 
 # Играем в растянутом окне: его размер и место лежат в том же файле, что и
@@ -444,6 +458,12 @@ if left != ("нет", "нет"):
     problems.append(f"после кнопки окно осталось записанным как {left}")
 if after[2] != SETTING_VALUES["theme"][1]:
     problems.append(f"после кнопки тема {after[2]}, а настройки должны быть эталонными")
+
+# Восстановленные настройки читаются при запуске — игра поднимается заново
+# сама, а не закрывается в ожидании, что игрок запустит её снова
+print(f"  кнопка кончилась: {endings}")
+if endings != ["перезапуск"]:
+    problems.append(f"«Восстановить настройки» кончилась не перезапуском: {endings}")
 
 # --- полный экран по F11 ----------------------------------------------------
 

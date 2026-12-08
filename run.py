@@ -9,6 +9,7 @@ import sys
 from datetime import datetime
 from functools import partial
 from sys import exit
+import threading
 from threading import Event, Thread
 import time
 
@@ -31,12 +32,15 @@ ENDING_SHOWN_KEY = "developers_after_end"
 from data.python import storage
 from data.python.draw import set_motion
 from data.python.window import (available_sizes, create_window, current_canvas,
-                                current_fps, match_desktop, set_rumble, set_volume, terminate)
+                                current_fps, match_desktop, restart, restarted, set_rumble,
+                                set_volume)
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_setting, get_values, \
     set_statistic, set_values, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
+from data.python.saves import version as saves_version
 from data.python.achievements import Achievements, Titles, on_recount, set_player
-from data.python.support import open_discord, remember_place, report_crash
+from data.python.support import open_discord, remember_place, report_crash, thread_crash
+from data.python import updates
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
 from data.python.play import Play, PlayWithBot
@@ -97,7 +101,8 @@ def count_progress(path, award, trophy=None):
                   key="completed_achievements", add=False)
 
 
-def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, splash=None):
+def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, splash=None,
+              start=None):
     """Главный цикл: открывает экран по ответу меню и возвращается в меню.
 
     Вынесен из `run()` отдельной функцией, чтобы стенд мог провести по нему
@@ -115,6 +120,9 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, spla
     круга. Отдаём его здесь, а не меню, пришедшему из `run()`: цикл каждый
     круг строит меню заново, и кадр, отданный прежнему, пропадал вместе с
     ним — меню вставало разом.
+
+    `start` — что открыть первым, не показывая меню: перезапущенная из
+    настроек игра возвращается прямо в них.
     """
     path_config = os.path.join(path, "config.json")
     path_statistic = os.path.join(path, "statistic.json")
@@ -130,16 +138,18 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, spla
         menu.show_through(splash)
         splash = None  # заставка одна на запуск
 
-        result = menu.menu()  # меню
+        result = start or menu.menu()  # меню
+        start = None
 
         if result == "Settings":
             while True:  # цикл был создан для того, чтобы выходить из подменю в меню настройки
                 about, result_settings = About(screen, fps, path_config, award), settings.menu()
                 if result_settings == "restart":
                     # Разрешение в полноэкранном режиме SDL применяет только
-                    # при запуске. Настройки уже сохранены — закрываемся,
-                    # игрока об этом предупредили на самом экране.
-                    terminate()
+                    # при запуске. Настройки уже сохранены — поднимаемся
+                    # заново и сразу в настройки; об этом предупредили на
+                    # самом экране
+                    restart()
 
                 elif result_settings == "apply":
                     screen, fps = create_window(path)  # обновляем экран
@@ -238,6 +248,9 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
             award(1, 32, True)
             open_discord()
 
+        elif result == "Update":
+            updates.open_release()  # страница нового выпуска на GitHub
+
         recount()
 
 
@@ -253,8 +266,10 @@ def run():
     if gamejolt:
         path = gamejolt.save_directory(path)
 
-    # Упадёт игра — журнал ляжет рядом с сохранением
+    # Упадёт игра — журнал ляжет рядом с сохранением. Упадёт фоновый поток
+    # — туда же, но игра продолжит: потоки заводятся ниже, после этого
     remember_place(path)
+    threading.excepthook = thread_crash
 
     """Основные переменные"""
     archive, cfg, ach, stat = package(), \
@@ -374,21 +389,35 @@ def run():
     # свой список достижений `set_progress` не трогает, читает базу.
     menu, achievements = main_menu(screen, fps), Achievements(screen, fps, path)
 
+    # Подняли перезапуском — заставку игрок только что видел, и ждать входа
+    # незачем: открываем сразу, куда просили, а ник доедет к следующему меню
+    reopened = restarted()
+
+    # Вышла ли новая версия — спрашиваем GitHub фоном, пока идёт заставка.
+    # Только сборка для GitHub: версию для GameJolt ставят его приложением,
+    # и обновляет её оно само
+    if gamejolt is None:
+        updates.start_check(saves_version())
+
     pygame.mouse.set_visible(False)  # погашаем мышь
 
-    last_frame = menu.screensaver()
+    last_frame = None if reopened else menu.screensaver()
 
-    # На заставке сбросили данные — меню собираем заново: прежнее успело
-    # прочитать сохранение и встало бы на запомненный режим, которого уже нет.
-    # Главный цикл берёт у него место карусели для своего первого меню
+    # На заставке сбросили данные — поднимаемся заново, сразу в главное меню.
+    # Сохранение и настройки игра читает при запуске: громкость, анимации,
+    # частота кадров и окно остались бы прежними, а меню — на запомненном
+    # режиме, который сброс снова закрыл. Эталонные настройки — окно 1366x768,
+    # поэтому режим подбираем под монитор, как кнопка «Восстановить
+    # настройки»; размер окна не записываем — его только что сбросили
     if menu.wiped:
-        menu = main_menu(screen, fps)
+        match_desktop(path_config, available_sizes(SCREEN_SIZES))
+        restart(remember=False, opening="menu")
 
     # Заставка кончилась — даём входу немного времени доехать, чтобы ник
     # появился сразу. Ждём с запасом: своё время ожидания у запроса уже есть,
     # а это на случай, если он застрял где-то раньше — скажем, в разборе
     # имени. Не дождались — играем офлайн, а поток продолжает пробовать.
-    if gamejolt:
+    if gamejolt and not reopened:
         signed.wait(SIGN_IN_WAIT)
 
     pygame.mouse.set_visible(True)  # показываем мышь
@@ -432,7 +461,7 @@ def run():
 
     # Меню не встаёт на место заставки разом, а проступает сквозь её кадр
     main_loop(screen, fps, path, menu, main_menu, award, recount, nickname,
-              splash=last_frame)
+              splash=last_frame, start="Settings" if reopened == "settings" else None)
 
 
 if __name__ == "__main__":
