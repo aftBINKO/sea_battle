@@ -1,0 +1,41 @@
+# Проверки игры на каждый push и pull request — тот же набор, что
+# `python tools/run_checks.py` локально. Игра идёт без окна и без звука
+# (стенд ставит SDL_VIDEODRIVER/SDL_AUDIODRIVER=dummy), в сеть не ходит,
+# браузер не открывает. Windows — потому что игра собирается под неё и часть
+# путей (папка «Документы», ctypes.windll) есть только там.
+name: checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: Зависимости
+        run: python -m pip install -r requirements.txt
+
+      - name: Проверки
+        env:
+          PYTHONIOENCODING: utf-8
+          # Логи прогонщик кладёт во временную папку — уводим её туда, откуда
+          # их заберёт шаг ниже
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: python tools/run_checks.py
+
+      - name: Логи упавших проверок
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-logs
+          path: ${{ runner.temp }}/sea-battle-checks/
