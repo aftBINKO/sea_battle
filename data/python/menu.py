@@ -9,7 +9,7 @@ from .window import terminate, present, get_events, design_size, draw_cover, clo
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, download_glyph, \
     draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
     Button, BUTTON_HOVER, CONTENT_WIDTH, \
-    HIGHLIGHT, TEXT_SIZE, \
+    DIFFICULTIES, HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound, cover_geometry, day_time
@@ -1165,7 +1165,13 @@ class Menu(Screen):
 class Statistic(Screen):
     """Статистика"""
 
-    KEYS_HELP = (("Enter", "закрыть"),)
+    KEYS_HELP = (("Tab, Shift+Tab", "сменить вкладку"), ("Enter", "закрыть"))
+
+    TABS = ("Общее", "По сложности")
+    TABS_TOP = 104
+    TABS_HEIGHT = 40
+    TABS_GAP = 35
+    TABS_TEXT = 30
 
     #: Enter закрывает наравне с Esc: экран только показывает числа
     close_keys = (pygame.K_ESCAPE, pygame.K_RETURN)
@@ -1175,6 +1181,7 @@ class Statistic(Screen):
             path, "config.json"), os.path.join(path, "achievements.sqlite"), os.path.join(
             path, "statistic.json")
         super().__init__(screen, fps)
+        self.tab = 0
 
     def build(self):
         """Фон и подложка — оба во всю ширину холста"""
@@ -1183,10 +1190,52 @@ class Statistic(Screen):
         # Подложка рисуется, а не берётся картинкой под конкретную высоту
         self.panel = panel_rect(self.size)
 
+        tab_font = get_font(custom_font(1), self.TABS_TEXT)
+        widths = [tab_font.size(title)[0] for title in self.TABS]
+        strip = sum(widths) + self.TABS_GAP * (len(widths) - 1)
+        left = (self.size[0] - strip) // 2
+        self.tabs = []
+        for width in widths:
+            self.tabs.append(pygame.Rect(left, self.TABS_TOP, width, self.TABS_HEIGHT))
+            left += width + self.TABS_GAP
+
         # Числа читаем при сборке экрана: пока строки собирались в отрисовке,
         # каждый кадр открывал сохранение дважды и ходил в базу за титулом.
         # Поменяться им, пока экран открыт, всё равно неоткуда.
-        self.shown = self.rows()
+        white = (255, 255, 255)
+        font = get_font(custom_font(2), TEXT_SIZE)
+        general = [(font.render(row, True, white),) for row in self.rows()]
+        by_level = [(font.render(name, True, colour), font.render(result, True, white))
+                    for name, result, colour in self.difficulty_rows()]
+        note = get_font(custom_font(2), 28).render("Считается с версии 1.4", True, white)
+        by_level.append((note,))
+        self.lines = (self.place_rows(general), self.place_rows(by_level))
+
+    def place_rows(self, rows):
+        """Обе вкладки занимают столбец по середине холста."""
+        block = max(sum(text.get_width() for text in row) for row in rows)
+        left = text_left(self.size[0], block)
+        placed = []
+        for index, row in enumerate(rows):
+            x = left
+            for text in row:
+                rect = text.get_rect(topleft=(x, TEXT_TOP + TEXT_SIZE * index))
+                placed.append((text, rect))
+                x = rect.right
+        return placed
+
+    def difficulty_rows(self):
+        """Итоги боёв по уровням, с нуля для сохранений до версии 1.4."""
+        statistic = get_values(self.path_statistic, a=True, d=True)
+        games = statistic.get("level_games", {})
+        victories = statistic.get("level_victories", {})
+        rows = []
+        for level, (name, colour) in enumerate(DIFFICULTIES[1:], start=1):
+            played = games.get(str(level), 0)
+            won = victories.get(str(level), 0)
+            result = f"побед {won} из {played} ({round(100 * won / played)}%)" if played else "—"
+            rows.append((f"{name}: ", result, colour))
+        return rows
 
     def rows(self):
         """Строки статистики — их же меряет проверка вёрстки"""
@@ -1219,6 +1268,22 @@ class Statistic(Screen):
             f"Сюжет: {int(((int(mission) - 1) / 8) * 100) if mission not in ['8a', '8b'] else 100}%",
         ]
 
+    def open_tab(self, index, sound=True):
+        if index != self.tab:
+            if sound:
+                self.sound.play()
+            self.tab = index
+
+    def handle(self, event):
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
+            self.open_tab((self.tab + tab_step(event)) % len(self.TABS))
+            return
+
+        for index, tab in enumerate(self.tabs):
+            if self.clicked(event, tab, sound=None if index == self.tab else self.sound):
+                self.open_tab(index, sound=False)
+                return
+
     def paint(self):
         """Меню статистики"""
         self.screen.blit(self.fon, (0, 0))
@@ -1226,19 +1291,17 @@ class Statistic(Screen):
         self.sprites.draw(self.screen)
 
         white = (255, 255, 255)
-        font = get_font(custom_font(2), TEXT_SIZE)
-        rows = self.shown
+        blit_text(self.screen, get_font(custom_font(1), 50), "Статистика", (50, 50), white)
 
-        # Строки стоят столбцом по середине холста: считанные от левого края,
-        # они на широком экране жались в угол, а справа зияла пустая подложка
-        left = text_left(self.size[0], max(font.size(row)[0] for row in rows))
+        font = get_font(custom_font(1), self.TABS_TEXT)
+        for index, (rect, title) in enumerate(zip(self.tabs, self.TABS)):
+            colour = white if index == self.tab else (170, 170, 170)
+            blit_text(self.screen, font, title, rect.midleft, colour, anchor="midleft")
+            if index == self.tab:
+                y = rect.bottom - 4
+                pygame.draw.line(self.screen, colour, (rect.left, y), (rect.right - 1, y), 3)
 
-        blit_text(self.screen, get_font(custom_font(1), 50), "Статистика",
-                  (50, 50), white)
-
-        for index, row in enumerate(rows):
-            self.screen.blit(font.render(row, True, white),
-                             (left, TEXT_TOP + TEXT_SIZE * index))
+        self.screen.blits(self.lines[self.tab])
 
 
 class Instruction(Screen):

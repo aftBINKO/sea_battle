@@ -6,10 +6,10 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    cross_for, green_for, hit_mark,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, GREEN_ON_DARK,
-                   MARK_RED, MARK_INSET)
+                   HIGHLIGHT, MARK_RED, MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
-from .saves import get_values, set_statistic
+from .saves import MAX_LEVEL, get_values, record_game, set_statistic, xp_level
 from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START, FLEET
 from .achievements import recount
 from .screen import AGAIN_WAIT, Screen, back_key, tab_step
@@ -598,6 +598,14 @@ OVER_STEP = (25, 35)
 #: плашка награды и карусель.
 OVER_COUNT = 60
 
+#: Вся заливка, даже при нескольких новых уровнях, занимает меньше полутора секунд.
+OVER_XP_TIME = 1400
+
+#: Пустая часть полосы — тёмная и в светлой рамке. Серая без рамки сливалась
+#: с кораблём на фоне: где у полосы конец и сколько осталось, видно не было.
+OVER_XP_EMPTY = (30, 30, 30)
+OVER_XP_EDGE = (200, 200, 200)
+
 #: Что предлагаем после сюжетной партии: победа ведёт к следующему заданию,
 #: поражение — к тому же самому
 AGAIN_WIN = "Продолжить"
@@ -644,7 +652,8 @@ class GameOver(Screen):
         #: Выстрелы, попадания и лучшая серия партии; None — итога нет
         self.summary = summary
 
-        set_statistic(path_statistic, 1, key="games")
+        before_xp = get_values(path_statistic, "XP")[0]
+        record_game(path_statistic, win, difficulty)
 
         # Выстрелы и попадания копим за все партии: из них статистика считает
         # общую меткость
@@ -660,9 +669,6 @@ class GameOver(Screen):
             if summary[2] > best:
                 set_statistic(path_statistic, summary[2], key=STREAK_KEY, add=False)
                 self.record = best > 0
-        if win is not None:
-            set_statistic(path_statistic, 1, key="victories" if win else "defeats")
-
         if mission is not None and win:
             if mission not in ["8", "8a", "8b"]:
                 set_statistic(path_statistic, 1, key="mission", t=str)
@@ -679,6 +685,10 @@ class GameOver(Screen):
         # «Press F» за первое поражение выезжала уже там, а не здесь, где
         # игрок это поражение и увидел.
         recount(trophy)
+
+        after_xp = get_values(path_statistic, "XP")[0]
+        self.xp_stages = self.level_stages(before_xp, after_xp)
+        self.xp_elapsed = 0 if moving() and before_xp != after_xp else OVER_XP_TIME
 
         super().__init__(screen, fps)
 
@@ -704,14 +714,62 @@ class GameOver(Screen):
         self.menu()
 
     def move_lit(self, passed):
-        """Досчитать счёт — раз в кадр, по времени, а не по числу кадров"""
+        """Досчитать счёт и опыт по времени, а не по числу кадров."""
         super().move_lit(passed)
 
         if not moving():
+            self.xp_elapsed = OVER_XP_TIME
             self.shown = self.score * 5  # анимации выключены: счёт готов сразу
             return
 
         self.shown = min(self.score * 5, self.shown + OVER_COUNT * passed / 1000)
+        self.xp_elapsed = min(OVER_XP_TIME, self.xp_elapsed + passed)
+
+    @staticmethod
+    def level_stages(before, after):
+        """Отрезки заливки, каждый в пределах одного уровня."""
+        last_level, last_xp, last_requirement = xp_level(after)
+        level, xp, requirement = xp_level(before)
+        stages = []
+        while level < last_level:
+            stages.append((level, xp, requirement, requirement))
+            before += requirement - xp
+            level, xp, requirement = xp_level(before)
+        stages.append((last_level, xp, last_xp, last_requirement))
+        return stages
+
+    def level_progress(self):
+        """Уровень на текущем шаге, подпись XP и доля заливки."""
+        position = self.xp_elapsed * len(self.xp_stages) / OVER_XP_TIME
+        index = min(int(position), len(self.xp_stages) - 1)
+        level, start, end, requirement = self.xp_stages[index]
+        # Перед сбросом ненадолго оставляем полную полосу, чтобы переход
+        # был заметен и при редких кадрах. Последний отрезок идёт до конца.
+        portion = position - index
+        if index < len(self.xp_stages) - 1:
+            portion = min(1, portion / 0.8)
+        xp = start + (end - start) * portion
+        if level == MAX_LEVEL:
+            return level, f"{int(xp)} XP", 1
+        return level, f"{int(xp)}/{requirement} XP", xp / requirement
+
+    def level_texts(self, level, progress):
+        """Подписи над полосой и под ней, вместе с плашкой нового уровня."""
+        font = get_font(custom_font(2), tuned(self.size[1], *OVER_TEXT))
+        label = font.render(f"Уровень {level}", True, (255, 255, 255))
+        labels = [label]
+        # Раньше времени не поздравляем: полоса ещё на прежнем уровне
+        if level > self.xp_stages[0][0]:
+            labels.append(font.render("Новый уровень!", True, HIGHLIGHT))
+        gap = 20
+        left = self.xp_bar.centerx - (sum(text.get_width() for text in labels)
+                                      + gap * (len(labels) - 1)) // 2
+        for text in labels:
+            yield text, text.get_rect(bottomleft=(left, self.xp_bar.top - 6))
+            left += text.get_width() + gap
+
+        text = font.render(progress, True, (255, 255, 255))
+        yield text, text.get_rect(midtop=(self.xp_bar.centerx, self.xp_bar.bottom + 5))
 
     def summary_text(self):
         """Строка итога: выстрелы, меткость и лучшая серия попаданий"""
@@ -732,9 +790,9 @@ class GameOver(Screen):
             [("Победа" if self.win else
               ("Игра завершена" if self.win is None else "Поражение")),
              OVER_TOP, OVER_TITLE, 1],
-            ["Счёт:", self.size[1] // 2 - step, body, 2],
-            [f"Награда: {self.xp} XP", self.size[1] // 2 + step, body, 2],
-            [self.summary_text(), self.size[1] // 2 + step * 3, body, 2]]:
+            ["Счёт:", self.score_y - step, body, 2],
+            [f"Награда: {self.xp} XP", self.score_y + step, body, 2],
+            [self.summary_text(), self.score_y + step * 3, body, 2]]:
             if not line[0]:
                 continue
             text = get_font(custom_font(line[3]), line[2]).render(line[0], True, (255, 255, 255))
@@ -759,7 +817,11 @@ class GameOver(Screen):
             button.place(left, top)
             left += button.rect.width + AGAIN_GAP
 
+        step = tuned(self.size[1], *OVER_STEP)
+        self.score_y = self.size[1] // 2 - 2 * step
         self.texts = self.result_texts()
+        self.xp_bar = pg.Rect(0, 0, tuned(self.size[1], 350, 480), 12)
+        self.xp_bar.midtop = (self.size[0] // 2, self.texts[-1][1].bottom + step + 18)
 
     def row(self):
         """Кнопки слева направо: «Продолжить», «Повторить попытку» или
@@ -835,7 +897,17 @@ class GameOver(Screen):
         for text in self.texts:
             self.screen.blit(text[0], text[1])
 
-        line = [str(round(self.shown)), self.size[1] // 2,
+        level, progress, fraction = self.level_progress()
+        pg.draw.rect(self.screen, OVER_XP_EMPTY, self.xp_bar, border_radius=6)
+        fill = self.xp_bar.copy()
+        fill.width = round(fill.width * fraction)
+        if fill.width:
+            pg.draw.rect(self.screen, HIGHLIGHT, fill, border_radius=6)
+        pg.draw.rect(self.screen, OVER_XP_EDGE, self.xp_bar.inflate(4, 4), 2, border_radius=8)
+        for text, rect in self.level_texts(level, progress):
+            self.screen.blit(text, rect)
+
+        line = [str(round(self.shown)), self.score_y,
                 tuned(self.size[1], *OVER_TEXT), 2]
         text = get_font(custom_font(line[3]), line[2]).render(
             line[0], True, (255, 255, 255))

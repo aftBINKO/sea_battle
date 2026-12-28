@@ -173,24 +173,44 @@ def set_statistic(path, value, key="XP", add=True, t=None):
     write_json(path, statistic)
 
 
+def record_game(path, win, difficulty):
+    """Записать общий итог и разбивку партии одной записью сохранения."""
+    statistic = get_values(path, a=True, d=True)
+    statistic["games"] = int(statistic["games"]) + 1
+
+    if win is not None:
+        key = "victories" if win else "defeats"
+        statistic[key] = int(statistic[key]) + 1
+
+        # В старых сохранениях разбивки нет, а у «Добычи» нет побед и поражений.
+        level = str(difficulty)
+        games = statistic.setdefault("level_games", {})
+        victories = statistic.setdefault("level_victories", {})
+        games[level] = games.get(level, 0) + 1
+        if win:
+            victories[level] = victories.get(level, 0) + 1
+
+    write_json(path, statistic)
+
+
+MAX_LEVEL = 100
+
+
+def xp_level(xp):
+    """Уровень, опыт внутри уровня и порог. На потолке XP остаётся сверх порога."""
+    for level in range(MAX_LEVEL):
+        requirement = 100 * (level + 1)
+        if xp < requirement:
+            return level, xp, requirement
+        xp -= requirement
+    return MAX_LEVEL, xp, requirement
+
+
 def format_xp(path):
     """Функция возвращает отформатированный уровень"""
-    with open(path, encoding="utf-8") as statistic_for_read:
-        statistic = json.load(statistic_for_read)
-
-        xp = statistic["XP"]
-
-    level, requirement, x = None, None, xp
-
-    for i in range(100):
-        level, requirement = i, 100 * (i + 1)
-
-        if requirement - x > 0:
-            return f"{level} LVL\n{x}/{requirement} XP", level, x, requirement
-        x -= requirement
-
-    # На сотом уровне возвращали кортеж на одно значение короче остальных
-    return f"100 LVL\n{x} XP", 100, x, requirement
+    level, xp, requirement = xp_level(get_values(path, "XP")[0])
+    progress = f"{xp}/{requirement}" if level < MAX_LEVEL else str(xp)
+    return f"{level} LVL\n{progress} XP", level, xp, requirement
 
 
 def get_setting(path_config, key, default):
