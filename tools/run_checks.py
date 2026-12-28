@@ -53,6 +53,7 @@ CHECKS = (
     ("плашка с наградой", ["check_notify.py"]),
     ("пересборка поля", ["check_relayout.py"]),
     ("холостой кадр", ["check_frames.py"]),
+    ("боевые отметки, награда и итог", ["check_battle_feel.py"]),
     ("уровень после партии и победы по сложности", ["check_level_stats.py"]),
 )
 

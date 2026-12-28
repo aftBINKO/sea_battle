@@ -6,13 +6,14 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    scroll_width, mark_glyph, scrolled_row, BoardLayout, Button, Scrollbar,
                    cross_for, green_for, hit_mark,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, GREEN_ON_DARK,
-                   HIGHLIGHT, MARK_RED, MARK_INSET)
+                   FARM_XP, HIGHLIGHT, MARK_RED, MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
 from .saves import MAX_LEVEL, get_values, record_game, set_statistic, xp_level
 from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START, FLEET
 from .achievements import recount
 from .screen import AGAIN_WAIT, Screen, back_key, tab_step
+from functools import lru_cache
 import math
 import pygame as pg
 import os
@@ -410,9 +411,25 @@ AROUND_OWN = 20    # обвести потопленный корабль игр
 AROUND_ENEMY = 30  # обвести потопленный корабль бота на поле врага
 
 
-class Cell(pg.sprite.Sprite):
-    miss_image = load_image("nepopal.png")
+#: Насколько плотна штриховка промаха на светлом и на тёмном поле. В полную
+#: силу она к концу партии перекрикивала корабли и нетронутые клетки. На
+#: чёрном держим плотнее: белый штрих там тускнеет заметнее, чем чёрный на белом.
+MISS_ON_LIGHT = 92
+MISS_ON_DARK = 117
 
+
+@lru_cache(maxsize=64)
+def miss_mark(color, size):
+    """Штриховка поверх цвета поля, одинаковая после выстрела и растягивания."""
+    mark = pg.Surface((size, size))
+    mark.fill(color)
+    hatch = pg.transform.smoothscale(load_image("nepopal.png"), (size, size))
+    hatch.set_alpha(MISS_ON_LIGHT if sum(color[:3]) > 382 else MISS_ON_DARK)
+    mark.blit(hatch, (0, 0))
+    return mark
+
+
+class Cell(pg.sprite.Sprite):
     def __init__(self, battle, rect, size, x, y, theme, *op):
         super().__init__(*op)
         self.battle = battle
@@ -534,23 +551,20 @@ class Cell(pg.sprite.Sprite):
                     state.hits_by_bot += 1
 
                 else:
-                    self.stamp(pg.transform.scale(Cell.miss_image,
-                                                  (self.size - 1, self.size - 1)))
+                    self.stamp(miss_mark(self.color, self.size - 1))
                     state.turn += 1
 
         elif mode == AROUND_OWN:
             for cell, far in event:
                 if self.pos == cell:
-                    self.stamp(pg.transform.scale(Cell.miss_image,
-                                                  (self.size - 1, self.size - 1)),
+                    self.stamp(miss_mark(self.color, self.size - 1),
                                far * MARK_WAVE)
                     state.marked_player.append(self.pos)
 
         elif mode == AROUND_ENEMY:
             for cell, far in event:
                 if self.pos == cell:
-                    self.stamp(pg.transform.scale(Cell.miss_image,
-                                                  (self.size - 1, self.size - 1)),
+                    self.stamp(miss_mark(self.color, self.size - 1),
                                far * MARK_WAVE)
                     state.open_cell_player.append(self.pos)
 
@@ -562,8 +576,7 @@ class Cell(pg.sprite.Sprite):
                                           MARK_INSET))
                     state.hits_by_player += 1
                 else:
-                    self.stamp(pg.transform.scale(Cell.miss_image,
-                                                  (self.size - 1, self.size - 1)))
+                    self.stamp(miss_mark(self.color, self.size - 1))
                     state.turn += 1
                 state.open_cell_player.append(self.pos)
 
@@ -578,25 +591,12 @@ AGAIN_GAP = 30
 #: строк итога и шаг между ними — под холст 768 и 1080, между ними и за ними
 #: считается.
 #:
-#: Числами были заданы все четыре, и счёт выходил одинаковым на любом холсте:
-#: на 720 он занимал три сотых высоты, на 1440 — полторы, то есть вдвое мельче
-#: относительно экрана, да ещё посреди пустой подложки. Остальные экраны игры
-#: так не делают: кегли там ведутся по высоте холста.
-#:
 #: Заголовок оставлен постоянным нарочно: он крупный и на малом холсте, а
 #: выросши вместе с высотой, на 1440 занимал чуть не половину подложки.
 OVER_TITLE = 100
 OVER_TOP = 100
 OVER_TEXT = (25, 35)
 OVER_STEP = (25, 35)
-
-#: С какой скоростью набегает счёт — единиц в секунду. Прежде он рос по
-#: единице за кадр, и на сотне шагов это давало 3.3 секунды при тридцати
-#: кадрах против 0.8 при ста двадцати. Шестьдесят — столько же, сколько
-#: выходило при шестидесяти кадрах: привычная скорость сохранена, но теперь
-#: она одна на все частоты. Тем же способом уже вылечены стрелка меню,
-#: плашка награды и карусель.
-OVER_COUNT = 60
 
 #: Вся заливка, даже при нескольких новых уровнях, занимает меньше полутора секунд.
 OVER_XP_TIME = 1400
@@ -625,6 +625,16 @@ HITS_KEY = "hits"
 STREAK_KEY = "best_streak"
 
 
+def remaining_decks(count):
+    """Сколько палуб противника осталось, с учётом исключения для 11–14."""
+    ending = count % 10 if not 11 <= count % 100 <= 14 else 0
+    if ending == 1:
+        return f"У противника осталась {count} палуба"
+
+    noun = "палубы" if 2 <= ending <= 4 else "палуб"
+    return f"У противника осталось {count} {noun}"
+
+
 class GameOver(Screen):
     """Завершение игры"""
 
@@ -640,13 +650,14 @@ class GameOver(Screen):
     close_colour = None
     close_keys = ()
 
-    def __init__(self, screen, fps, path, win, score, xp, difficulty, mission=None,
-                 trophy=None, summary=None):
+    def __init__(self, screen, fps, path, win, hits, xp, difficulty, mission=None,
+                 trophy=None, summary=None, *, own_decks=None):
         self.path_config, path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "statistic.json")
 
         self.win = win
-        self.score = score
+        self.hits = hits
+        self.own_decks = own_decks
         self.xp = xp
 
         #: Выстрелы, попадания и лучшая серия партии; None — итога нет
@@ -708,21 +719,16 @@ class GameOver(Screen):
         #: Идёт за мышью, поэтому наводиться и жать можно вперемешку.
         self.cursor = 0
 
-        #: Счёт набегает на глазах, а не появляется готовым
-        self.shown = 0
-
         self.menu()
 
     def move_lit(self, passed):
-        """Досчитать счёт и опыт по времени, а не по числу кадров."""
+        """Залить полосу опыта по времени, а не по числу кадров."""
         super().move_lit(passed)
 
         if not moving():
             self.xp_elapsed = OVER_XP_TIME
-            self.shown = self.score * 5  # анимации выключены: счёт готов сразу
             return
 
-        self.shown = min(self.score * 5, self.shown + OVER_COUNT * passed / 1000)
         self.xp_elapsed = min(OVER_XP_TIME, self.xp_elapsed + passed)
 
     @staticmethod
@@ -780,23 +786,33 @@ class GameOver(Screen):
         return (f"Выстрелов: {shots}, меткость {round(100 * hits / shots)}%, "
                 f"лучшая серия: {streak}" + (" — новый рекорд!" if self.record else ""))
 
-    def result_texts(self):
-        """Итог партии — надписи по центру экрана"""
-        texts = []
-        body = tuned(self.size[1], *OVER_TEXT)
-        step = tuned(self.size[1], *OVER_STEP)
+    def decks_text(self):
+        if self.win is None:
+            return f"Подбито {self.hits} из 20 палуб"
+        if not self.win:
+            return remaining_decks(20 - self.hits)
+        if self.own_decks is None:
+            return ""
 
-        for line in [
-            [("Победа" if self.win else
-              ("Игра завершена" if self.win is None else "Поражение")),
-             OVER_TOP, OVER_TITLE, 1],
-            ["Счёт:", self.score_y - step, body, 2],
-            [f"Награда: {self.xp} XP", self.score_y + step, body, 2],
-            [self.summary_text(), self.score_y + step * 3, body, 2]]:
-            if not line[0]:
-                continue
-            text = get_font(custom_font(line[3]), line[2]).render(line[0], True, (255, 255, 255))
-            texts.append([text, text.get_rect(center=(self.size[0] // 2, line[1]))])
+        verb = "Уцелела" if self.own_decks == 1 else "Уцелело"
+        return f"{verb} {self.own_decks} из 20 ваших палуб"
+
+    def result_texts(self):
+        """Итог партии — надписи по центру экрана."""
+        center = self.size[0] // 2
+        title = ("Победа" if self.win else
+                 ("Игра завершена" if self.win is None else "Поражение"))
+        text = get_font(custom_font(1), OVER_TITLE).render(title, True, (255, 255, 255))
+        texts = [(text, text.get_rect(center=(center, OVER_TOP)))]
+
+        body = get_font(custom_font(2), tuned(self.size[1], *OVER_TEXT))
+        step = tuned(self.size[1], *OVER_STEP)
+        y = self.size[1] // 2 - 2 * step
+        for line in (self.decks_text(), f"Награда: {self.xp} XP", self.summary_text()):
+            if line:
+                text = body.render(line, True, (255, 255, 255))
+                texts.append((text, text.get_rect(center=(center, y))))
+                y += step + 8
 
         return texts
 
@@ -818,7 +834,6 @@ class GameOver(Screen):
             left += button.rect.width + AGAIN_GAP
 
         step = tuned(self.size[1], *OVER_STEP)
-        self.score_y = self.size[1] // 2 - 2 * step
         self.texts = self.result_texts()
         self.xp_bar = pg.Rect(0, 0, tuned(self.size[1], 350, 480), 12)
         self.xp_bar.midtop = (self.size[0] // 2, self.texts[-1][1].bottom + step + 18)
@@ -907,11 +922,11 @@ class GameOver(Screen):
         for text, rect in self.level_texts(level, progress):
             self.screen.blit(text, rect)
 
-        line = [str(round(self.shown)), self.score_y,
-                tuned(self.size[1], *OVER_TEXT), 2]
-        text = get_font(custom_font(line[3]), line[2]).render(
-            line[0], True, (255, 255, 255))
-        self.screen.blit(text, text.get_rect(center=(self.size[0] // 2, line[1])))
+
+#: Оставляем время прочитать слова при быстрой серии, затем гасим их.
+SHOT_HOLD = 1200
+SHOT_TIME = 1550
+SUNK_NAMES = ("однопалубный", "двухпалубный", "трёхпалубный", "четырёхпалубный")
 
 
 class PlayWithBot(Screen):
@@ -995,7 +1010,11 @@ class PlayWithBot(Screen):
         # потопленные из battle.ship_cells_player, а рисовать их надо до конца боя
         self.ship_cells = [list(ship) for ship in self.battle.ship_cells_player]
 
+        self.shot_text = ""
+        self.shot_elapsed = 0
+        self.shot_opacity = Glide(0)
         self.measure()
+        self.measure_shot()
 
         # Свои корабли рисуем заново по клеткам: спрайты с экрана расстановки
         # свёрстаны под другую сетку и в бою оказались бы не на своих местах.
@@ -1107,6 +1126,49 @@ class PlayWithBot(Screen):
         self.font = get_font(self.font_2, int(self.cell * 0.6))
         self.title_font = get_font(self.font_1, int(self.title_height * 0.55))
 
+    def measure_shot(self):
+        layout = self.layout_bot
+        top = self.title_height // 2 + self.title_font.get_height() // 2 + 3
+        bottom = layout.y - layout.label // 2 - self.font.get_height() // 2 - 3
+        center = layout.rect.centerx
+        width = layout.size
+        # Серия — через двоеточие: знак умножения в игровом шрифте выглядит
+        # как буква «Ч», а строка чужим шрифтом среди остальных терялась
+        longest = f"Потоплен {SUNK_NAMES[-1]}! Серия: 12"
+        for size in range(tuned(self.height, 27, 38), 0, -1):
+            font = get_font(self.font_2, size)
+            height = font.get_height()
+            y = (top + bottom) // 2
+            # Если крестик попал в ту же строку, оставляем ему место справа.
+            row_width = (min(width, 2 * (self.close_button.rect.left - center - 4))
+                         if y - height // 2 < self.close_button.rect.bottom
+                         and y + height // 2 > self.close_button.rect.top else width)
+            if font.size(longest)[0] <= row_width and height <= bottom - top:
+                break
+
+        self.shot_font = font
+        self.shot_font_size = size
+        self.shot_center = (center, y)
+        self.render_shot()
+
+    def render_shot(self):
+        self.shot_picture = (self.shot_font.render(self.shot_text, True, self.t[1])
+                             if self.shot_text else None)
+
+    def report_shot(self, hit, sunk):
+        if not hit:
+            self.shot_text = ""
+        elif sunk:
+            self.shot_text = f"Потоплен {SUNK_NAMES[sunk - 1]}!"
+        else:
+            self.shot_text = "Ранен!"
+        if hit and self.streak >= 3:
+            self.shot_text += f" Серия: {self.streak}"
+
+        self.shot_elapsed = 0
+        self.shot_opacity.snap(1 if hit else 0)
+        self.render_shot()
+
     def relayout(self):
         """Пересобрать оба поля под новую ширину и вернуть на них отметки.
 
@@ -1115,6 +1177,7 @@ class PlayWithBot(Screen):
         по этим спискам поля и восстанавливаются.
         """
         self.measure()
+        self.measure_shot()
 
         for sprite in (list(self.all_sprites_1) + list(self.all_sprites_2)
                        + list(self.battle.bot_hit_group) + list(self.ships)):
@@ -1135,8 +1198,7 @@ class PlayWithBot(Screen):
                 HitMark(self.battle, cell.pos, cell.size, cell.rect.x, cell.rect.y,
                         self.battle.bot_hit_group).settle()
             else:
-                cell.restore(pg.transform.scale(Cell.miss_image,
-                                                (cell.size - 1, cell.size - 1)))
+                cell.restore(miss_mark(cell.color, cell.size - 1))
 
         # Поле противника: и попадания, и промахи лежат на самой клетке
         for cell in self.all_sprites_2:
@@ -1146,8 +1208,7 @@ class PlayWithBot(Screen):
             hit = self.board_bot[cell.pos[1]][cell.pos[0]] == 1
             cell.restore(mark_glyph(hit_mark(cell.color), cell.size - 1,
                                     MARK_INSET) if hit
-                         else pg.transform.scale(Cell.miss_image,
-                                                 (cell.size - 1, cell.size - 1)))
+                         else miss_mark(cell.color, cell.size - 1))
 
         # Отметки на пересобранном поле уже стоят: они не случились только
         # что, а пережили растягивание окна — наплывать им незачем
@@ -1247,20 +1308,25 @@ class PlayWithBot(Screen):
         before = len(self.battle.open_cell_player)
 
         if self.battle.turn % 2 == 0:
-            afloat = len(self.battle.ship_cells_bot)
+            afloat = self.battle.ship_cells_bot[:]
             hits = self.battle.hits_by_player
             self.all_sprites_2.update(self.board_bot, event)
 
             # Выстрел прошёл — в счёт, и серия попаданий растёт или рвётся.
             # Меряем до кольца вокруг потопленного: его клетки не выстрелы
-            if len(self.battle.open_cell_player) > before:
+            fired = len(self.battle.open_cell_player) > before
+            if fired:
+                hit = self.battle.hits_by_player > hits
                 self.shots += 1
-                self.streak = self.streak + 1 if self.battle.hits_by_player > hits else 0
+                self.streak = self.streak + 1 if hit else 0
                 self.best_streak = max(self.best_streak, self.streak)
 
             self.all_sprites_2.update(self.board, self.battle.sunk_around(), AROUND_ENEMY)
-            if len(self.battle.ship_cells_bot) < afloat:
+            sunk = next((len(ship) for ship in afloat if ship not in self.battle.ship_cells_bot), 0)
+            if sunk:
                 rumble(*RUMBLE_SANK)
+            if fired:
+                self.report_shot(hit, sunk)
 
         if aimed and len(self.battle.open_cell_player) > before:
             self.sound.play()
@@ -1633,6 +1699,18 @@ class PlayWithBot(Screen):
             for fill, one in zip(self.fleet_fill[side], alive):
                 fill.step(1 if one else 0, passed)
 
+        if self.shot_picture is not None:
+            elapsed = self.shot_elapsed
+            self.shot_elapsed += passed
+            if self.shot_elapsed >= SHOT_TIME:
+                self.shot_text = ""
+                self.shot_picture = None
+                self.shot_opacity.snap(0)
+            elif moving() and self.shot_elapsed > SHOT_HOLD:
+                self.shot_opacity.step(0, self.shot_elapsed - max(elapsed, SHOT_HOLD))
+            elif not moving():
+                self.shot_opacity.snap(1)
+
         # Проиграли — корабли противника проявляются, пока держим поле
         self.reveal.step(1 if self.lost() else 0, passed)
 
@@ -1726,7 +1804,7 @@ class PlayWithBot(Screen):
 
         win = state.hits_by_player == 20
         if self.xp == "Farm":
-            self.xp = state.hits_by_player * [0, 5, 10, 20, 40, 500][self.difficulty]
+            self.xp = state.hits_by_player * FARM_XP[self.difficulty]
             win = None
         elif not win:
             self.xp = 0
@@ -1736,7 +1814,8 @@ class PlayWithBot(Screen):
         over = GameOver(self.screen, self.fps, self.path, win, state.hits_by_player,
                         self.xp, self.difficulty, mission=self.mission,
                         trophy=self.trophy,
-                        summary=(self.shots, state.hits_by_player, self.best_streak))
+                        summary=(self.shots, state.hits_by_player, self.best_streak),
+                        own_decks=20 - state.hits_by_bot)
         self.ending = over.outcome
 
         self.close(over)
@@ -1898,6 +1977,11 @@ class PlayWithBot(Screen):
             text = self.title_font.render(caption, True, self.t[1])
             self.screen.blit(text, text.get_rect(
                 center=(layout.rect.centerx, self.title_height // 2)))
+
+        if self.shot_picture is not None:
+            self.shot_picture.set_alpha(round(255 * self.shot_opacity.at))
+            self.screen.blit(self.shot_picture,
+                             self.shot_picture.get_rect(center=self.shot_center))
 
     def add_cell(self):
 

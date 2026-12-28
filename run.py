@@ -30,13 +30,13 @@ ENDINGS = ("8a", "8b")
 ENDING_SHOWN_KEY = "developers_after_end"
 
 from data.python import storage
-from data.python.draw import set_motion
+from data.python.draw import WIN_XP, set_motion
 from data.python.window import (available_sizes, create_window, current_canvas,
                                 current_fps, match_desktop, restart, restarted, set_rumble,
                                 set_volume)
 from data.python.notify import on_achievements
 from data.python.saves import format_xp, extract_files, get_setting, get_values, \
-    set_statistic, set_values, repair_saves, sync_achievement_texts, package, SCREEN_SIZES
+    set_statistic, set_values, repair_saves, sync_achievement_texts, package, SCREEN_SIZES, SETTING_VALUES
 from data.python.saves import version as saves_version
 from data.python.achievements import Achievements, Titles, on_recount, set_player
 from data.python.support import open_discord, remember_place, report_crash, thread_crash
@@ -184,14 +184,14 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, spla
             # сразу, без меню. Сложность и тему спрашиваем перед каждой: тема
             # «по времени суток» за долгую серию партий успевает смениться
             while True:
-                d = ["easiest", "easy", "normal", "hard", "impossible"].index(
+                d = SETTING_VALUES["difficulty"][0].index(
                     get_values(path_config, "difficulty")[0]) + 1  # получаем сложность
                 theme_value = get_values(path_config, "theme")[0]
 
                 # Достижение за сыгранную партию, а не за заход в режим. Едет с
                 # партией: экран завершения выдаёт его сам, чтобы плашка выехала
                 # там, а не по возвращении в главное меню.
-                xp = [0, 150, 300, 600, 1200, 10000][d] if result == "Play_With_Bot" else "Farm"
+                xp = WIN_XP[d] if result == "Play_With_Bot" else "Farm"
                 game = PlayWithBot(screen, fps, path, xp, d,
                                    theme_value == "day" or (
                                        theme_value == "by_time_of_day" and 8 <= int(

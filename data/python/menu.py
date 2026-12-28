@@ -9,11 +9,11 @@ from .window import terminate, present, get_events, design_size, draw_cover, clo
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, download_glyph, \
     draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
     Button, BUTTON_HOVER, CONTENT_WIDTH, \
-    DIFFICULTIES, HIGHLIGHT, TEXT_SIZE, \
+    DIFFICULTIES, FARM_XP, WIN_XP, HIGHLIGHT, TEXT_SIZE, \
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound, cover_geometry, day_time
-from .saves import format_xp, get_setting, get_values, extract_files, package, set_values
+from .saves import SETTING_VALUES, format_xp, get_setting, get_values, extract_files, package, set_values
 from .screen import AGAIN_WAIT, LONGEST_FRAME, Screen, back_key, tab_step
 from . import updates
 from .support import BUG_HINT
@@ -656,6 +656,13 @@ class Menu(Screen):
         self.hint = None if int(get_values(self.path_statistic, "mission")[0]) > 1 \
             else "Чтобы открыть все режимы, пройди «Пролог»"
 
+        levels, default = SETTING_VALUES["difficulty"]
+        difficulty = levels.index(get_setting(self.path_config, "difficulty", default)) + 1
+        self.mode_rewards = {
+            "Play_With_Bot": self.reward_line(difficulty, f"{WIN_XP[difficulty]} XP за победу"),
+            "Farm": self.reward_line(difficulty, f"{FARM_XP[difficulty]} XP за попадание"),
+        }
+
         #: Сколько ещё ждём второго Esc, мс; ноль — выход не начат. Экран
         #: открывают заново после каждого режима, и начатый выход туда не
         #: переносится: вернувшись из партии, игрок не ждёт, что одно
@@ -674,6 +681,35 @@ class Menu(Screen):
         # надо разложить сразу, иначе кадр растягивания выйдет со старыми.
         # Нулевое время: раскладываем, никуда не двигая
         self.move_lit(0)
+
+    def reward_line(self, difficulty, reward):
+        name, color = DIFFICULTIES[difficulty]
+        font = get_font(custom_font(2), 25)
+        name_width = font.size(name)[0]
+        reward = f" — {reward}"
+        width = name_width + font.size(reward)[0]
+        # Тень выходит за габариты букв. Собираем оба цвета вместе, чтобы
+        # вся надпись проявлялась с одной прозрачностью при подъезде кнопки.
+        pad = 8
+        line = pygame.Surface((width + 2 * pad, font.get_height() + 2 * pad),
+                              pygame.SRCALPHA)
+        blit_text(line, font, name, (pad, pad), color)
+        blit_text(line, font, reward, (pad + name_width, pad))
+
+        return line
+
+    def paint_reward(self):
+        index = round(self.travel.at)
+        if index >= len(self.actions):
+            return
+        line = self.mode_rewards.get(self.actions[index])
+        if line is None:
+            return
+
+        share = 1 - 2 * abs(self.travel.at - index)
+        line.set_alpha(round(255 * share))
+        top = self.hint_spot[1] + get_font(custom_font(2), 25).get_height() + 4
+        self.screen.blit(line, line.get_rect(midtop=(self.frame.centerx, top)))
 
     def add_sprites(self):
         """Что стоит в меню: карусель кнопок, полоса с вырезом и рамка выреза"""
@@ -1036,6 +1072,8 @@ class Menu(Screen):
             hint = HELP_HINT_PAD if gamepad_connected() else HELP_HINT
         if hint is not None:
             blit_text(self.screen, get_font(custom_font(2), 25), hint, self.hint_spot)
+
+        self.paint_reward()
 
         if self.nickname:
             blit_text(self.screen, get_font(self.font_1, 50), self.nickname,
