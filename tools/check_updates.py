@@ -329,4 +329,51 @@ time.sleep(0.1)
 if opened_links:
     problems.append("без новой версии open_release всё равно что-то открыл")
 
+# Весь путь, как при запуске: настоящий start_check() со своим потоком и
+# настоящим запросом, подменена одна сеть. Выше отказ сети проверяется
+# прямым вызовом check() — до потока он не доходит, а упади поток, игрок
+# получил бы журнал ошибки за то, что у него нет интернета
+import socket  # noqa: E402
+import threading  # noqa: E402
+import urllib.error  # noqa: E402
+
+fallen = []
+standing_hook, threading.excepthook = threading.excepthook, fallen.append
+standing_ask, updates.ask_github = updates.ask_github, real_ask_github
+
+
+def answering(body):
+    return lambda request, timeout=None: Reply(body)
+
+
+def failing(error):
+    def fail(request, timeout=None):
+        raise error
+    return fail
+
+
+NEWER = b'{"tag_name": "v1.4.1", "html_url": "' + PAGE.encode() + b'"}'
+for name, network, wanted in (
+        ("вышла новая", answering(NEWER), ("1.4.1", PAGE)),
+        ("нет сети", failing(urllib.error.URLError("нет сети")), None),
+        ("GitHub молчит", failing(socket.timeout("истекло время")), None),
+        ("отказ GitHub", failing(urllib.error.HTTPError(PAGE, 403, "limit", None, None)), None)):
+    updates._found[0] = None
+    opened_links.clear()
+    fallen.clear()
+    updates.urllib.request.urlopen = network
+    before = set(threading.enumerate())
+    updates.start_check("1.4")
+    for thread in set(threading.enumerate()) - before:
+        thread.join(5)
+    got = updates.available()
+    print(f"  запуск, {name}: {got}, упавших потоков {len(fallen)}, ссылок {len(opened_links)}")
+    if got != wanted or fallen or opened_links:
+        problems.append(f"запуск, {name}: нашлось {got}, упавших потоков {len(fallen)}, "
+                        f"открыто {opened_links}")
+
+updates.urllib.request.urlopen = standing_open
+updates.ask_github, threading.excepthook = standing_ask, standing_hook
+updates._found[0] = None
+
 sys.exit(report("проверка обновлений", problems))

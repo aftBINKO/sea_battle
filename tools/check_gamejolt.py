@@ -388,6 +388,74 @@ print(f"  закрыли посреди отметки {TRIES} раз, отме�
 if late:
     problems.append(f"отметка уходит после закрытия сессии — {late} раз из {TRIES}")
 
+# Сессия пропала посреди игры — её открывают заново. Площадка закрывает её
+# сама после двух минут без отметок (ноутбук спал, пропадала сеть), а при
+# перезапуске закрытие от прежней копии может дойти позже нашего открытия.
+# Ответ на отметку прежде не смотрели, и время не считалось до конца игры
+print()
+print("=== пропавшую сессию открывают заново ===")
+
+
+class Server:
+    """Площадка: помнит, открыта ли сессия, и на отметку без неё отвечает
+    отказом — как в документации GameJolt. Без сети не отвечает вовсе"""
+
+    succeeded = staticmethod(gamejolt.Client.succeeded)
+
+    def __init__(self):
+        self.open = False
+        self.online = True
+        self.opened = 0
+
+    def ask(self, method, timeout=None, **values):
+        if method == "/sessions/open/":
+            self.opened += 1  # считаем и попытки без сети
+        if not self.online:
+            return None
+        if method == "/sessions/open/":
+            self.open = True
+        elif method == "/sessions/close/":
+            self.open = False
+        elif not self.open:
+            return {"success": "false",
+                    "message": "Could not find an open session. You must open a new one."}
+
+        return {"success": "true"}
+
+
+gamejolt.PING = 0.02
+server = Server()
+session = gamejolt.Session(server)
+session.open()
+time.sleep(0.1)
+steady = server.opened
+
+server.open = False  # закрыла площадка или прежняя копия игры
+time.sleep(0.15)
+healed, reopened = server.open, server.opened
+
+server.online = False  # нет сети — это не отказ, открывать нечем и незачем
+time.sleep(0.1)
+server.online = True
+time.sleep(0.1)
+offline = server.opened - reopened
+
+session.close()
+time.sleep(0.1)
+gamejolt.PING = was
+
+print(f"  открытий: сразу {steady}, после пропажи {reopened} (сессия "
+      f"{'снова открыта' if healed else 'НЕ ОТКРЫТА'}), из-за сети лишних {offline}; "
+      f"после выхода сессия {'ОТКРЫТА' if server.open else 'закрыта'}")
+if steady != 1:
+    problems.append(f"живую сессию открывали {steady} раз вместо одного")
+if not healed or reopened != 2:
+    problems.append(f"пропавшую сессию не открыли заново: открытий {reopened}")
+if offline:
+    problems.append("молчание сети приняли за закрытую сессию")
+if server.open:
+    problems.append("после выхода из игры сессия осталась открытой")
+
 # Отмечаться надо чаще, чем GameJolt закрывает сессию: без отметки две минуты
 # — и она закроется сама
 print(f"  отметка раз в {was} с при пределе {SESSION_LIMIT} с")

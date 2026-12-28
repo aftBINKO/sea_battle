@@ -31,10 +31,16 @@ BUG_HINT = "Нашёл ошибку? Напиши нам в Discord"
 #: копим все: приложить нужно одно, и самое свежее
 CRASH_LOG = "crash.log"
 
-#: Флаги окна Windows: значок ошибки, кнопки «Да» и «Нет», поверх всех окон.
-#: Ответ «Да» — шестёрка
+#: Ошибка фонового потока — в свой файл. Лежи они вместе, поток, упавший
+#: следом за игрой, затёр бы её журнал, а окно падения предлагает приложить
+#: именно его
+THREAD_LOG = "crash-thread.log"
+
+#: Флаги окна Windows: значок ошибки, кнопки «Да» и «Нет» или одна «ОК»,
+#: поверх всех окон. Ответ «Да» — шестёрка
 MB_ICONERROR = 0x10
 MB_YESNO = 0x04
+MB_OK = 0x00
 MB_TOPMOST = 0x40000
 IDYES = 6
 
@@ -69,19 +75,29 @@ def crash_text(error_type, error, trace):
     return "\n".join(lines) + "".join(traceback.format_exception(error_type, error, trace))
 
 
-def write_crash(text):
+def write_crash(text, name=CRASH_LOG):
     """Положить журнал рядом с сохранением; не вышло — во временную папку.
-    Вернуть путь к файлу или None, если не записался никуда"""
+    Вернуть путь к файлу или None, если не записался никуда.
+
+    Пишем в соседний файл и подменяем им журнал разом: два потока, упавших
+    одновременно, писали бы в один файл внахлёст, и в журнале осталась бы
+    каша из двух ошибок. Так целой остаётся та, что записалась последней
+    """
     for folder in (_place[0], tempfile.gettempdir()):
         if not folder:
             continue
-        place = os.path.join(folder, CRASH_LOG)
+        place = os.path.join(folder, name)
+        draft = f"{place}.{os.getpid()}-{threading.get_ident()}.tmp"
         try:
-            with open(place, "w", encoding="utf-8") as file:
+            with open(draft, "w", encoding="utf-8") as file:
                 file.write(text)
+            os.replace(draft, place)
             return place
         except OSError:
-            continue
+            try:
+                os.remove(draft)
+            except OSError:
+                pass  # до черновика дело не дошло
 
     return None
 
@@ -94,12 +110,12 @@ def crash_message(log):
     return f"Игра упала из-за ошибки.\n\n{attach}\n\nОткрыть наш Discord сейчас?"
 
 
-def ask(title, text):
+def ask(title, text, buttons=MB_YESNO):
     """Окно Windows с вопросом; правда — нажали «Да». Не Windows — молчим"""
     try:
         import ctypes
         answer = ctypes.windll.user32.MessageBoxW(
-            None, text, title, MB_ICONERROR | MB_YESNO | MB_TOPMOST)
+            None, text, title, MB_ICONERROR | buttons | MB_TOPMOST)
     except Exception:
         print(text, file=sys.stderr)
         return False
@@ -121,10 +137,29 @@ def thread_crash(args):
 
     name = args.thread.name if args.thread is not None else "?"
     write_crash(f"Фоновый поток «{name}» упал, игра продолжала работать.\n"
-                + crash_text(args.exc_type, args.exc_value, args.exc_traceback))
+                + crash_text(args.exc_type, args.exc_value, args.exc_traceback),
+                THREAD_LOG)
 
     # И в консоль, как стандартный обработчик: при запуске из неё видно сразу
     threading.__excepthook__(args)
+
+
+def restart_failed(error, telling=ask):
+    """Игра закрылась, чтобы подняться заново, а новая копия не запустилась.
+
+    Окна уже нет, и без слова это выглядело как вылет: применил разрешение —
+    и игра исчезла. Говорим, что запустить её надо самому и что правки не
+    пропали: они записаны до перезапуска. Причина — в журнале
+    """
+    log = write_crash("Игра не смогла перезапуститься.\n"
+                      + crash_text(type(error), error, error.__traceback__))
+    reason = f"\n\nПричина записана в файл:\n{log}" if log else ""
+
+    telling("Sea Battle — перезапуск",
+            "Игра закрылась, чтобы перезапуститься, но сама подняться не смогла.\n\n"
+            f"Запусти её ещё раз: все изменения сохранены.{reason}", MB_OK)
+
+    return log
 
 
 def report_crash(error_type, error, trace, asking=ask):

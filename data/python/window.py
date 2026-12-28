@@ -10,6 +10,7 @@ from pygame._sdl2 import controller
 
 from .assets import load_image, play_sound, set_sound_volume
 from .saves import extract_files, get_setting, get_values, package, set_values, version
+from .support import restart_failed
 
 
 def terminate(remember=True):
@@ -49,9 +50,9 @@ def restart(remember=True, launch=None, opening="settings"):
     просто закрывалась, и запускать её снова игрок должен был сам.
 
     `opening` — куда открыться: из настроек — обратно в них, со сброса на
-    заставке — в главное меню. Не поднялась — уходим всё равно: так же, как
-    было до этого, и игрок запустит её сам. `launch` — для проверок, вместо
-    настоящего запуска
+    заставке — в главное меню. Не поднялась — говорим об этом и уходим с
+    кодом ошибки: окна уже нет, и игрок запустит игру сам. `launch` — для
+    проверок, вместо настоящего запуска
     """
     if remember:
         remember_window()
@@ -60,8 +61,9 @@ def restart(remember=True, launch=None, opening="settings"):
     try:
         (launch or subprocess.Popen)(restart_command(), cwd=os.getcwd(),
                                      env={**os.environ, RESTART_ENV: opening})
-    except OSError:
-        pass
+    except OSError as error:
+        restart_failed(error)
+        sys.exit(1)
 
     sys.exit()
 

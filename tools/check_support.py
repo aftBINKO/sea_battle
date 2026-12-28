@@ -6,9 +6,9 @@
 что «Да» открывает сервер и показывает журнал, а «Нет» — ничего. И что
 точка входа в run.py и правда ловит падение: без неё всё это мёртвый код.
 
-Рядом — две соседние вещи. Упавший фоновый поток пишет тот же журнал, но
-без окна: игра продолжает работать. И перезапуск из настроек: игра
-поднимается заново сама, с меткой, куда открыться.
+Рядом — две соседние вещи. Упавший фоновый поток пишет свой журнал и без
+окна: игра продолжает работать. И перезапуск из настроек: игра поднимается
+заново сама, с меткой, куда открыться, а не поднявшись — говорит об этом.
 """
 import ast
 import os
@@ -20,7 +20,7 @@ import time
 from harness import opened_links, report
 
 from data.python import support
-from data.python.support import CRASH_LOG, DISCORD_URL
+from data.python.support import CRASH_LOG, DISCORD_URL, THREAD_LOG
 
 problems = []
 shown = []
@@ -142,7 +142,14 @@ print("=== ошибка в фоновом потоке ===")
 import threading  # noqa: E402
 
 support.remember_place(place)
-log_file = os.path.join(place, CRASH_LOG)
+
+# Рядом уже лежит журнал упавшей игры — фоновая ошибка не должна его затереть:
+# окно падения предлагает приложить именно его
+game_log = os.path.join(place, CRASH_LOG)
+with open(game_log, "w", encoding="utf-8") as file:
+    file.write("журнал падения игры")
+
+log_file = os.path.join(place, THREAD_LOG)
 if os.path.exists(log_file):
     os.remove(log_file)
 
@@ -181,6 +188,61 @@ if asked:
 if not quiet_exit:
     problems.append("обычное завершение потока записалось как падение")
 
+kept = open(game_log, encoding="utf-8").read()
+print(f"  журнал упавшей игры рядом: {'цел' if kept == 'журнал падения игры' else 'ЗАТЁРТ'}")
+if kept != "журнал падения игры":
+    problems.append("ошибка фонового потока затёрла журнал падения игры")
+
+# Два падения внахлёст: второе пишется целиком, пока первое на середине.
+# Журнал обязан остаться одной целой записью, а не кашей из двух — и
+# черновиков рядом быть не должно. Наложение устраиваем сами, а не ждём
+# случая: первая запись, дойдя до середины, зовёт вторую
+long_text, short_text = "первая " * 200, "вторая"
+real_open = open
+nested = []
+
+
+class HalfWay:
+    """Файл, который пишет половину, пропускает вперёд вторую запись и
+    дописывает остальное"""
+
+    def __init__(self, file):
+        self.file = file
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.file.close()
+
+    def write(self, text):
+        self.file.write(text[:len(text) // 2])
+        self.file.flush()
+        other = threading.Thread(target=support.write_crash, args=(short_text,))
+        nested.append(other)
+        other.start()
+        other.join()
+        self.file.write(text[len(text) // 2:])
+
+
+def halfway_open(*args, **kwargs):
+    file = real_open(*args, **kwargs)
+    return HalfWay(file) if not nested else file
+
+
+support.open = halfway_open
+support.write_crash(long_text)
+del support.open
+
+mixed = open(game_log, encoding="utf-8").read()
+drafts = [name for name in os.listdir(place) if name.endswith(".tmp")]
+print(f"  две записи внахлёст: журнал {'целый' if mixed in (long_text, short_text) else 'ИСПОРЧЕН'}"
+      f", черновиков {len(drafts)}")
+if not nested or mixed not in (long_text, short_text):
+    problems.append(f"два падения разом испортили журнал: {mixed[:40]!r}…, длина {len(mixed)}")
+if drafts:
+    problems.append(f"рядом с журналом остались черновики: {drafts}")
+
 # --- перезапуск -----------------------------------------------------------------
 # Смена разрешения в полноэкранном режиме, опасная зона настроек и сброс на
 # заставке вступают в силу только при запуске. Прежде игра просто
@@ -204,15 +266,42 @@ def refuse(command, **kwargs):
     raise OSError("не запустилось")
 
 
-for launcher, name in ((launch, "поднялась"), (refuse, "не поднялась")):
-    exited = False
+# Окно Windows проверке открывать нельзя — слова ловим себе
+told = []
+real_failed = window.restart_failed
+window.restart_failed = lambda error: real_failed(
+    error, telling=lambda title, text, buttons: told.append((text, buttons)))
+
+for launcher, name, code in ((launch, "поднялась", None), (refuse, "не поднялась", 1)):
+    told.clear()
+    if os.path.exists(game_log):
+        os.remove(game_log)
+
+    ended = "не закрылась"
     try:
         real_restart(remember=False, launch=launcher)
-    except SystemExit:
-        exited = True
-    print(f"  {name}: старая копия закрылась — {'да' if exited else 'НЕТ'}")
-    if not exited:
-        problems.append(f"перезапуск ({name}) не закрыл старую копию игры")
+    except SystemExit as exit_:
+        ended = exit_.code
+    written = open(game_log, encoding="utf-8").read() if os.path.exists(game_log) else ""
+
+    print(f"  {name}: старая копия кончила с кодом {ended}, игроку сказано {len(told)} раз, "
+          f"журнал {'есть' if written else 'нет'}")
+    if ended != code:
+        problems.append(f"перезапуск ({name}) кончился с {ended!r}, ждали код {code!r}")
+
+    # Не поднялась — окна уже нет, и молчание выглядело бы вылетом
+    if launcher is refuse:
+        text, buttons = told[0] if told else ("", None)
+        if "Запусти её ещё раз" not in text or game_log not in text:
+            problems.append(f"игра не перезапустилась, а игроку сказано: {text!r}")
+        if buttons != support.MB_OK:
+            problems.append("на отказ перезапуска выходит вопрос, а не сообщение")
+        if "не запустилось" not in written:
+            problems.append("причина отказа перезапуска не попала в журнал")
+    elif told or written:
+        problems.append("удачный перезапуск сказал игроку об ошибке")
+
+window.restart_failed = real_failed
 
 command, kwargs = launched[0] if launched else ([], {})
 env = kwargs.get("env", {})
