@@ -13,7 +13,7 @@
 ## Окружение
 
 - Python — только `.venv\Scripts\python.exe`: у системного нет pygame.
-  Сейчас Python 3.14.8, pygame-ce 2.5.9, opencv-python 5.1, numpy 2.5.
+  Сейчас Python 3.15.3, pygame-ce 2.5.9, opencv-python 5.1, numpy 2.5.
 - Windows. Командная оболочка — PowerShell или Git Bash.
 - Запуск игры — `.venv\Scripts\python.exe run.py`. Сборки —
   `python tools/build.py github` и `python tools/build.py gamejolt` (в `output/`).
