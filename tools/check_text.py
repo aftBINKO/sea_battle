@@ -24,6 +24,7 @@ import pygame
 from data.python import menu as menu_module
 from data.python.menu import Instruction, Statistic
 from data.python.assets import custom_font, get_font
+from data.python.place import key_names
 
 #: Насколько колонка может разойтись с серединой холста
 CENTRE_TOLERANCE = 1
@@ -168,10 +169,10 @@ if stale:
 # Раздел про управление: с экранов подсказки сняты, и клавиши описаны только
 # здесь. Про Tab в настройках иначе узнать неоткуда — так и вышло.
 whole = " ".join(page.text.lines).lower()
-missing = [key for key in ("стрелки", "enter", "tab", "pgup", "pgdn", "home", "end",
-                          "esc", "f11", "«назад»", "дважды", "прицел", "wasd",
-                          "shift+tab", "backspace", " q ", "f1", "геймпад")
-           if key not in whole]
+missing = [key for key in ("стрелки", "enter", "tab", "PgUp", "PgDn", "Home", "End",
+                          "esc", "F11", "«назад»", "дважды", "прицел", "wasd",
+                          "shift+tab", "Backspace", " q ", "F1", "геймпад")
+           if key_names(key).lower() not in whole]  # на Mac часть клавиш зовётся иначе
 
 print(f"  управление в обучении: {'все клавиши описаны' if not missing else 'нет ' + str(missing)}")
 if missing:
