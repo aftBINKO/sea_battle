@@ -16,8 +16,12 @@
   Сейчас Python 3.15.3, pygame-ce 2.5.9. Numpy нужен только проверкам
   (`tools/requirements.txt`): в самой игре его и OpenCV быть не должно.
 - Windows. Командная оболочка — PowerShell или Git Bash.
-- Запуск игры — `.venv\Scripts\python.exe run.py`. Сборки —
+- Запуск игры — `.venv\Scripts\python.exe run.py`. Исходники одной версии —
   `python tools/build.py github` и `python tools/build.py gamejolt` (в `output/`).
+- Готовое приложение — `python tools/pack.py github` (в `output/release`), под ту
+  систему, где запущен; нужны `tools/requirements-pack.txt`. Все три системы
+  собирает GitHub: `.github/workflows/release.yml`. В сборку идёт только то, что
+  есть в git: новый файл сперва `git add`.
 
 ## Нельзя
 
@@ -54,6 +58,8 @@
   Точка входа — `menu()`. Кадровых циклов, кроме заставки, больше нет.
 - Заставка — `splash.py`: кадр рисуется кодом как функция времени. Звук к ней
   собирает `tools/splash_sound.py` по тем же отметкам: сдвинул — пересобери.
+- Windows, Mac и Linux — `place.py`: откуда брать файлы игры и куда класть
+  сохранение. Своё для каждой системы — туда, а не по экранам.
 - Окно и холст — `window.py`. Холст равен высоте экрана; всё, что живёт
   дольше окна, спрашивает `current_canvas()`/`current_fps()`, а не помнит их.
 - Сборка для GameJolt отличается одним файлом: `data/python/gamejolt.py`. Его

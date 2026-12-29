@@ -46,6 +46,7 @@ CHECKS = (
     ("где лежит сохранение", ["check_saves.py"]),
     ("запуск и восстановление сохранений", ["check_save_recovery.py"]),
     ("две копии игры", ["check_save_lock.py"]),
+    ("Windows, Mac и Linux", ["check_platforms.py"]),
     ("владельцы трофеев GameJolt", ["check_trophy_owners.py"]),
     ("сохранение против базы", ["check_stale.py"]),
     ("указатель на нажимаемом", ["check_pointer.py"]),

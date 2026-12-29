@@ -66,9 +66,12 @@ def restart(remember=True, launch=None, opening="settings"):
             pass  # окно всё равно закрывается
     pygame.quit()
 
+    # Последнее — для собранной игры: без него сборщик принял бы новую копию
+    # за помощника уходящей и отдал ей её окружение
     try:
         (launch or subprocess.Popen)(restart_command(), cwd=os.getcwd(),
-                                     env={**os.environ, RESTART_ENV: opening})
+                                     env={**os.environ, RESTART_ENV: opening,
+                                          "PYINSTALLER_RESET_ENVIRONMENT": "1"})
     except OSError as error:
         restart_failed(error)
         sys.exit(1)

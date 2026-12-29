@@ -1,0 +1,5 @@
+# Чем собирают игру в приложение — tools/pack.py. Pillow переводит значок в
+# формат Mac, в саму игру он не попадает
+-r ../requirements.txt
+pyinstaller>=6.22
+pillow

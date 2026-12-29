@@ -6,7 +6,6 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 import harness  # noqa: F401
 
@@ -33,10 +32,7 @@ def child(root, mode):
         saves.use_package("files_github.zip")
         storage.REQUIRED_COLUMNS = tuple(key for key in storage.REQUIRED_COLUMNS
                                          if key not in ("sync", "gamejolt_id"))
-    run.ctypes = SimpleNamespace(
-        create_unicode_buffer=lambda _: SimpleNamespace(value=str(root)),
-        wintypes=SimpleNamespace(MAX_PATH=260),
-        windll=SimpleNamespace(shell32=SimpleNamespace(SHGetFolderPathW=lambda *_: 0)))
+    run.saves_home = lambda: str(root)
     run.restarted = restarted
     run.create_window = stop_before_window
     run.already_running = lambda: (root / f"{mode}.busy").touch()

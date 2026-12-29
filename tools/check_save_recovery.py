@@ -8,7 +8,6 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -86,11 +85,7 @@ class SaveRecovery(unittest.TestCase):
     def game(self, *, starts=True):
         # Настоящий run, но «Документы» во временной папке, окно без заставки,
         # фоновых запросов и главного цикла. Конструкторы экранов настоящие.
-        folder = SimpleNamespace(SHGetFolderPathW=lambda *_: None)
-        ctypes = SimpleNamespace(create_unicode_buffer=lambda _: SimpleNamespace(value=str(self.root)),
-                                 wintypes=SimpleNamespace(MAX_PATH=260),
-                                 windll=SimpleNamespace(shell32=folder))
-        with (patch.object(run, "ctypes", ctypes), patch.object(run, "restarted", return_value="menu"),
+        with (patch.object(run, "saves_home", lambda: str(self.root)), patch.object(run, "restarted", return_value="menu"),
               patch.object(run.updates, "start_check"), patch.object(run, "remember_place"),
               patch.object(run.threading, "excepthook"),
               patch.object(run, "main_loop") as loop, patch.object(run, "save_unavailable", create=True) as unavailable,

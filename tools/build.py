@@ -9,6 +9,7 @@
     python tools/build.py gamejolt   — в output/gamejolt
 """
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -24,7 +25,7 @@ CREDENTIALS = Path(".gj-credentials")
 
 #: Что не нужно ни в одной сборке. `server` — это прокси, он живёт в облаке,
 #: а не в игре
-SKIP = {".git", ".idea", ".venv", "output", "tools", "server", "__pycache__",
+SKIP = {".git", ".github", ".idea", ".venv", "output", "tools", "server", "docs", "__pycache__",
         str(CREDENTIALS), str(KEY)}
 
 #: Что берёт только сборка для GameJolt: модуль, свой пакет сохранений и
@@ -49,12 +50,28 @@ def takes(source, platform):
     return source not in (GITHUB_ONLY if platform == "gamejolt" else GAMEJOLT_ONLY)
 
 
+def listed(*options):
+    """Файлы игры, какими их знает git"""
+    names = subprocess.run(["git", "ls-files", "-z", *options], check=True,
+                           capture_output=True).stdout.decode("utf-8")
+    return [Path(name) for name in names.split("\0") if name]
+
+
 def build(platform, destination):
-    """Разложить файлы сборки; вернуть, сколько скопировано"""
+    """Разложить файлы сборки; вернуть, сколько скопировано.
+
+    Берём только то, что есть в git. Раньше брали всё, что лежало в папке, и
+    в сборку уезжало случайное: рабочие файлы звукового редактора и чужой
+    проект вместе с его историей.
+    """
     shutil.rmtree(destination, ignore_errors=True)
 
+    # Новый файл, который забыли добавить в git, пропал бы молча
+    for source in listed("--others", "--exclude-standard", "run.py", "data"):
+        print(f"  не в git, в сборку не взят: {source.as_posix()}")
+
     copied = 0
-    for source in Path(".").rglob("*"):
+    for source in listed():
         if not source.is_file() or not takes(source, platform):
             continue
 

@@ -16,6 +16,7 @@ import shutil
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 
 from harness import opened_links, report
 
@@ -30,7 +31,9 @@ def popen(command, *args, **kwargs):
     shown.append(command)
 
 
-support.subprocess.Popen = popen  # проводник проверке не нужен
+# Проводник проверке не нужен. Подменяем только у support: через тот же запуск
+# на Linux узнаётся название системы для журнала
+support.subprocess = SimpleNamespace(Popen=popen)
 
 
 def crash(asking):
@@ -68,7 +71,8 @@ if len(asked) != 1 or wanted not in message or "Discord" not in message:
 print(f"  ответили «Да»: ссылки {opened_links}, проводник {shown}")
 if opened_links != [DISCORD_URL]:
     problems.append(f"«Да» открыл не наш Discord: {opened_links}")
-if shown != [["explorer", "/select,", wanted]]:
+opener = {"win32": ["explorer", "/select,", wanted], "darwin": ["open", "-R", wanted]}
+if shown != [opener.get(sys.platform, ["xdg-open", os.path.dirname(wanted)])]:
     problems.append(f"«Да» не показал журнал в проводнике: {shown}")
 
 # «Нет» — ничего не открываем

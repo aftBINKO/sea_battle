@@ -1,8 +1,8 @@
 # Проверки игры на каждый push и pull request — тот же набор, что
 # `python tools/run_checks.py` локально. Игра идёт без окна и без звука
 # (стенд ставит SDL_VIDEODRIVER/SDL_AUDIODRIVER=dummy), в сеть не ходит,
-# браузер не открывает. Windows — потому что игра собирается под неё и часть
-# путей (папка «Документы», ctypes.windll) есть только там.
+# браузер не открывает. На всех трёх системах: выпускаем под все три, а часть
+# путей — папка сохранений, окно с ошибкой — у каждой свои.
 name: checks
 
 on:
@@ -11,7 +11,13 @@ on:
 
 jobs:
   checks:
-    runs-on: windows-latest
+    strategy:
+      # Упала одна система — остальные досматриваем: так видно, общая это
+      # поломка или её собственная
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -31,11 +37,12 @@ jobs:
           # их заберёт шаг ниже
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          TMPDIR: ${{ runner.temp }}
         run: python tools/run_checks.py
 
       - name: Логи упавших проверок
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: check-logs
+          name: check-logs-${{ matrix.os }}
           path: ${{ runner.temp }}/sea-battle-checks/

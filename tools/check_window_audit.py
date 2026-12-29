@@ -307,10 +307,7 @@ class WindowAudit(unittest.TestCase):
                                sign_in=lambda: next(attempts),
                                sync=lambda *_: marks.append("сверка"),
                                Session=lambda _: SimpleNamespace(open=lambda: marks.append("сессия")))
-        docs = SimpleNamespace(create_unicode_buffer=lambda _: SimpleNamespace(value=self.path),
-                               wintypes=SimpleNamespace(MAX_PATH=260),
-                               windll=SimpleNamespace(shell32=SimpleNamespace(SHGetFolderPathW=lambda *_: 0)))
-        with patch.object(game, "gamejolt", fake), patch.object(game, "ctypes", docs), \
+        with patch.object(game, "gamejolt", fake), patch.object(game, "saves_home", lambda: self.path), \
                 patch.object(game, "lock_save_directory", return_value=True), \
                 patch.object(game, "Thread", thread), patch.object(game.Menu, "screensaver", film), \
                 patch.object(game, "main_loop", loop), patch.object(game, "restarted", return_value=None), \

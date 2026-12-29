@@ -2,7 +2,7 @@
 
 Прежде упавшая игра просто закрывала окно — без журнала и без слова. Игроку
 нечего было прислать, кроме «вылетело», а нам — нечего разобрать. Теперь
-ошибка ложится в файл рядом с сохранением, а игрок видит окно Windows: что
+ошибка ложится в файл рядом с сохранением, а игрок видит окно системы: что
 случилось, куда написать и что приложить.
 """
 import datetime
@@ -111,16 +111,37 @@ def crash_message(log):
 
 
 def ask(title, text, buttons=MB_YESNO):
-    """Окно Windows с вопросом; правда — нажали «Да». Не Windows — молчим"""
+    """Окно системы с вопросом; правда — нажали «Да».
+
+    Windows спрашиваем саму: её окно встаёт поверх всех. На Mac и Linux окно
+    рисует SDL. Не вышло ни так ни так — пишем в консоль
+    """
     try:
-        import ctypes
-        answer = ctypes.windll.user32.MessageBoxW(
-            None, text, title, MB_ICONERROR | buttons | MB_TOPMOST)
+        if sys.platform == "win32":
+            import ctypes
+            answer = ctypes.windll.user32.MessageBoxW(
+                None, text, title, MB_ICONERROR | buttons | MB_TOPMOST)
+            return answer == IDYES
+
+        import pygame
+        choices = ("Да", "Нет") if buttons == MB_YESNO else ("ОК",)
+        answer = pygame.display.message_box(title, text, "error", buttons=choices,
+                                            escape_button=len(choices) - 1)
+        return buttons == MB_YESNO and answer == 0
     except Exception:
         print(text, file=sys.stderr)
         return False
 
-    return answer == IDYES
+
+def show_file(path):
+    """Показать файл в проводнике системы — чтобы его осталось перетащить"""
+    if sys.platform == "win32":
+        command = ["explorer", "/select,", path]
+    elif sys.platform == "darwin":
+        command = ["open", "-R", path]
+    else:  # выделить файл проводники Linux умеют не все, открываем папку
+        command = ["xdg-open", os.path.dirname(path)]
+    subprocess.Popen(command)
 
 
 def thread_crash(args):
@@ -196,7 +217,7 @@ def report_crash(error_type, error, trace, asking=ask):
         try:
             webbrowser.open(DISCORD_URL)
             if log:
-                subprocess.Popen(["explorer", "/select,", log])
+                show_file(log)
         except Exception:
             pass
 

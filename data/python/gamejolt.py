@@ -16,11 +16,13 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import threading
 import urllib.parse
 import urllib.request
 
 from . import storage
+from .place import HOME_ENV, frozen, game_folder
 from .saves import (GAMEJOLT_BACKUP, PENDING_LOCK, SAVE_LOCK, foreign_achievements,
                     mark_trophy_synced, owns_trophy, package, pending_owners,
                     read_with_retries, remember_earned, staging_directory, use_package)
@@ -88,7 +90,8 @@ def save_directory(shared):
     другой не годится. Эксклюзивная версия хранит своё в AppData, под тем же
     именем.
     """
-    root = os.environ.get("APPDATA") or os.path.dirname(shared)
+    chosen = os.environ.get(HOME_ENV, "")
+    root = chosen if os.path.isabs(chosen) else os.environ.get("APPDATA") or os.path.dirname(shared)
     path = os.path.join(root, os.path.basename(shared))
     if os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(shared)):
         path += " GameJolt"
@@ -146,8 +149,11 @@ def beside_game(name):
     лежит сама игра. Второе нужно, когда её запускают из другого места:
     лаунчер GameJolt кладёт учётные данные рядом с игрой, а не туда, откуда
     её позвали, и файл тогда просто не находился.
+
+    У собранной игры «рядом» — это рядом с программой: `data` и этот модуль
+    сборщик прячет глубже, в папку, о которой лаунчер не знает.
     """
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    root = os.path.dirname(sys.executable) if frozen() else game_folder()
 
     return name, os.path.join(root, name)
 

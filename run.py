@@ -1,6 +1,4 @@
 # v1.4
-import ctypes.wintypes
-
 import pygame
 import os
 
@@ -36,6 +34,7 @@ from data.python.window import (available_sizes, create_window, current_canvas,
                                 current_fps, match_desktop, restart, restarted, set_rumble,
                                 set_volume)
 from data.python.notify import on_achievements, save_change, save_failed
+from data.python.place import enter_game_folder, free_children, saves_home
 from data.python.saves import (SAVE_FILES, SCREEN_SIZES, SETTING_VALUES, format_xp,
                                get_setting, get_values, lock_save_directory, package, read_with_retries,
                                reconcile_rewards, repair_saves, reset_saves, set_statistic,
@@ -298,10 +297,9 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
 
 def run():
     """Запуск игры"""
-    # получим путь к документам пользователя
-    buf = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
-    ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf)
-    path = os.path.join(buf.value, "Sea Battle")
+    enter_game_folder()
+    free_children()
+    path = os.path.join(saves_home(), "Sea Battle")
 
     # Папка у обеих версий называется одинаково, но лежит в разных местах:
     # достижения у них разные, и одно сохранение на двоих не годится

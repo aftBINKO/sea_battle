@@ -473,11 +473,7 @@ if part != 0.1:
 # подменяем: проверки его сохранений не трогают, и сюда игра положит своё.
 # Вход в GameJolt гасим — сеть в проверке ни к чему.
 home = tempfile.mkdtemp(prefix="sea-battle-home-")
-run.ctypes = types.SimpleNamespace(
-    create_unicode_buffer=lambda *a: types.SimpleNamespace(value=home),
-    wintypes=types.SimpleNamespace(MAX_PATH=260),
-    windll=types.SimpleNamespace(
-        shell32=types.SimpleNamespace(SHGetFolderPathW=lambda *a: 0)))
+run.saves_home = lambda: home
 
 run.Menu, run.gamejolt = FakeMenu, None
 

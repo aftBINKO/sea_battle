@@ -1,7 +1,13 @@
 # Морской бой
 
 ## Установка
-Чтобы установить игру, запустите Setup.exe
+Файлы — на [странице выпусков](https://github.com/aftBINKO/sea_battle/releases/latest).
+
+- **Windows 10 и 11** — запустите `…windows-setup.exe`. Без установки: распакуйте
+  `…windows.zip` и откройте `Sea Battle.exe`
+- **Linux** — распакуйте `…linux.tar.gz` и запустите `Sea Battle`
+- **Mac** — `…mac-apple.zip` для процессоров Apple, `…mac-intel.zip` для Intel.
+  Как открыть в первый раз, написано в архиве
 
 ## Информация
 
