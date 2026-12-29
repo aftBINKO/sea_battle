@@ -1281,6 +1281,9 @@ with open(counters_path, encoding="utf-8") as source:
     old_save = json.load(source)
 old_save.pop("shots", None)
 old_save.pop("hits", None)
+# Рекорд — тоже: партии выше идут на случайном поле, и их серия оставалась в
+# сохранении. Выпадало пять подряд — и рекорд ниже побить было уже нечем
+old_save.pop("best_streak", None)
 with open(counters_path, "w", encoding="utf-8") as target:
     json.dump(old_save, target)
 
