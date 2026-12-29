@@ -19,6 +19,10 @@ HERE = Path(__file__).resolve().parent
 SIZE = (720, 460)
 TITLE_BAR = 32
 
+#: Запас картинки снизу. На macOS 15 заголовок ниже, чем на 27, содержимому
+#: достаётся на 4 точки больше, и под фоном оставалась белая полоска
+SPARE = 12
+
 ICON = 104
 LABEL = 13
 
@@ -40,7 +44,7 @@ def draw(scale):
     import pygame
 
     large = paint(scale * 2)
-    return pygame.transform.smoothscale(large, (SIZE[0] * scale, SIZE[1] * scale))
+    return pygame.transform.smoothscale(large, (SIZE[0] * scale, (SIZE[1] + SPARE) * scale))
 
 
 def paint(scale):
@@ -50,12 +54,17 @@ def paint(scale):
         return [round(value * scale) for value in values]
 
     width, height = at(*SIZE)
-    page = pygame.Surface((width, height), 0, 24)
+    spare = round(SPARE * scale)
+    page = pygame.Surface((width, height + spare), 0, 24)
 
     sea = pygame.image.load("data/img/fon_2.png").convert(24)
     grow = max(width / sea.get_width(), height / sea.get_height())
     sea = pygame.transform.smoothscale_by(sea, grow)
     page.blit(sea, ((width - sea.get_width()) // 2, height - sea.get_height()))
+    # Запас — отражением последних строк воды. Растянуть под него всё море
+    # нельзя: корабль съезжает и вылезает из-под плашек
+    water = page.subsurface((0, height - spare, width, spare)).copy()
+    page.blit(pygame.transform.flip(water, False, True), (0, height))
 
     # Между второй и третьей плашкой торчал обрубок корабля с фона. Закрываем
     # морем из просвета между первыми двумя: строки те же, бока под
