@@ -10,7 +10,7 @@ import os
 
 import pygame
 
-from .window import terminate, present, get_events, design_size, mouse_spot, help_shown, \
+from .window import HELP_OPENED, OVERLAY_RETURNED, terminate, present, get_events, design_size, mouse_spot, help_shown, \
     gamepad_connected, help_tab, key_event, mark_help_seen, scroll_rate, set_help_tabs
 from .assets import get_sound, play_sound
 from .draw import close_mark, contrast, draw_key_help, put_sprite, Button, Glide, Glow, \
@@ -572,6 +572,13 @@ class Screen:
         if event.type == pygame.KEYDOWN or self.backs(event):
             click_with(self.close_sound())
 
+    def on_quit(self):
+        """Что сделать перед закрытием окна."""
+
+    def frame_events(self, events):
+        """События одного кадра перед повторами от удержания."""
+        return events
+
     def menu(self):
         """Крутить экран, пока его не закроют; вернуть self.outcome.
 
@@ -590,13 +597,18 @@ class Screen:
         # прошлого захода сработало бы от первого же отпускания мыши
         self.armed = None
 
+        # Отпускание стрелки могло прийти на другом экране.
+        self.held = None
+        self.held_for = 0
+        self.stick_rest = None
+
         self.build()
         self.follow_pointer()
 
         while True:
             # Под подсказкой по клавишам зажатая стрелка не листает: экран
             # за ней не виден, и уехал бы неизвестно куда
-            events = get_events()
+            events = self.frame_events(get_events())
             if help_shown():
                 self.held = None
                 self.stick_rest = None
@@ -608,7 +620,21 @@ class Screen:
                 # слился бы в треск
                 self.repeating = getattr(event, "repeat", False)
 
+                if event.type == HELP_OPENED:
+                    # Отпускания нужны кораблю, ползунку и пометкам, но кнопка,
+                    # нажатая до подсказки, за ней сработать не должна.
+                    self.armed = None
+                    continue
+
+                if event.type == OVERLAY_RETURNED:
+                    # Стрелку, зажатую до клика по плашке, отпустили уже в
+                    # открытом ею списке. Без сброса экран листал бы сам
+                    self.held = None
+                    self.stick_rest = None
+                    self.armed = None
+
                 if event.type == pygame.QUIT:
+                    self.on_quit()
                     terminate()
 
                 if event.type == pygame.MOUSEMOTION:

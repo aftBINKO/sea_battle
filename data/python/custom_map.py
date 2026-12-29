@@ -4,10 +4,11 @@ import random
 import os
 
 from .window import terminate, present, get_events, design_size, help_shown, key_held, \
-    mouse_spot
+    mouse_spot, MODIFIER_KEYS
 from .draw import create_sprite, content_rect, green_for, BoardLayout, Button, \
     die_glyph, CELL_POINTED, DIE_SIZE, Glide, Glow, GREEN_ON_DARK, HIGHLIGHT
 from .assets import get_font, play_sound
+from .notify import save_change
 from .saves import get_setting, set_values
 from .screen import Screen, tab_step
 
@@ -721,10 +722,10 @@ class Customization(Screen):
         #: однопалубный не поворачивается, и через него Tab терял поворот
         self.key_flip = False
 
-        #: Корабль, только что поставленный Enter, пока рукой после этого
+        #: Клетки корабля, поставленного Enter, пока рукой после этого
         #: ничего не делали. Следующий корабль берётся в руку на ту же клетку,
         #: то есть поверх него, и второй Enter подряд иначе поднимал бы его
-        #: обратно
+        #: обратно. Спрайт при смене размера окна создаётся заново.
         self.just_placed = None
 
         #: Сколько держат Backspace, снявший корабль, мс; None — не держат. И
@@ -806,7 +807,11 @@ class Customization(Screen):
         их приходится собирать заново. Позиции при этом хранятся клетками
         поля, а не пикселями, так что расстановка переживает пересборку.
         """
-        placed = [ship.cells for ship in self.placement.ship_group if ship.installed_map]
+        # Backspace снимает последний поставленный корабль, а порядок
+        # спрайтов в группе зависит от длины, а не от очереди расстановки.
+        placed = self.placement.placed_cells[:]
+        # F11 заменяет спрайты: рамку переносим на корабль в тех же клетках.
+        picked_cells = self.picked.cells if self.picked is not None else None
 
         # Корабль в руке пересборку не переживал: флот собирают заново, и
         # новый его двойник ложится в панель — игрок оставался с пустой
@@ -823,6 +828,8 @@ class Customization(Screen):
         self.add_ship()
         self.add_cells()
         self.place_fleet(placed)
+        self.picked = next((ship for ship in self.placement.ship_group
+                            if ship.installed_map and ship.cells == picked_cells), None)
 
         # Несённый стрелками встаёт туда же, где был, — по клетке, а не под
         # мышь: мыши у него нет
@@ -952,8 +959,11 @@ class Customization(Screen):
                 play_sound(self.enter)
 
             # Флот, с которым уходят в бой, запоминаем: в следующей партии
-            # Backspace на пустом поле поставит его снова
-            set_values(self.path_statistic, {LAST_FLEET_KEY: self.placement.placed_cells})
+            # Backspace на пустом поле поставит его снова. Не записалось — в
+            # бой всё равно пускаем: потеряна только эта память, а раньше
+            # занятый файл ронял игру вместе с готовой расстановкой
+            save_change(set_values, self.path_statistic,
+                        {LAST_FLEET_KEY: self.placement.placed_cells})
 
             self.close()
             return True
@@ -1114,6 +1124,12 @@ class Customization(Screen):
         на корабль другой длины, а Enter ставит и сразу берёт следующий:
         так весь флот расставляется, не снимая рук с клавиатуры.
         """
+        # Shift приходит отдельным нажатием раньше стрелки, с которой его
+        # держат. Сам по себе он ничего не значит, а рамку гасил, и Enter
+        # вслед за ним вместо подъёма корабля уводил в бой
+        if key in MODIFIER_KEYS:
+            return False
+
         hand = next((ship for ship in self.placement.ship_group if ship.hover), None)
         mouse_hand = hand is not None and not hand.keyed
 
@@ -1350,7 +1366,7 @@ class Customization(Screen):
         if not state.free(cells):
             covered = [one for one in state.ship_group if one.installed_map
                        and not set(one.cells).isdisjoint(cells)]
-            if len(covered) == 1 and covered[0] is not self.just_placed:
+            if len(covered) == 1 and covered[0].cells != self.just_placed:
                 self.key_pick(covered[0])
             return
 
@@ -1368,7 +1384,7 @@ class Customization(Screen):
         state.cell_group.update(0)
 
         self.key_take(self.spare(), self.key_cell, self.key_flip)
-        self.just_placed = ship
+        self.just_placed = cells
 
     def turn_placed(self, spot):
         """Повернуть корабль на поле вокруг первой палубы, не снимая его.
@@ -1524,7 +1540,7 @@ class Customization(Screen):
             self.before_reset = None
 
         # Рамка — только на стоящем корабле этого поля. Флот уходит с поля
-        # многими путями — сброс, кубик, мышь, F11 собирает корабли заново, —
+        # многими путями — сброс, кубик, мышь, —
         # и следить за каждым незачем
         if self.picked is not None and (not self.picked.installed_map
                                         or not self.picked.alive()):

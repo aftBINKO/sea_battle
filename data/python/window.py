@@ -1,3 +1,5 @@
+import ctypes
+from ctypes import wintypes
 import warnings
 
 import pygame
@@ -9,7 +11,7 @@ import subprocess
 from pygame._sdl2 import controller
 
 from .assets import load_image, play_sound, set_sound_volume
-from .saves import extract_files, get_setting, get_values, package, set_values, version
+from .saves import get_setting, get_values, refresh_config, set_values, version
 from .support import restart_failed
 
 
@@ -21,7 +23,10 @@ def terminate(remember=True):
     оставила бы окно ровно таким, каким его и просили не оставлять.
     """
     if remember:
-        remember_window()
+        try:
+            remember_window()
+        except OSError:
+            pass  # окно всё равно закрывается
 
     pygame.quit()
     sys.exit()
@@ -55,7 +60,10 @@ def restart(remember=True, launch=None, opening="settings"):
     проверок, вместо настоящего запуска
     """
     if remember:
-        remember_window()
+        try:
+            remember_window()
+        except OSError:
+            pass  # окно всё равно закрывается
     pygame.quit()
 
     try:
@@ -119,19 +127,22 @@ def remember_window():
     if _path_config is None or _screenmode != "window" or _window is None:
         return
 
-    set_values(_path_config, {WINDOW_MAX_KEY: int(_maximized)})
+    values = {WINDOW_MAX_KEY: int(_maximized)}
 
-    # У развёрнутого окна размер и место — это размер и место рабочего стола.
-    # Записав их, мы бы потеряли то, куда окно возвращается по щелчку: пусть
-    # там остаётся последнее, что игрок выбрал сам.
-    if _maximized:
-        return
+    # У развёрнутого окна размер и место — как у рабочего стола, а у
+    # свёрнутого их тоже нельзя читать. Нужна геометрия обычного окна:
+    # именно к ней возвращает кнопка «Свернуть обратно».
+    if not (_maximized or _minimized):
+        size, spot = _window.get_size(), pygame.display.get_window_position()
+    else:
+        size, spot = _normal_size, _normal_spot
 
-    width, height = _window.get_size()
-    left, top = pygame.display.get_window_position()
+    if size is not None:
+        values[WINDOW_SIZE_KEY] = f"{size[0]}x{size[1]}"
+    if spot is not None:
+        values[WINDOW_SPOT_KEY] = f"{spot[0]},{spot[1]}"
 
-    set_values(_path_config, {WINDOW_SIZE_KEY: f"{width}x{height}",
-                              WINDOW_SPOT_KEY: f"{left},{top}"})
+    set_values(_path_config, values)
 
 
 def saved_window_size(path_config):
@@ -161,15 +172,50 @@ def saved_window_spot(path_config):
     return left, top
 
 
-def visible_spot(left, top, size):
-    """Место, при котором окно не окажется за краем экрана.
+def monitor_rects():
+    """Прямоугольники экранов Windows в координатах рабочего стола."""
+    if sys.platform != "win32":
+        return []
 
-    Мониторов может быть несколько, и как они расставлены, система не
-    говорит — там доверяем записи как есть. А на единственном держим окно
-    целиком в его пределах: сохранение переезжает между машинами, и место с
-    большого экрана увело бы окно за край маленького вместе с заголовком,
-    за который его двигают.
-    """
+    monitors = []
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HANDLE, wintypes.HDC,
+                                 ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+    @callback
+    def collect(_monitor, _dc, bounds, _data):
+        rect = bounds.contents
+        monitors.append(pygame.Rect(rect.left, rect.top,
+                                    rect.right - rect.left, rect.bottom - rect.top))
+        return True
+
+    try:
+        if ctypes.windll.user32.EnumDisplayMonitors(None, None, collect, 0):
+            return monitors
+    except (AttributeError, OSError):
+        pass
+    return []
+
+
+def visible_spot(left, top, size):
+    """Место, при котором окно не окажется за краем экрана."""
+    monitors = monitor_rects()
+    if monitors:
+        # Достаточно участка заголовка, за который можно утащить окно.
+        # Нужен сам верх окна: видимое содержимое под ним не помогает.
+        title = pygame.Rect(left, top, size[0], 24)
+        if any((area := title.clip(monitor)).width >= 48 and area.height >= 16
+               for monitor in monitors):
+            return left, top
+
+        # В Windows начало координат лежит на основном мониторе, даже
+        # когда остальные стоят слева или сверху.
+        primary = next((monitor for monitor in monitors if monitor.topleft == (0, 0)),
+                       monitors[0])
+        return (primary.left + max(0, (primary.width - size[0]) // 2),
+                primary.top + max(0, (primary.height - size[1]) // 2))
+
+    # Без координат нескольких мониторов доверяем записи. На одном
+    # держим окно в пределах экрана: сохранение могло приехать с большого.
     desktops = pygame.display.get_desktop_sizes()
     if len(desktops) != 1:
         return left, top
@@ -651,6 +697,8 @@ _view = None  # часть холста, которая сейчас испол�
 _screenmode = None  # режим прошлого окна, чтобы не сбрасывать растянутое
 _path_config = None  # куда записать размер окна, когда игра закрывается
 _maximized = False  # развёрнуто ли окно во весь экран кнопкой системы
+_minimized = False
+_normal_size = _normal_spot = None  # геометрия до разворота или сворачивания
 _focused = True  # смотрит ли игрок в окно, или оно свёрнуто и забыто
 
 #: Сглаживать ли при масштабировании. Стоит денег: замер на 2560x1440 —
@@ -745,10 +793,10 @@ def centre_window():
                                         max(0, (desktop_height - height) // 2)))
 
 
-def create_window(path):
+def create_window(path, mode_override=None, *, keep_canvas=False):
     """Функция создаёт окно pygame"""
     global _window, _canvas, _smooth, _screenmode, _path_config, _maximized, _fps, \
-        _help_seen
+        _help_seen, _minimized, _normal_size, _normal_spot
 
     path_config = os.path.join(path, "config.json")
     open_gamepads()
@@ -756,19 +804,17 @@ def create_window(path):
 
     # Размер, до которого растянули окно, запоминаем до смены режима: иначе
     # он потерялся бы, стоило уйти в полноэкранный и вернуться
-    remember_window()
+    from .notify import save_change
+
+    if mode_override is None:
+        save_change(remember_window)
     _path_config = path_config
     saved_version, screensize, screenmode, fps = get_values(
         path_config, "version", "screensize", "screenmode", "fps")
 
     if saved_version != version():
-        old_values = get_values(path_config, a=True, d=True)
-        old_values["version"] = version()
-
-        extract_files(package(), path,
-                      "config.json")
-
-        set_values(path_config, old_values)
+        save_change(refresh_config, path_config)
+    screenmode = mode_override or screenmode
 
     size = tuple(map(int, screensize.split("x")))
 
@@ -792,8 +838,12 @@ def create_window(path):
         # его не трогает. При возврате из другого режима берём свой размер, а
         # не оставшееся от него разрешение: настройка размера в оконном режиме
         # скрыта, и там мог остаться хоть 2560x1440.
-        size = _window.get_size() if _window is not None and _screenmode == "window" \
-            else saved_window_size(path_config)
+        size = saved_window_size(path_config)
+        if _window is not None and _screenmode == "window":
+            if _maximized or _minimized:
+                size = _normal_size or size
+            else:
+                size = _window.get_size()
 
     previous_mode = _screenmode
     _screenmode = screenmode
@@ -845,6 +895,12 @@ def create_window(path):
     # иначе нечем. Предупреждение гасим: игроку оно ничего не говорит и
     # починить его сейчас нельзя. Когда pygame-ce его уберёт, придётся
     # переводить всё создание окна на Window целиком.
+    _minimized = False
+    if flags == pygame.RESIZABLE:
+        _normal_size = _window.get_size()
+        _normal_spot = pygame.display.get_window_position()
+    else:
+        _normal_size = _normal_spot = None
     _maximized = flags == pygame.RESIZABLE and saved_window_max(path_config)
     if _maximized:
         with warnings.catch_warnings():
@@ -872,7 +928,7 @@ def create_window(path):
     room = (round(height * MAX_ASPECT), height)
     if _canvas is None:
         _canvas = pygame.Surface(room)
-    elif _canvas.get_width() < room[0] or _canvas.get_height() < room[1]:
+    elif not keep_canvas and (_canvas.get_width() < room[0] or _canvas.get_height() < room[1]):
         _canvas = pygame.Surface((max(room[0], _canvas.get_width()),
                                   max(room[1], _canvas.get_height())))
     _smooth = get_setting(path_config, "smoothing", True)
@@ -898,12 +954,18 @@ def toggle_fullscreen():
         return False
 
     ahead = "window" if _screenmode == "fullscreen" else "fullscreen"
-    set_values(_path_config, {"screenmode": ahead})
+    from .notify import save_change
+
+    saved = save_change(set_values, _path_config, {"screenmode": ahead})
 
     # Тем же путём, что и «Применить»: окно пересоздаётся по настройкам, а
     # холст при этом остаётся прежней поверхностью — экраны рисуют в него же
     # и подхватят новый размер, как подхватывают растянутое мышью окно
-    create_window(os.path.dirname(_path_config))
+    path = os.path.dirname(_path_config)
+    if saved:
+        create_window(path, keep_canvas=True)
+    else:
+        create_window(path, mode_override=ahead, keep_canvas=True)
 
     return True
 
@@ -1040,7 +1102,9 @@ def mark_help_seen():
 
     _help_seen = True
     if _path_config is not None:
-        set_values(_path_config, {HELP_SEEN_KEY: True})
+        from .notify import save_change
+
+        save_change(set_values, _path_config, {HELP_SEEN_KEY: True})
 
 
 def close_help():
@@ -1066,6 +1130,10 @@ def open_help_tab(index):
     if index != _help_tab:
         play_sound(HELP_CLICK)
         _help_tab = index
+
+
+MODIFIER_KEYS = (pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_LCTRL, pygame.K_RCTRL,
+                 pygame.K_LALT, pygame.K_RALT)
 
 
 def translate(event):
@@ -1134,6 +1202,10 @@ def translate(event):
         set_help_tabs([])
         return None
 
+    # Shift приходит отдельным нажатием перед Tab и сам подсказку не закрывает.
+    if _help and event.type == pygame.KEYDOWN and event.key in MODIFIER_KEYS:
+        return None
+
     # Вкладки листают Tab и Shift+Tab — с геймпада это LB и RB — и клик
     # по вкладке. Всё прочее, как и без вкладок, подсказку закрывает
     if _help and _help_tabs:
@@ -1158,22 +1230,63 @@ def translate(event):
     return event
 
 
+HELP_OPENED = pygame.event.custom_type()
+OVERLAY_RETURNED = pygame.event.custom_type()
+
+
+def _geometry_transitions(pending):
+    """Найти события размера и места, которые Windows шлёт до смены состояния."""
+    geometry = {}
+    transitions = {}
+    last_resize = None
+    for index, event in enumerate(pending):
+        if event.type in (pygame.WINDOWMOVED, pygame.VIDEORESIZE):
+            geometry[event.type] = index
+            if event.type == pygame.VIDEORESIZE:
+                last_resize = index
+        elif event.type in (pygame.WINDOWMAXIMIZED, pygame.WINDOWRESTORED, pygame.WINDOWMINIMIZED):
+            if event.type != pygame.WINDOWMINIMIZED:
+                # Только последняя пара относится к смене состояния.
+                # Перед ней в этой же пачке могли тянуть обычное окно.
+                transitions.update(dict.fromkeys(geometry.values(), event.type))
+            geometry.clear()
+    return transitions, last_resize
+
+
 def get_events():
     """События с координатами мыши, переведёнными на холст.
 
     Без перевода все collidepoint промахивались бы ровно на величину
     масштабирования: кнопки реагировали бы не там, где нарисованы.
     """
-    global _window, _maximized, _focused
+    global _window, _maximized, _minimized, _normal_size, _normal_spot, _focused
 
     events = []
-    for event in pygame.event.get():
+    pending = pygame.event.get()
+    transitions, last_resize = _geometry_transitions(pending)
+    for index, event in enumerate(pending):
         # Развернули или свернули обратно — запоминаем: размером это не
         # отличить, а открывать игру надо в том же виде
         if event.type == pygame.WINDOWMAXIMIZED:
             _maximized = True
-        elif event.type in (pygame.WINDOWRESTORED, pygame.WINDOWMINIMIZED):
+            _minimized = False
+        elif event.type == pygame.WINDOWMINIMIZED:
+            _minimized = True
+        elif event.type == pygame.WINDOWRESTORED:
+            # При подъёме свёрнутого развёрнутого окна Windows следом
+            # присылает WINDOWMAXIMIZED в той же пачке.
             _maximized = False
+            _minimized = False
+
+        # SDL уже мог изменить окно, пока события лежали в очереди.
+        # Берём геометрию из самих событий, включая возврат к обычному виду.
+        # На диск пишем её только при выходе или смене режима.
+        transition = transitions.get(index)
+        ordinary = (_screenmode == "window" and not _minimized
+                    and transition != pygame.WINDOWMAXIMIZED
+                    and (not _maximized or transition == pygame.WINDOWRESTORED))
+        if ordinary and event.type == pygame.WINDOWMOVED:
+            _normal_spot = event.x, event.y
 
         # Смотрит ли игрок в окно. Спрашивают это из чужого потока — отметка
         # сессии на GameJolt, — а события разбирает главный, поэтому здесь и
@@ -1184,15 +1297,25 @@ def get_events():
         elif event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
             _focused = False
 
+        was_help = _help
         event = translate(event)
+        if _help and not was_help:
+            # F1 может прийти в одном кадре с нажатием и отпусканием мыши.
+            # Каркасу нужен сам момент открытия: по состоянию в конце
+            # очереди уже не понять, между какими событиями оно случилось.
+            events.append(pygame.event.Event(HELP_OPENED))
         if event is None:
             continue
 
         if event.type == pygame.VIDEORESIZE:
             width, height = fit_window_size(event.w, event.h)
 
-            if (width, height) != (event.w, event.h):
-                _window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
+            if ordinary:
+                _normal_size = width, height
+                # Если обычное окно уже успели развернуть, применение
+                # промежуточного размера вернуло бы его в оконный режим.
+                if index == last_resize and _normal_size != (event.w, event.h):
+                    _window = pygame.display.set_mode(_normal_size, pygame.RESIZABLE)
 
             _fit_view()  # ширина холста идёт за пропорцией окна
             continue
@@ -1205,6 +1328,9 @@ def get_events():
         # могла оказаться кнопка или клетка поля
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 \
                 and _overlay_click is not None and _overlay_click(event.pos):
+            # Список на плашке может сменить надетый титул, пока экран под
+            # ним стоит на паузе. Сообщаем о возврате в порядке событий.
+            events.append(pygame.event.Event(OVERLAY_RETURNED))
             continue
 
         events.append(event)

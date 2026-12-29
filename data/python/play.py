@@ -1,5 +1,5 @@
 from .window import terminate, present, get_events, design_size, mouse_spot, rumble, \
-    help_shown, key_held
+    help_shown, key_held, MODIFIER_KEYS
 from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    panel_rect, put_text, blit_text, laid_out, wrap_paragraphs, moving,
                    Glide, Glow,
@@ -9,7 +9,8 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    FARM_XP, HIGHLIGHT, MARK_RED, MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound
-from .saves import MAX_LEVEL, get_values, record_game, set_statistic, xp_level
+from .notify import save_change, save_failed
+from .saves import MAX_LEVEL, add_game, get_values, set_statistic, write_json, xp_level
 from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START, FLEET
 from .achievements import recount
 from .screen import AGAIN_WAIT, Screen, back_key, tab_step
@@ -617,7 +618,7 @@ AGAIN_LOSS = "Повторить попытку"
 AGAIN_BOT = "Ещё раз"
 
 #: Под какими ключами статистика копит выстрелы и попадания всех партий. В
-#: старых сохранениях их нет — set_statistic начинает с нуля
+#: старых сохранениях их нет — запись итога начинает с нуля
 SHOTS_KEY = "shots"
 HITS_KEY = "hits"
 
@@ -633,6 +634,57 @@ def remaining_decks(count):
 
     noun = "палубы" if 2 <= ending <= 4 else "палуб"
     return f"У противника осталось {count} {noun}"
+
+
+def save_battle_result(path_statistic, win, xp, difficulty, mission, trophy, summary):
+    """Записать итог партии и вернуть опыт до и после неё и признак рекорда."""
+    before_xp = get_values(path_statistic, "XP")[0]
+    #: Побила ли серия этой партии прежний рекорд. В первой партии
+    #: «рекордна» любая серия, поэтому надпись там не показываем.
+    record = False
+    saved = True
+    try:
+        # Весь итог — одной записью. Раньше их было до семи подряд, и отказ
+        # посередине засчитывал победу в миссии без её опыта: пройденную
+        # миссию не переиграть, и награда пропадала навсегда
+        statistic = get_values(path_statistic, a=True, d=True)
+        add_game(statistic, win, difficulty)
+
+        if summary is not None:
+            shots, hits, streak = summary
+            statistic[SHOTS_KEY] = int(statistic.get(SHOTS_KEY, 0)) + shots
+            statistic[HITS_KEY] = int(statistic.get(HITS_KEY, 0)) + hits
+
+            best = int(statistic.get(STREAK_KEY, 0))
+            if streak > best:
+                statistic[STREAK_KEY] = streak
+                record = best > 0
+
+        if mission is not None and win:
+            if mission not in ["8", "8a", "8b"]:
+                statistic["mission"] = str(int(statistic["mission"]) + 1)
+            elif mission == "8":
+                statistic["mission"] = "8a"
+
+        statistic["XP"] = int(statistic["XP"]) + xp
+
+        if difficulty == 5 and win:
+            statistic["impossible_levels"] = int(statistic["impossible_levels"]) + 1
+
+        write_json(path_statistic, statistic)
+    except OSError:
+        saved = record = False
+
+    # После попытки записать итог — считаем достижения прямо сейчас, до цикла
+    # экрана. Раньше их считали по возвращении в главное меню, и плашка
+    # «Press F» за первое поражение выезжала уже там, а не здесь, где
+    # игрок это поражение и увидел.
+    recount(trophy)
+    if not saved:
+        save_failed("Итог партии не записан")
+
+    after_xp = get_values(path_statistic, "XP")[0]
+    return before_xp, after_xp, record
 
 
 class GameOver(Screen):
@@ -651,7 +703,7 @@ class GameOver(Screen):
     close_keys = ()
 
     def __init__(self, screen, fps, path, win, hits, xp, difficulty, mission=None,
-                 trophy=None, summary=None, *, own_decks=None):
+                 trophy=None, summary=None, *, own_decks=None, saved_result=None):
         self.path_config, path_statistic = os.path.join(
             path, "config.json"), os.path.join(path, "statistic.json")
 
@@ -663,41 +715,10 @@ class GameOver(Screen):
         #: Выстрелы, попадания и лучшая серия партии; None — итога нет
         self.summary = summary
 
-        before_xp = get_values(path_statistic, "XP")[0]
-        record_game(path_statistic, win, difficulty)
-
-        # Выстрелы и попадания копим за все партии: из них статистика считает
-        # общую меткость
-        #: Побила ли серия этой партии прежний рекорд. В самой первой партии
-        #: «рекордна» любая серия — об этом не говорим: надпись ничего бы не значила
-        self.record = False
-
-        if summary is not None:
-            set_statistic(path_statistic, summary[0], key=SHOTS_KEY)
-            set_statistic(path_statistic, summary[1], key=HITS_KEY)
-
-            best = int(get_values(path_statistic, a=True, d=True).get(STREAK_KEY, 0))
-            if summary[2] > best:
-                set_statistic(path_statistic, summary[2], key=STREAK_KEY, add=False)
-                self.record = best > 0
-        if mission is not None and win:
-            if mission not in ["8", "8a", "8b"]:
-                set_statistic(path_statistic, 1, key="mission", t=str)
-            elif mission == "8":
-                set_statistic(path_statistic, "8a", key="mission", add=False)
-
-        set_statistic(path_statistic, xp)
-
-        if difficulty == 5 and win:
-            set_statistic(path_statistic, 1, key="impossible_levels")
-
-        # Сохранение записано — считаем достижения прямо сейчас, до цикла
-        # экрана. Раньше их считали по возвращении в главное меню, и плашка
-        # «Press F» за первое поражение выезжала уже там, а не здесь, где
-        # игрок это поражение и увидел.
-        recount(trophy)
-
-        after_xp = get_values(path_statistic, "XP")[0]
+        if saved_result is None:
+            saved_result = save_battle_result(path_statistic, win, xp, difficulty,
+                                              mission, trophy, summary)
+        before_xp, after_xp, self.record = saved_result
         self.xp_stages = self.level_stages(before_xp, after_xp)
         self.xp_elapsed = 0 if moving() and before_xp != after_xp else OVER_XP_TIME
 
@@ -981,8 +1002,8 @@ class PlayWithBot(Screen):
         self.over_at = None
 
         #: Достижение за дошедшую до конца партию — у каждого режима своё.
-        #: Едет на экран завершения: там его и выдают, а не по возвращении
-        #: в главное меню.
+        #: Выдаётся при записи итога: плашка выезжает на экране завершения,
+        #: а закрытие окна раньше не лишает игрока награды.
         self.trophy = trophy
 
         placement = Customization(screen, fps, path, theme)
@@ -1249,6 +1270,26 @@ class PlayWithBot(Screen):
         """Пересобрать оба поля под новую ширину, сохранив ход партии"""
         self.relayout()
 
+    def frame_events(self, events):
+        """Связать поперечные нажатия, которые пришли вместе."""
+        first = None
+        for event in events:
+            if event.type == pg.KEYDOWN and event.key in AIM_KEYS \
+                    and not getattr(event, "repeat", False):
+                dx, _dy = AIM_KEYS[event.key]
+                if first is not None and bool(AIM_KEYS[first.key][0]) != bool(dx):
+                    # Окно уже обновило обе оси стика. Если спросить их
+                    # состояние дважды, обе стрелки дадут по диагонали.
+                    first.aim_partner = event
+                    first = None
+                else:
+                    first = event
+            elif event.type != pg.KEYDOWN or event.key not in MODIFIER_KEYS:
+                # Через другие события пару не переносим: между стрелками
+                # могли отпустить первую, сдвинуть мышь или выстрелить.
+                first = None
+        return events
+
     def handle(self, event):
         """Выстрел игрока — единственное, что зависит от события.
 
@@ -1276,6 +1317,7 @@ class PlayWithBot(Screen):
         # — клавиатурный прицел уходит: подсветка за раз одна
         if event.type == pg.MOUSEMOTION:
             self.aim = None
+            self.keep_marking()  # протяжка заканчивается вместе с прицелом
             self.all_sprites_2.update(self.board_bot, event, POINT)
 
             # Правую держат — пометка ложится на каждую клетку по пути. Не
@@ -1311,6 +1353,8 @@ class PlayWithBot(Screen):
             afloat = self.battle.ship_cells_bot[:]
             hits = self.battle.hits_by_player
             self.all_sprites_2.update(self.board_bot, event)
+            if self.battle.hits_by_player == 20:
+                self.over_at = pg.time.get_ticks()
 
             # Выстрел прошёл — в счёт, и серия попаданий растёт или рвётся.
             # Меряем до кольца вокруг потопленного: его клетки не выстрелы
@@ -1423,6 +1467,9 @@ class PlayWithBot(Screen):
     def on_key(self, event):
         """Стрелки водят прицел по чужому полю, Enter и пробел стреляют"""
         if event.key in AIM_KEYS:
+            if getattr(event, "aim_used", False) and not getattr(event, "repeat", False):
+                return
+
             if self.aim is None:
                 # Прицел встаёт, а не шагает: первое нажатие показывает, где
                 # он. Встаёт туда, где мышь, — если она над чужим полем
@@ -1432,7 +1479,9 @@ class PlayWithBot(Screen):
                 self.sound.play()
                 return
 
-            far = bool(getattr(event, "mod", 0) & pg.KMOD_SHIFT)
+            partner = getattr(event, "aim_partner", None)
+            mod = getattr(event, "mod", 0) | getattr(partner, "mod", 0)
+            far = bool(mod & pg.KMOD_SHIFT)
             step, start = self.aim_chord(event)
             moved = self.aim_step(step, far, start)
 
@@ -1464,7 +1513,7 @@ class PlayWithBot(Screen):
         if self.key_marking is None:
             return
 
-        if key_held(MARK_KEY):
+        if self.aim is not None and key_held(MARK_KEY):
             self.drag_mark(self.aim, self.key_marking)
         else:
             self.key_marking = None
@@ -1501,6 +1550,15 @@ class PlayWithBot(Screen):
         крестовины, и со стика — спрашиваем устройства
         """
         dx, dy = AIM_KEYS[event.key]
+        partner = getattr(event, "aim_partner", None)
+        if partner is not None:
+            # Для повтора вторая стрелка остаётся в очереди, но прицел уже
+            # учёл её одним шагом, без промежуточной клетки для пометки.
+            partner.aim_used = True
+            self.chord = (None, None, 0)
+            ax, ay = AIM_KEYS[partner.key]
+            return (dx + ax, dy + ay), self.aim
+
         now, again = pg.time.get_ticks(), getattr(event, "repeat", False)
         across = next((key for key, (ax, _ay) in AIM_KEYS.items()
                        if (ax != 0) != (dx != 0) and key_held(key)), None)
@@ -1749,10 +1807,10 @@ class PlayWithBot(Screen):
             self.screen.blit(image, image.get_rect(center=mark.rect.center))
 
     def bot_turn(self):
-        """Ход бота и проверка победы — вне разбора событий.
+        """Ход бота и переход к итогу — вне разбора событий.
 
         Раньше они стояли внутри, и без движений мыши игра просто замирала.
-        Победу проверяем до хода, чтобы бот не стрелял по решённой партии.
+        Перед ходом смотрим, не решена ли уже партия.
         """
         state = self.battle
 
@@ -1772,13 +1830,15 @@ class PlayWithBot(Screen):
             self.last_shot = pg.time.get_ticks()
             return
 
-        if state.hits_by_player < 20 and state.hits_by_bot < 20 and state.turn % 2 == 1 and (
+        if self.over_at is None and state.turn % 2 == 1 and (
                 pg.time.get_ticks() - self.last_shot >= BOT_SHOT_DELAY):
             shot = self.bot.shoot(state.open_cell_bot)
             if shot is not None:
                 self.bot_last = tuple(shot)
                 hits, afloat = state.hits_by_bot, len(state.ship_cells_player)
                 self.all_sprites_1.update(self.board, shot, BOT_SHOT)
+                if state.hits_by_bot == 20:
+                    self.over_at = pg.time.get_ticks()
                 self.all_sprites_1.update(self.board, state.sunk_around(1), AROUND_OWN)
 
                 # Потопленный вычёркивается из списка — по нему и узнаём
@@ -1788,20 +1848,31 @@ class PlayWithBot(Screen):
                     rumble(*RUMBLE_HIT)
             self.last_shot = pg.time.get_ticks()
 
-        if state.hits_by_player != 20 and state.hits_by_bot != 20:
+        if self.over_at is None:
             return
 
         # Последний выстрел дорисовываем и держим кадр секунду. Раньше экран
         # завершения открывался тем же кадром, в котором отметка только
         # появилась, — до отрисовки поля, — и решающий ход игрок не видел
         # вовсе: экран сменялся будто на пустом месте.
-        if self.over_at is None:
-            self.over_at = pg.time.get_ticks()
-
         pause = LOSS_PAUSE if state.hits_by_bot == 20 else GAME_OVER_PAUSE
         if pg.time.get_ticks() - self.over_at < pause and not self.skipped:
             return
 
+        self.finish_battle()
+
+    def on_quit(self):
+        if self.over_at is not None:
+            self.finish_battle(show_result=False)
+
+    def finish_battle(self, show_result=True):
+        # Закрыть окно можно и в паузе, пока экран итога ещё не открыт.
+        # Отмечаем попытку до записи: при отказе часть итога уже могла сохраниться.
+        if self.finished:
+            return
+
+        self.finished = True
+        state = self.battle
         win = state.hits_by_player == 20
         if self.xp == "Farm":
             self.xp = state.hits_by_player * FARM_XP[self.difficulty]
@@ -1809,13 +1880,16 @@ class PlayWithBot(Screen):
         elif not win:
             self.xp = 0
 
-        self.finished = True
+        summary = (self.shots, state.hits_by_player, self.best_streak)
+        path_statistic = os.path.join(self.path, "statistic.json")
+        saved_result = save_battle_result(path_statistic, win, self.xp, self.difficulty,
+                                          self.mission, self.trophy, summary)
+        if not show_result:
+            return
 
         over = GameOver(self.screen, self.fps, self.path, win, state.hits_by_player,
-                        self.xp, self.difficulty, mission=self.mission,
-                        trophy=self.trophy,
-                        summary=(self.shots, state.hits_by_player, self.best_streak),
-                        own_decks=20 - state.hits_by_bot)
+                        self.xp, self.difficulty, mission=self.mission, summary=summary,
+                        own_decks=20 - state.hits_by_bot, saved_result=saved_result)
         self.ending = over.outcome
 
         self.close(over)
@@ -2138,9 +2212,8 @@ class Play(Screen):
         if sound:
             play_sound(self.enter)
 
-        set_statistic(self.path_statistic, "8b", key="mission", add=False)
-
-        return "replay"
+        if save_change(set_statistic, self.path_statistic, "8b", key="mission", add=False):
+            return "replay"
 
     def info_texts(self, mission_file):
         """Заголовок экрана и сведения о задании под панелью"""
@@ -2286,7 +2359,11 @@ class Play(Screen):
         прозвучало на нажатии мыши"""
         button = self.choices()[index]
         if button is self.surrender:
-            self.close(self.surrender_mission(sound))
+            # Сдача не записалась — остаёмся на задании: закрытый без исхода
+            # экран цикл принял бы за крестик и увёл в главное меню
+            outcome = self.surrender_mission(sound)
+            if outcome is not None:
+                self.close(outcome)
             return
 
         if button is self.developers:

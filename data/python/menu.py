@@ -5,7 +5,8 @@ from cv2 import CAP_PROP_FPS, VideoCapture  # для воспроизведен�
 
 from . import storage
 from .window import terminate, present, get_events, design_size, draw_cover, close_help, \
-    gamepad_connected, help_seen, key_held, buttons_held
+    gamepad_connected, help_seen, key_held, buttons_held, MODIFIER_KEYS, OVERLAY_RETURNED, \
+    available_sizes, match_desktop
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, download_glyph, \
     draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
     Button, BUTTON_HOVER, CONTENT_WIDTH, \
@@ -13,7 +14,8 @@ from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, down
     scroll_width, Scrollbar, TextScroll
 from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound, cover_geometry, day_time
-from .saves import SETTING_VALUES, format_xp, get_setting, get_values, extract_files, package, set_values
+from .saves import SCREEN_SIZES, SETTING_VALUES, format_xp, get_setting, get_values, reset_saves, package, set_values
+from .notify import save_change
 from .screen import AGAIN_WAIT, LONGEST_FRAME, Screen, back_key, tab_step
 from . import updates
 from .support import BUG_HINT
@@ -384,7 +386,7 @@ class Menu(Screen):
         # незачем. Новая игра перезапускает игру, так что спросить об этом
         # здесь, при запуске, и достаточно
         remembered = get_setting(self.path_config, LAST_MODE_KEY, None)
-        if remembered != "Play" and int(get_values(self.path_statistic, "mission")[0]) <= 1:
+        if remembered != "Play" and not self.story_started():
             remembered = None
         actions = [action for action, _caption in self.CAROUSEL]
         self.n = actions.index(remembered) if remembered in REMEMBERED_MODES else 0
@@ -463,7 +465,8 @@ class Menu(Screen):
         s.play()
 
         start, shown = now(), 0  # shown — номер кадра ролика в img
-        held, since = 0, 0  # удержание Delete и время после сброса, мс
+        held, since = 0, 0  # удержание кнопки и время после сброса, мс
+        held_by = None
 
         while True:
             clock.tick(self.fps)
@@ -484,15 +487,22 @@ class Menu(Screen):
 
             for event in get_events():
                 if event.type == pygame.QUIT:
-                    terminate()
+                    terminate(remember=not self.wiped)
 
             # Подсказку по клавишам заставка не рисует: открытая F1 или Start,
             # она вылезла бы в меню, едва заставка кончится
             close_help()
 
             if self.wiped is None:
-                pressed = key_held(pygame.K_DELETE) or buttons_held([RESET_BUTTON])
-                held = held + passed if pressed else 0
+                pressed = {pygame.K_DELETE: key_held(pygame.K_DELETE),
+                           RESET_BUTTON: buttons_held([RESET_BUTTON])}
+                # Перехват с Delete на Y складывал два коротких удержания.
+                # Пока первую кнопку держат, нажатие другой отсчёта не меняет.
+                if not pressed.get(held_by):
+                    held_by = next((button for button in pressed if pressed[button]), None)
+                    held = 0
+                if held_by is not None:
+                    held += passed
                 if held >= RESET_HOLD:
                     self.wiped = self.reset_data()
             else:
@@ -520,6 +530,11 @@ class Menu(Screen):
         # копия целиком не совпала бы с меню по размеру
         return self.screen.subsurface(pygame.Rect((0, 0), design_size())).copy()
 
+    def story_started(self):
+        """Пролог пройден и остальные режимы открыты."""
+        mission = get_values(self.path_statistic, "mission")[0]
+        return mission in ("8a", "8b") or int(mission) > 1
+
     def reset_data(self):
         """Сбросить все данные — сохранение, настройки, достижения. Удалось ли.
 
@@ -528,10 +543,13 @@ class Menu(Screen):
         незачем: говорим, что не вышло
         """
         try:
-            extract_files(package(), self.path, a=True)
+            reset_saves(package(), self.path, a=True)
         except OSError:
             return False
 
+        # Игрок может закрыть окно прямо на сообщении о сбросе. Режим
+        # подбираем сейчас, чтобы новый конфиг уже был готов к запуску.
+        save_change(match_desktop, self.path_config, available_sizes(SCREEN_SIZES))
         play_sound(self.enter)
         return True
 
@@ -612,7 +630,7 @@ class Menu(Screen):
         self.fon = add_fon(theme, self.size)
         self.build_signal(day_time(theme))
 
-        if int(get_values(self.path_statistic, "mission")[0]) > 1:
+        if self.story_started():
             bot, farm = "Play_With_Bot", "Farm"
         else:
             bot, farm = None, None
@@ -636,8 +654,7 @@ class Menu(Screen):
         self.band.rect = self.band.image.get_rect(topleft=(0, band_y))
 
         self.frame.topleft = (self.size[0] / 2 - CAROUSEL_WIDTH / 2, band_y)
-        if self.title_sprite is not None:
-            put_sprite(self.title_sprite, self.size[0] - 100, self.size[1] - 100)
+        self.refresh_title()
 
         # Discord — в правом верхнем углу; есть ник — под ним
         put_sprite(self.discord_sprite,
@@ -653,7 +670,7 @@ class Menu(Screen):
         #: Подсказка внизу слева и её место. Своя, а не строкой среди прочих:
         #: на это же место встаёт подсказка про выход из игры
         self.hint_spot = (0, self.size[1] - tuned(self.size[1], 150, 250))
-        self.hint = None if int(get_values(self.path_statistic, "mission")[0]) > 1 \
+        self.hint = None if self.story_started() \
             else "Чтобы открыть все режимы, пройди «Пролог»"
 
         levels, default = SETTING_VALUES["difficulty"]
@@ -729,18 +746,8 @@ class Menu(Screen):
         #: Подсказка «карусель ниже»: клетка, в которой её рисуют
         self.down_arrow = pygame.Rect(0, 0, ARROW_SIZE, ARROW_SIZE)
 
-        # Картинку спрашиваем у базы и проверяем, что она нашлась: титула с
-        # таким номером может там уже не быть — сохранение переживает
-        # обновление игры, а набор титулов меняется вместе с ней. Раньше
-        # None уезжал прямо в create_sprite, и меню падало на сборке.
-        title = get_values(self.path_statistic, "title")[0]
-        picture = (storage.title_field(self.path_achievements, title, "image")
-                   if title != "not" else None)
-
+        self.worn_title = None
         self.title_sprite = None
-        if picture is not None:
-            self.title_sprite = pygame.sprite.Sprite()
-            create_sprite(self.title_sprite, picture, 0, 0, self.sprites)
 
         # Значок Discord — тот же, что у «Разработчиков»: туда пишут об ошибках
         self.discord_sprite = pygame.sprite.Sprite()
@@ -762,6 +769,33 @@ class Menu(Screen):
     def repeat_spots(self):
         """Стрелки карусели: зажатая листает режимы, пока её держат"""
         return self.left_arrow, self.right_arrow
+
+    def refresh_title(self):
+        """Перечитать титул при сборке и после возврата из списка на плашке."""
+        title = get_values(self.path_statistic, "title")[0]
+        if title != self.worn_title:
+            self.worn_title = title
+            if self.title_sprite is not None:
+                if self.armed is self.title_sprite:
+                    self.armed = None
+                self.title_sprite.kill()
+                self.title_sprite = None
+            self.title_lit = False
+
+            # Картинку спрашиваем у базы и проверяем, что она нашлась: титула с
+            # таким номером может там уже не быть — сохранение переживает
+            # обновление игры, а набор титулов меняется вместе с ней. Раньше
+            # None уезжал прямо в create_sprite, и меню падало на сборке.
+            picture = (storage.title_field(self.path_achievements, title, "image")
+                       if title != "not" else None)
+            if picture is not None:
+                self.title_sprite = pygame.sprite.Sprite()
+                create_sprite(self.title_sprite, picture, 0, 0, self.sprites)
+            elif self.corner == "title":
+                self.corner = None
+
+        if self.title_sprite is not None:
+            put_sprite(self.title_sprite, self.size[0] - 100, self.size[1] - 100)
 
     def ask_to_quit(self):
         """Esc на главном меню: первое нажатие спрашивает, второе выходит.
@@ -847,7 +881,7 @@ class Menu(Screen):
         """
         stop = self.next_stop(step)
         if stop is not None:
-            self.n = stop
+            self.set_n(stop)
 
     def reach(self, event):
         """Клик по соседней кнопке карусели — долистать до неё.
@@ -859,7 +893,7 @@ class Menu(Screen):
         """
         for index, button in enumerate(self.buttons):
             if index != self.n and self.clicked(event, button, sound=self.sound):
-                self.n = index
+                self.set_n(index)
                 return
 
     def jump(self, index):
@@ -873,7 +907,7 @@ class Menu(Screen):
             return
 
         self.sound.play()
-        self.n = index
+        self.set_n(index)
 
     def step_corner(self, step):
         """Tab — перевести рамку с карусели на угловые значки и обратно по
@@ -909,12 +943,16 @@ class Menu(Screen):
         action = self.actions[self.n]
         remembered = get_setting(self.path_config, LAST_MODE_KEY, None)
         if action in REMEMBERED_MODES and remembered != action:
-            set_values(self.path_config, {LAST_MODE_KEY: action})
+            save_change(set_values, self.path_config, {LAST_MODE_KEY: action})
 
         self.close(action)
 
     def handle(self, event):
         """Карусель, титул в углу и выбор режима"""
+        if event.type == OVERLAY_RETURNED:
+            self.refresh_title()
+            return
+
         try:
             if event.type in (pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
                 # Кнопка в вырезе и значок титула срабатывают по отпусканию,
@@ -944,9 +982,11 @@ class Menu(Screen):
                             event, self.update_spot(), sound=self.sound):
                         self.close("Update")
 
-                    elif self.clicked(event, self.frame,
-                                      sound=self.enter if self.picked() else None):
-                        self.choose(sound=False)
+                    elif self.frame.collidepoint(event.pos):
+                        # В движении под вырезом может быть соседняя кнопка.
+                        # Нажатие внутри выреза принадлежит только ему.
+                        if self.picked() and self.clicked(event, self.frame, sound=self.enter):
+                            self.choose(sound=False)
 
                     else:
                         self.reach(event)
@@ -990,8 +1030,9 @@ class Menu(Screen):
                 if event.key == pygame.K_RETURN:
                     self.close(CORNER_OUTCOMES[corner])
 
-            elif event.type == pygame.KEYDOWN:
-                # Любая другая клавиша — снова карусель
+            elif event.type == pygame.KEYDOWN and event.key not in MODIFIER_KEYS:
+                # Любая другая клавиша — снова карусель. Shift нужен для Tab,
+                # поэтому его отдельное нажатие оставляет рамку на месте.
                 self.corner = None
 
                 if event.key == pygame.K_LEFT:
@@ -1193,6 +1234,10 @@ class Menu(Screen):
 
     def set_n(self, n):
         """Поставить элемент"""
+        # Вырез остаётся на месте, но отпускание не должно нажать уже другой
+        # пункт, даже если стрелками успели вернуться к прежнему.
+        if n != self.n and self.armed is not None and self.armed is self.frame:
+            self.armed = None
         self.n = n
 
     def get_n(self):
@@ -1237,17 +1282,21 @@ class Statistic(Screen):
             self.tabs.append(pygame.Rect(left, self.TABS_TOP, width, self.TABS_HEIGHT))
             left += width + self.TABS_GAP
 
-        # Числа читаем при сборке экрана: пока строки собирались в отрисовке,
-        # каждый кадр открывал сохранение дважды и ходил в базу за титулом.
-        # Поменяться им, пока экран открыт, всё равно неоткуда.
         white = (255, 255, 255)
         font = get_font(custom_font(2), TEXT_SIZE)
-        general = [(font.render(row, True, white),) for row in self.rows()]
         by_level = [(font.render(name, True, colour), font.render(result, True, white))
                     for name, result, colour in self.difficulty_rows()]
         note = get_font(custom_font(2), 28).render("Считается с версии 1.4", True, white)
         by_level.append((note,))
-        self.lines = (self.place_rows(general), self.place_rows(by_level))
+        self.lines = (self.general_lines(), self.place_rows(by_level))
+
+    def general_lines(self):
+        # Пока строки собирались в отрисовке, каждый кадр открывал сохранение
+        # дважды и ходил в базу за титулом. Перечитываем их при сборке или
+        # после списка на плашке: там можно сменить титул поверх статистики.
+        font = get_font(custom_font(2), TEXT_SIZE)
+        rows = [(font.render(row, True, (255, 255, 255)),) for row in self.rows()]
+        return self.place_rows(rows)
 
     def place_rows(self, rows):
         """Обе вкладки занимают столбец по середине холста."""
@@ -1280,9 +1329,10 @@ class Statistic(Screen):
         # По именам, а не все значения по порядку: в том же файле лежит и
         # флот прошлой партии, и после первого же боя девятое значение
         # роняло экран — «too many values to unpack»
-        xp, title, games, victories, defeats, impossible, completed, mission = get_values(
+        xp, title, games, victories, defeats, impossible, mission = get_values(
             self.path_statistic, "XP", "title", "games", "victories", "defeats",
-            "impossible_levels", "completed_achievements", "mission")
+            "impossible_levels", "mission")
+        completed = storage.completed_count(self.path_achievements)
         title = storage.title_field(self.path_achievements, title, "name") or "отсутствует"
 
         # Меткость за все партии; в сохранении от прежней версии счётчиков нет
@@ -1313,6 +1363,10 @@ class Statistic(Screen):
             self.tab = index
 
     def handle(self, event):
+        if event.type == OVERLAY_RETURNED:
+            self.lines = (self.general_lines(), self.lines[1])
+            return
+
         if event.type == pygame.KEYDOWN and event.key == pygame.K_TAB:
             self.open_tab((self.tab + tab_step(event)) % len(self.TABS))
             return

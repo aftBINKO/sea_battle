@@ -9,6 +9,7 @@
 """
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import time
@@ -306,9 +307,10 @@ SCENARIOS = (
      {"меню": ["Play"], "задание": [None]},
      ["меню", "задание", "пересчёт", "меню"]),
 
-    ("сдались — задание показывают заново, без боя",
+    # Пересчёт — до концовки: окно могут закрыть прямо на ней
+    ("сдались — достижение сразу, и задание показывают заново, без боя",
      {"меню": ["Play"], "задание": ["replay", None]},
-     ["меню", "задание", "задание", "пересчёт", "меню"]),
+     ["меню", "задание", "пересчёт", "задание", "пересчёт", "меню"]),
 )
 
 problems = []
@@ -454,11 +456,12 @@ set_values(statistic, {"XP": 0, "mission": "4", "games": "10", "victories": "1",
 given = []
 run.count_progress(path, lambda number, i, add=False: given.append((i, number)), 36)
 
-#: Что засчитано целиком: трофей режима, задание, десять партий и одна победа
+#: Что засчитано целиком: трофей режима, три пройденных задания, десять партий
+#: и одна победа
 done = sorted(i for i, number in given if number >= 1)
 print(f"  по сохранению (задание 4, партий 10, побед 1): засчитаны {done}")
-if done != [8, 15, 16, 20, 36]:
-    problems.append(f"по сохранению засчитаны {done}, ждали [8, 15, 16, 20, 36]")
+if done != [6, 7, 8, 15, 16, 20, 36]:
+    problems.append(f"по сохранению засчитаны {done}, ждали [6, 7, 8, 15, 16, 20, 36]")
 
 #: Недобранное идёт долей, а не нулём — по ней рисуется полоса выполнения
 part = dict(given).get(17)
@@ -539,17 +542,15 @@ if len(opened) < 2 or any(frame is not None for frame in opened[1:]):
 
 
 # Сбросили данные на заставке — игра поднимается заново, сразу в главное
-# меню: сохранение и настройки читаются при запуске. Эталонный config.json —
-# окно 1366x768, поэтому режим сперва подбирается под монитор, как у кнопки
-# «Восстановить настройки», а размер окна не записывается
+# меню: сохранение и настройки читаются при запуске. Подбор режима под
+# монитор теперь проверяет check_window_audit на самой заставке, здесь
+# проверяем перезапуск без записи размеров старого окна.
 class WipingMenu(FakeMenu):
     def screensaver(self):
         self.wiped = True
         return super().screensaver()
 
 
-matched = []
-standing_match, run.match_desktop = run.match_desktop, lambda *a: matched.append(a)
 run.Menu = WipingMenu
 menus.clear()
 opened.clear()
@@ -559,14 +560,11 @@ try:
     run.run()
 except (Done, Quit):
     pass
-run.Menu, run.match_desktop = FakeMenu, standing_match
+run.Menu = FakeMenu
 
-print(f"  сброс на заставке: режим под монитор подобран {len(matched)} раз, "
-      f"перезапуск {relaunches}, меню открыто {len(opened)} раз")
+print(f"  сброс на заставке: перезапуск {relaunches}, меню открыто {len(opened)} раз")
 if relaunches != [(False, "menu")]:
     problems.append(f"после сброса на заставке игра не поднялась заново в меню: {relaunches}")
-if len(matched) != 1:
-    problems.append("после сброса на заставке режим окна не подобран под монитор")
 if opened:
     problems.append("после сброса на заставке старая копия игры успела открыть меню")
 
@@ -646,12 +644,50 @@ if not opened:
 elif opened[-1][0] is not window._canvas:
     problems.append("список из плашки открылся на прежнем окне")
 
+# Плашка зовёт список из разбора событий любого экрана, и занятая другой
+# программой база роняла бы игру посреди боя
+
+
+class BusyAchievements(FakeAchievements):
+    def __init__(self, *_args):
+        raise sqlite3.OperationalError("database is locked")
+
+
+run.Achievements = BusyAchievements
+try:
+    notify._open_achievements(1)
+    print("  занятая база: список из плашки не открылся, игра идёт дальше")
+except sqlite3.OperationalError:
+    problems.append("занятая база уронила игру при открытии списка из плашки")
+finally:
+    run.Achievements = FakeAchievements
+
 # Вход в GameJolt идёт своим потоком, параллельно заставке. Пока он висел в
 # главном, окно было открыто и не отвечало: без сети запрос ждёт своих пяти
 # секунд, и столько же потом ждала синхронизация — десять секунд немого окна.
 print("\n=== вход в GameJolt не держит запуск ===")
 
 marks = {}
+workers = []
+
+
+def track_worker(*args, **kwargs):
+    worker = threading.Thread(*args, **kwargs)
+    workers.append(worker)
+    return worker
+
+
+def finish_workers():
+    # Смена заглушки до конца сверки подсовывала старому потоку чужой
+    # класс GameJolt. Traceback иногда доходил до уже закрывающегося stderr.
+    for worker in workers:
+        worker.join(timeout=3)
+        if worker.is_alive():
+            problems.append("поток GameJolt не завершился в проверке")
+    workers.clear()
+
+
+real_thread, run.Thread = run.Thread, track_worker
 
 
 class SlowGameJolt:
@@ -681,6 +717,13 @@ class SlowGameJolt:
     @staticmethod
     def save_directory(shared):
         return shared
+
+    class Session:
+        def __init__(self, _player):
+            pass
+
+        def open(self):
+            pass
 
 
 class TimedMenu(FakeMenu):
@@ -725,6 +768,8 @@ if marks.get("заставка", 0) >= marks.get("вход кончился", 0)
 # И синхронизация не задерживает меню: она уходит в фон
 if reached_menu > 2 * SlowGameJolt.DELAY:
     problems.append(f"до меню {reached_menu:.2f} с — сеть держит запуск")
+
+finish_workers()
 
 # Вход, который не удался с первого раза, повторяется: сети могло не быть при
 # запуске, а появиться через минуту. Раньше игра оставалась офлайн до конца
@@ -795,6 +840,8 @@ if "BINKO" not in names:
 if names and names[0] != "Игрок":
     problems.append(f"до входа меню звало игрока «{names[0]}», а не «Игрок»")
 
+finish_workers()
+
 # Входить не с чем — ждать нечего. Меню ждёт события «вход решился», а поток
 # взводил его только на удачном входе: без учётных данных он молча уходил, и
 # ожидание выбирало все свои секунды. Игрок видел их как зависший последний
@@ -812,7 +859,7 @@ class NoCredentials(SlowGameJolt):
 
     @staticmethod
     def read_credentials(filename=None):
-        return None, None, None
+        return None, None
 
 
 #: Столько ждёт меню. Берём заметную величину: с нулём проверка прошла бы и
@@ -837,5 +884,8 @@ print(f"  запуск без учётки занял {waited:.2f} с при о�
 
 if waited >= WAIT:
     problems.append(f"без учётных данных запуск ждал {waited:.2f} с — ожидание входа не снято")
+
+finish_workers()
+run.Thread = real_thread
 
 sys.exit(report("главный цикл", problems))

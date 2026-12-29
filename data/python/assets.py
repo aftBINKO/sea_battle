@@ -60,6 +60,19 @@ def get_font(path, size):
     return font
 
 
+class SilentSound:
+    """Замена звуку, когда драйвер или сам файл недоступен."""
+
+    def play(self):
+        pass
+
+    def set_volume(self, level):
+        pass
+
+    def fadeout(self, duration):
+        pass
+
+
 def get_sound(path):
     """Звук из кэша, с общей громкостью игры.
 
@@ -71,7 +84,14 @@ def get_sound(path):
     """
     sound = _sound_cache.get(path)
     if sound is None:
-        sound = pygame.mixer.Sound(path)
+        try:
+            if not pygame.mixer.get_init():
+                return SilentSound()
+            # При ошибке декодирования файл всё равно нужно закрыть.
+            with open(path, "rb") as file:
+                sound = pygame.mixer.Sound(file=file)
+        except (pygame.error, OSError):
+            sound = SilentSound()
         _sound_cache[path] = sound
 
     sound.set_volume(_volume[0])

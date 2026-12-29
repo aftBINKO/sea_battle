@@ -2,6 +2,7 @@ import pygame
 import os
 
 from datetime import datetime, date
+from sqlite3 import OperationalError
 from threading import Thread
 
 from . import storage
@@ -13,8 +14,9 @@ from .draw import (tuned, blit_text, create_sprite, put_sprite, draw_panel, pane
                    Scrollbar, Glow, ROW_COLORS, ROW_RADIUS, HIGHLIGHT,
                    ROW_HEIGHT)
 from .assets import cover, load_image, custom_font, get_font, fit_size
-from .notify import notify
-from .saves import earned_before, set_statistic, get_values
+from .notify import notify, save_change, save_failed
+from .saves import (PENDING_LOCK, earned_before, get_values, mark_trophy_synced,
+                    remember_pending, reward_achievement, set_statistic)
 
 #: Ник игрока GameJolt — из учётных данных рядом с игрой, без сети. Ставит его
 #: run.py при запуске: отсюда модуль площадки не импортируем — его импорт
@@ -23,7 +25,7 @@ _player = [None]
 
 
 def set_player(name):
-    """Чьи пометки «есть на GameJolt» показывать"""
+    """Чьи пометки показывать и на кого записывать трофеи без сети."""
     _player[0] = name
 
 
@@ -204,7 +206,7 @@ def on_recount(callback):
 def recount(trophy=None):
     """Сохранение изменилось — пересчитать достижения по нему.
 
-    Зовётся из экрана завершения партии, до того как он начнёт свой цикл:
+    Зовётся при записи итога партии, до цикла экрана завершения:
     иначе плашка с наградой выезжала уже в главном меню, а не там, где
     награду и заработали. `trophy` — достижение за саму дошедшую до конца
     партию, у каждого режима своё.
@@ -367,6 +369,9 @@ class Achievements(Screen):
                             Glide(1), self.size)
 
         self.tab = index
+        # Удерживали стрелку или тащили ползунок прежнего списка.
+        self.held = None
+        self.scrollbar.release()
         self.refilter()
 
     def refilter(self):
@@ -947,20 +952,27 @@ class Achievements(Screen):
 
     def set_progress(self, number, i, add=False, user=None):
         """Установить прогресс"""
-        current = storage.progress(self.path_achievements, i)
-        if current is None or current == 1:
-            return  # достижения нет либо оно уже выполнено
+        try:
+            with PENDING_LOCK:
+                current = storage.progress(self.path_achievements, i)
+                if current is None or current == 1:
+                    return
 
-        result = current + number if add else number
-        result = min(result, 1)
-        storage.set_progress(self.path_achievements, i, result)
+                result = min(current + number if add else number, 1)
+                if result != 1:
+                    storage.set_progress(self.path_achievements, i, result)
+                    return
 
-        if result != 1:
-            return
-
-        xp, _title, gjid, name, image = storage.complete(
-            self.path_achievements, i, datetime.now().date().strftime("%d.%m.%Y"))
-        set_statistic(self.path_statistic, xp)
+                # Сначала владелец, затем выдача: при обрыве между записями
+                # сверка не успеет увидеть выполненное достижение без ника.
+                player = user.username if user else player_name()
+                remember_pending(self.path, i, player)
+                xp, _title, gjid, name, image = storage.complete(
+                    self.path_achievements, i, datetime.now().date().strftime("%d.%m.%Y"))
+        except (OSError, OperationalError):
+            save_failed()
+            return False
+        saved = save_change(reward_achievement, self.path_statistic, i, xp)
 
         if user:
             # Трофей уезжает отдельным потоком: запрос идёт через urllib и
@@ -974,7 +986,7 @@ class Achievements(Screen):
         # достижение и получено, а не только по возвращении в меню
         notify(name, image, number=i)
 
-        return True
+        return saved
 
     def sync(self, user, i, gjid):
         """Отправить трофей в GameJolt; вызывается из отдельного потока.
@@ -987,7 +999,7 @@ class Achievements(Screen):
         """
         try:
             if user.add_achieved(gjid):
-                storage.set_sync(self.path_achievements, i, True)
+                mark_trophy_synced(self.path_achievements, i, 1, user.username)
         except Exception:
             pass  # сеть подвела или база занята — отправим при следующем запуске
 
@@ -1152,10 +1164,10 @@ class Titles(Screen):
 
         number = self.titles[index][self.columns["id"]]
         self.sound.play()
-        set_statistic(self.path_statistic,
-                      "not" if self.actions[index] == "снять" else number,
-                      key="title", add=False)
-        self.close("replay")
+        if save_change(set_statistic, self.path_statistic,
+                       "not" if self.actions[index] == "снять" else number,
+                       key="title", add=False):
+            self.close("replay")
 
     def move_lit(self, passed):
         """Подвинуть рамку к выбранной карточке — раз в кадр"""
@@ -1211,13 +1223,13 @@ class Titles(Screen):
         # и промахнувшееся нажатие можно увести с кнопки
         for button, number in self.apply_buttons.items():
             if self.clicked(event, button, sound=self.sound):
-                set_statistic(self.path_statistic, number, key="title", add=False)
+                save_change(set_statistic, self.path_statistic, number, key="title", add=False)
                 self.close("replay")
                 return
 
         for button in self.remove_buttons:
             if self.clicked(event, button, sound=self.sound):
-                set_statistic(self.path_statistic, "not", key="title", add=False)
+                save_change(set_statistic, self.path_statistic, "not", key="title", add=False)
                 self.close("replay")
                 return
 

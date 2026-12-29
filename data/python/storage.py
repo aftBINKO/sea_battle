@@ -12,15 +12,21 @@ gamejolt_id и sync, в версии для GitHub их нет. Различие
 import sqlite3
 from contextlib import contextmanager
 
+#: Сколько ждать занятую базу посреди игры, с. Обычные пять секунд — это
+#: замерший экран, а совсем коротко нельзя: в сборке для GameJolt базу на
+#: мгновение занимает поток, который отмечает отправленные трофеи, и награда
+#: сорвалась бы на ровном месте
+GAME_WAIT = 1
+
 
 @contextmanager
-def connect(path):
+def connect(path, timeout=5):
     """Соединение, которое закрывается.
 
     sqlite3.connect в роли контекстного менеджера фиксирует транзакцию, но
     файл держит открытым, а Windows не даст его перезаписать.
     """
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path, timeout=timeout)
     try:
         yield connection
         connection.commit()
@@ -91,11 +97,18 @@ def achievement_count(path):
         return con.execute("""SELECT COUNT(*) FROM achievements""").fetchone()[0]
 
 
-def completed_count(path):
+def completed_count(path, timeout=5):
     """Сколько достижений выполнено"""
-    with connect(path) as con:
+    with connect(path, timeout=timeout) as con:
         return con.execute("""SELECT COUNT(*) FROM achievements
 WHERE progress = 1""").fetchone()[0]
+
+
+def completed_rewards(path):
+    """Номер и опыт каждого выполненного достижения."""
+    with connect(path) as con:
+        return dict(con.execute("""SELECT id, experience FROM achievements
+WHERE progress = 1"""))
 
 
 def achievement_ids(path):
@@ -106,7 +119,7 @@ def achievement_ids(path):
 
 def progress(path, achievement_id):
     """Прогресс достижения; None, если такого достижения нет"""
-    with connect(path) as con:
+    with connect(path, timeout=GAME_WAIT) as con:
         row = con.execute("""SELECT progress FROM achievements
 WHERE id = ?""", (achievement_id,)).fetchone()
 
@@ -115,7 +128,7 @@ WHERE id = ?""", (achievement_id,)).fetchone()
 
 def set_progress(path, achievement_id, value):
     """Записать прогресс"""
-    with connect(path) as con:
+    with connect(path, timeout=GAME_WAIT) as con:
         con.execute("""UPDATE achievements
 SET progress = ?
 WHERE id = ?""", (value, achievement_id))
@@ -132,14 +145,14 @@ def complete(path, achievement_id, completed_on):
     Возвращает (опыт, титул, gamejolt_id, название, картинка); gamejolt_id
     равен None на ветке, где такой колонки нет.
     """
-    with connect(path) as con:
+    with connect(path, timeout=GAME_WAIT) as con:
         columns = {row[1] for row in con.execute("""PRAGMA table_info(achievements)""")}
         fields = "experience, title, name, image"
         if "gamejolt_id" in columns:
             fields += ", gamejolt_id"
 
         con.execute("""UPDATE achievements
-SET date_of_completion = ?
+SET progress = 1, date_of_completion = ?
 WHERE id = ?""", (completed_on, achievement_id))
 
         row = con.execute(f"""SELECT {fields} FROM achievements
@@ -248,13 +261,63 @@ def require_columns(*columns):
     REQUIRED_COLUMNS = tuple(dict.fromkeys(REQUIRED_COLUMNS + columns))
 
 
-def is_readable(path):
-    """Годится ли база этой сборке — так проверяем файл сохранения"""
-    try:
-        with connect(path) as con:
-            cursor = con.execute("""SELECT * FROM achievements LIMIT 1""")
-            columns = {description[0] for description in cursor.description}
-    except Exception:
-        return False
+def busy(error):
+    """SQLite различает временную блокировку и повреждение базы."""
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is not None:
+        return code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+    return any(word in str(error).lower() for word in ("busy", "locked"))
 
-    return set(REQUIRED_COLUMNS).issubset(columns)
+
+TITLE_COLUMNS = {"id", "name", "access", "image", "completed"}
+
+
+def inspect_schema(path):
+    """Вернуть номера достижений и пригодность таблицы титулов."""
+    try:
+        # Занятую базу проверяем несколько раз на уровне сохранения.
+        with connect(path, timeout=0.1) as con:
+            if con.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                return None, False
+            columns = {row[1] for row in con.execute("PRAGMA table_info(achievements)")}
+            if not set(REQUIRED_COLUMNS) <= columns:
+                return None, False
+            # quick_check читает структуру страниц, но не декодирует тексты.
+            ids = {row[0] for row in con.execute("SELECT id, * FROM achievements")}
+            titles = {row[1] for row in con.execute("PRAGMA table_info(titles)")}
+            if titles:
+                con.execute("SELECT * FROM titles").fetchall()
+            return ids, TITLE_COLUMNS <= titles
+    except sqlite3.DatabaseError as error:
+        code = (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF
+        if busy(error) or code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_PERM,
+                                   sqlite3.SQLITE_READONLY, sqlite3.SQLITE_IOERR,
+                                   sqlite3.SQLITE_AUTH):
+            raise
+        return None, False
+    except MemoryError:
+        # Из повреждённого файла SQLite может прочитать неверный размер записи.
+        return None, False
+
+
+def restore_titles(path, reference):
+    """Вернуть таблицу титулов, сохранив достижения и открытые ими титулы."""
+    with connect(reference) as con:
+        schema = con.execute("SELECT sql FROM sqlite_master WHERE name = 'titles'").fetchone()[0]
+        cursor = con.execute("SELECT * FROM titles")
+        columns = ", ".join(column[0] for column in cursor.description)
+        rows = cursor.fetchall()
+        placeholders = ", ".join("?" for _ in cursor.description)
+    with connect(path, timeout=0.1) as con:
+        con.execute("BEGIN")
+        con.execute("DROP TABLE IF EXISTS titles")
+        con.execute(schema)
+        con.executemany(f"INSERT INTO titles ({columns}) VALUES ({placeholders})", rows)
+        con.execute("""UPDATE titles
+SET completed = id IN (SELECT title FROM achievements WHERE progress = 1 AND title IS NOT NULL)""")
+
+
+def is_readable(path):
+    """Годится ли база этой сборке — так проверяем файл сохранения."""
+    ids, titles_ok = inspect_schema(path)
+    return ids is not None and titles_ok

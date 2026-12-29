@@ -232,8 +232,7 @@ def award_mode(available, day, difficulty):
         game = battle(day, xp, level)
         game.battle.hits_by_player = 14 if available == "Farm" else 20
         game.battle.hits_by_bot = 20 if available == "Farm" else 13
-        game.skipped = True
-        game.bot_turn()
+        game.finish_battle()
         assert game.finished and game.done and game.difficulty == difficulty
         expected = ("Подбито 14 из 20 палуб" if available == "Farm"
                     else "Уцелело 7 из 20 ваших палуб")
@@ -243,8 +242,7 @@ def award_mode(available, day, difficulty):
         return game
 
     first = make_menu(canvas, 200, path)
-    # Настоящий цикл выдаёт награду режиму, настоящий bot_turn завершает бой,
-    # а настоящий конструктор результата пишет XP в сохранение.
+    # Главный цикл выбирает награду режиму, а завершение боя пишет её в сохранение.
     with patch.object(run, "PlayWithBot", finish), patch.object(play, "GameOver", Over), \
             patch.object(run, "Settings"), patch.object(run, "Achievements"), \
             patch.object(menu.Menu, "menu", side_effect=Done), patch.object(play, "recount"):

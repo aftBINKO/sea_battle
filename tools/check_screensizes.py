@@ -384,6 +384,10 @@ print()
 print("=== место окна и края экрана ===")
 
 standing = pygame.display.get_desktop_sizes
+# Проверяем прежний запасной путь: реальные мониторы Windows к этим
+# подставным размерам рабочего стола отношения не имеют.
+standing_monitors = window.monitor_rects
+window.monitor_rects = lambda: []
 WINDOW = (1500, 900)
 
 for desktops, spot, want in ((((1920, 1080),), (120, 60), (120, 60)),
@@ -398,6 +402,7 @@ for desktops, spot, want in ((((1920, 1080),), (120, 60), (120, 60)),
         problems.append(f"место {spot} при {len(desktops)} мониторах: {got}, ждали {want}")
 
 pygame.display.get_desktop_sizes = standing
+window.monitor_rects = standing_monitors
 
 # Кнопка «Восстановить настройки» в опасной зоне подменяет config.json
 # эталонным сама, не через repair_saves, — режим она подбирает тоже сама

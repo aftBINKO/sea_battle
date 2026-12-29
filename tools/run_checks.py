@@ -34,6 +34,7 @@ CHECKS = (
     ("проверка обновлений", ["check_updates.py"]),
     ("геометрия расстановки", ["check_place.py"]),
     ("окно и разрешения", ["check_screensizes.py"]),
+    ("F11, геометрия окна и запуск без сети", ["check_window_audit.py"]),
     ("экран настроек", ["check_settings.py"]),
     ("карусель меню", ["check_menu.py"]),
     ("подсказка по клавишам и геймпад", ["check_help.py"]),
@@ -42,6 +43,9 @@ CHECKS = (
     ("запросы к GameJolt", ["check_gamejolt.py"]),
     ("две сборки из одного кода", ["check_builds.py"]),
     ("где лежит сохранение", ["check_saves.py"]),
+    ("запуск и восстановление сохранений", ["check_save_recovery.py"]),
+    ("две копии игры", ["check_save_lock.py"]),
+    ("владельцы трофеев GameJolt", ["check_trophy_owners.py"]),
     ("сохранение против базы", ["check_stale.py"]),
     ("указатель на нажимаемом", ["check_pointer.py"]),
     ("нажатие и отпускание", ["check_press.py"]),
@@ -54,6 +58,8 @@ CHECKS = (
     ("пересборка поля", ["check_relayout.py"]),
     ("холостой кадр", ["check_frames.py"]),
     ("боевые отметки, награда и итог", ["check_battle_feel.py"]),
+    ("решающий выстрел, ввод и пересборка флота", ["check_battle_audit.py"]),
+    ("ввод в бою, вкладки, меню и плашки", ["check_input_audit.py"]),
     ("уровень после партии и победы по сложности", ["check_level_stats.py"]),
 )
 

@@ -35,9 +35,11 @@ def version_numbers(text):
 
 def newer(tag, current):
     """Новее ли выпуск с этим тегом, чем версия игры. 1.4 и 1.4.0 — одно"""
-    theirs, ours = version_numbers(tag), version_numbers(current)
-    if not theirs:
+    # Теги резервных копий и предварительных выпусков тоже содержат
+    # числа, но сравнивать их с номером выпуска нельзя.
+    if not re.fullmatch(r"[vV]?[0-9]+\.[0-9]+(?:\.[0-9]+)?", tag):
         return False
+    theirs, ours = version_numbers(tag), version_numbers(current)
     width = max(len(theirs), len(ours))
     return theirs + (0,) * (width - len(theirs)) > ours + (0,) * (width - len(ours))
 

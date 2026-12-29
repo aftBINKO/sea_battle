@@ -21,7 +21,9 @@ import urllib.parse
 import urllib.request
 
 from . import storage
-from .saves import foreign_achievements, package, remember_earned, use_package
+from .saves import (GAMEJOLT_BACKUP, PENDING_LOCK, SAVE_LOCK, foreign_achievements,
+                    mark_trophy_synced, owns_trophy, package, pending_owners,
+                    read_with_retries, remember_earned, staging_directory, use_package)
 from .window import focused
 
 #: Игра на GameJolt
@@ -88,6 +90,8 @@ def save_directory(shared):
     """
     root = os.environ.get("APPDATA") or os.path.dirname(shared)
     path = os.path.join(root, os.path.basename(shared))
+    if os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(shared)):
+        path += " GameJolt"
 
     if not os.path.isdir(path) and os.path.isdir(shared):
         adopt(shared, path)
@@ -101,14 +105,38 @@ def adopt(shared, path):
     Так игрок не теряет прогресс при обновлении: до сих пор его сохранение
     лежало в общей папке. Чужое не трогаем — оно принадлежит той версии.
     """
-    achievements = os.path.join(shared, "achievements.sqlite")
-    if not os.path.isfile(achievements):
-        return
+    def suitable(source):
+        achievements = os.path.join(source, "achievements.sqlite")
+        try:
+            with open(achievements, "rb"):
+                pass
+        except FileNotFoundError:
+            return False
+        ids, _titles_ok = storage.inspect_schema(achievements)
+        return ids is not None and not foreign_achievements(achievements, package())
 
-    if not storage.is_readable(achievements) or foreign_achievements(achievements, package()):
-        return
+    sources = [shared]
+    backup = os.path.join(shared, GAMEJOLT_BACKUP)
+    if os.path.isdir(backup):
+        sources.extend(os.path.join(backup, entry) for entry in sorted(os.listdir(backup), reverse=True)
+                       if entry.isdecimal())
 
-    shutil.copytree(shared, path)
+    for source in sources:
+        if read_with_retries(suitable, source):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            # Иначе отказ на одном файле выглядел бы как состоявшийся переезд.
+            with staging_directory(os.path.dirname(path), ".adopt-") as staging:
+                incoming = os.path.join(staging, "save")
+                shutil.copytree(source, incoming,
+                                ignore=shutil.ignore_patterns(GAMEJOLT_BACKUP, SAVE_LOCK))
+                try:
+                    os.rename(incoming, path)
+                except OSError:
+                    if not os.path.isdir(path):
+                        raise
+                    # Другая копия успела перенести папку первой. Дальше
+                    # обе попросят замок уже по одному и тому же пути.
+            break
 
 
 def beside_game(name):
@@ -414,14 +442,19 @@ def sync(path_achievements, client):
                      if when is not None},
                     player=client.username)
 
-    for achievement_id, trophy_id, progress, synced in storage.sync_state(path_achievements):
+    with PENDING_LOCK:
+        rows = storage.sync_state(path_achievements)
+        owners = pending_owners(os.path.dirname(path_achievements))
+
+    for achievement_id, trophy_id, progress, synced in rows:
         if synced or trophy_id not in by_trophy:
             continue
 
         # Уже совпадает — отмечаем, но только если игра не выдала достижение,
         # пока мы шли по снимку: тогда отправка уже её забота
         completed_here = progress == 1
-        if completed_here == (by_trophy[trophy_id] is not None):
-            storage.set_synced_if(path_achievements, achievement_id, progress)
-        elif completed_here and client.add_achieved(trophy_id):
-            storage.set_sync(path_achievements, achievement_id, True)
+        if completed_here and not owns_trophy(owners.get(str(achievement_id)), client.username):
+            continue
+        if (completed_here == (by_trophy[trophy_id] is not None)
+                or completed_here and client.add_achieved(trophy_id)):
+            mark_trophy_synced(path_achievements, achievement_id, progress, client.username)

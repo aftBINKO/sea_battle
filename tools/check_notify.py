@@ -225,8 +225,10 @@ pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1,
 passed = window.get_events()
 
 print(f"  клик по плашке: {'открыл достижения ' + str(opened) if opened else 'НИЧЕГО НЕ ОТКРЫЛ'}, "
-      f"до экрана дошло событий {len(passed)} из 2")
-if opened != [1] or len(passed) != 1:
+      f"до экрана дошли события {[event.type for event in passed]}")
+if (opened != [1] or [event.type for event in passed] !=
+        [window.OVERLAY_RETURNED, pygame.MOUSEBUTTONDOWN]
+        or plate.collidepoint(passed[-1].pos)):
     problems.append("клик по плашке")
 if banner.push_rect() is not None:
     problems.append("плашка осталась после клика")

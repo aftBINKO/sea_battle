@@ -9,6 +9,7 @@ import sys
 from datetime import datetime
 from functools import partial
 from sys import exit
+import sqlite3
 import threading
 from threading import Event, Thread
 import time
@@ -34,12 +35,15 @@ from data.python.draw import WIN_XP, set_motion
 from data.python.window import (available_sizes, create_window, current_canvas,
                                 current_fps, match_desktop, restart, restarted, set_rumble,
                                 set_volume)
-from data.python.notify import on_achievements
-from data.python.saves import format_xp, extract_files, get_setting, get_values, \
-    set_statistic, set_values, repair_saves, sync_achievement_texts, package, SCREEN_SIZES, SETTING_VALUES
+from data.python.notify import on_achievements, save_change, save_failed
+from data.python.saves import (SAVE_FILES, SCREEN_SIZES, SETTING_VALUES, format_xp,
+                               get_setting, get_values, lock_save_directory, package, read_with_retries,
+                               reconcile_rewards, repair_saves, reset_saves, set_statistic,
+                               set_values, sync_achievement_texts)
 from data.python.saves import version as saves_version
 from data.python.achievements import Achievements, Titles, on_recount, set_player
-from data.python.support import open_discord, remember_place, report_crash, thread_crash
+from data.python.support import (already_running, open_discord, remember_place,
+                                 report_crash, save_unavailable, thread_crash)
 from data.python import updates
 from data.python.menu import Menu, Statistic, Instruction
 from data.python.settings import Settings, About
@@ -69,36 +73,81 @@ def count_progress(path, award, trophy=None):
     path_achievements = os.path.join(path, "achievements.sqlite")
     path_statistic = os.path.join(path, "statistic.json")
 
-    if trophy is not None:
-        award(1, trophy, True)
+    # После первого отказа продолжит следующий пересчёт. Иначе каждая
+    # награда ждала бы освобождения того же файла в главном потоке.
+    if trophy is not None and award(1, trophy, True) is False:
+        return
 
-    m = get_values(path_statistic, "mission")[0]
-    for i, val in enumerate(["2", "3", "4", "5", "6", "7", "8", "8b", "8a"], start=6):
-        if m == val:
-            award(1, i)
+    # Выдаём за все пройденные миссии, а не за последнюю: база могла быть
+    # занята в момент победы, и следующая миссия навсегда закрывала бы
+    # достижение за прежнюю. Из двух концовок получена только своя.
+    m = str(get_values(path_statistic, "mission")[0])
+    passed = int(m[0]) - 1
+    for i in [*range(6, 6 + passed), *{"8b": [13], "8a": [14]}.get(m, ())]:
+        if award(1, i) is False:
+            return
 
     level = format_xp(path_statistic)[1]
     for i, val in enumerate(["25", "50", "75", "100"], start=2):
-        award(level / int(val), i)
+        if award(level / int(val), i) is False:
+            return
 
     games = get_values(path_statistic, "games")[0]
     for i, val in enumerate(["1", "10", "100", "1000", "10000"], start=15):
-        award(int(games) / int(val), i)
+        if award(int(games) / int(val), i) is False:
+            return
 
     victories = get_values(path_statistic, "victories")[0]
     for i, val in enumerate(["1", "10", "50", "100", "1000"], start=20):
-        award(int(victories) / int(val), i)
+        if award(int(victories) / int(val), i) is False:
+            return
 
     defeats = get_values(path_statistic, "defeats")[0]
     for i, val in enumerate(["1", "10", "50", "100", "1000"], start=25):
-        award(int(defeats) / int(val), i)
+        if award(int(defeats) / int(val), i) is False:
+            return
 
     # я уверен, что это работает, но проверить не могу :)
-    if int(get_values(path_statistic, "impossible_levels")[0]) >= 1:
-        award(1, 30)
+    if int(get_values(path_statistic, "impossible_levels")[0]) >= 1 and award(1, 30) is False:
+        return
 
-    set_statistic(path_statistic, storage.completed_count(path_achievements),
-                  key="completed_achievements", add=False)
+    try:
+        completed = storage.completed_count(path_achievements, timeout=storage.GAME_WAIT)
+    except (OSError, sqlite3.DatabaseError):
+        save_failed()
+        return
+    if get_values(path_statistic, "completed_achievements")[0] != completed:
+        save_change(set_statistic, path_statistic, completed,
+                    key="completed_achievements", add=False)
+
+
+def visit(open_screen):
+    """Открыть экран, который читает базу достижений.
+
+    Базу может держать другая программа — копирование в облако, антивирус.
+    Ждём её как обычно, а не дождались — остаёмся в меню с сообщением:
+    раньше такой отказ ронял игру.
+    """
+    try:
+        return open_screen()
+    except sqlite3.OperationalError:
+        save_failed("Достижения не открылись")
+
+
+def visit_achievements(screen, fps, path):
+    """Список достижений и титульная, куда ведёт его кнопка."""
+    page = Achievements(screen, fps, path)
+    while page.menu() == "titles":
+        titles = Titles(screen, fps, path)
+        while titles.menu() is not None:
+            pass
+
+
+def visit_titles(screen, fps, path):
+    """Титульная из главного меню."""
+    titles = Titles(screen, fps, path)
+    while titles.menu() is not None:
+        pass
 
 
 def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, splash=None,
@@ -130,9 +179,9 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, spla
     while True:
         x = menu.get_n()  # сохраним значение x в переменную
 
-        # обновляем достижения, меню и настройки
-        menu, settings, achievements = make_menu(screen, fps), Settings(
-            screen, fps, path), Achievements(screen, fps, path)
+        # обновляем меню и настройки. Достижения читаем, только когда их
+        # открывают: занятая база не должна мешать вернуться в меню
+        menu, settings = make_menu(screen, fps), Settings(screen, fps, path)
         menu.set_n(x)  # и вставим обратно
 
         menu.show_through(splash)
@@ -160,20 +209,13 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, spla
                     break
 
         elif result == "Achievements":
-            while True:
-                titles, result_achievements = Titles(screen, fps, path), achievements.menu()
-                if result_achievements is None:
-                    break
-                elif result_achievements == "titles":
-                    while True:
-                        if titles.menu() is None:
-                            break
+            visit(partial(visit_achievements, screen, fps, path))
 
         elif result == "Statistic":
             # Достижение за посещение — сразу, чтобы плашка выехала здесь же,
             # а не по возвращении в меню
             award(1, 34, True)
-            Statistic(screen, fps, path).menu()
+            visit(lambda: Statistic(screen, fps, path).menu())
 
         elif result == "Instruction":
             award(1, 33, True)
@@ -216,7 +258,7 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, spla
                 ending = get_values(path_statistic, "mission")[0] in ENDINGS
                 shown = get_values(path_statistic, a=True, d=True).get(ENDING_SHOWN_KEY)
                 if result_play == "developers" or (result_play is None and ending and not shown):
-                    set_values(path_statistic, {ENDING_SHOWN_KEY: True})
+                    save_change(set_values, path_statistic, {ENDING_SHOWN_KEY: True})
                     About(screen, fps, path_config, award).menu()
                     break  # после разработчиков — в главное меню
 
@@ -224,6 +266,9 @@ def main_loop(screen, fps, path, menu, make_menu, award, recount, nickname, spla
                     break  # крестик на самом задании — в главное меню
 
                 if result_play == "replay":
+                    # Достижение за сдачу — до концовки: закрой игрок окно
+                    # прямо на ней, до пересчёта в конце цикла не дошло бы
+                    recount()
                     continue  # сдались: задание сменилось, показываем новое
 
                 game = PlayWithBot(screen, fps, path, *result_play,
@@ -238,10 +283,7 @@ by_time_of_day" and 8 <= int(datetime.now().time().strftime("%H")) <= 18),
                     break
 
         elif result == "Titles":
-            titles = Titles(screen, fps, path)
-            while True:
-                if titles.menu() is None:
-                    break
+            visit(partial(visit_titles, screen, fps, path))
 
         elif result == "Discord":
             # То же достижение, что за ссылку в «Разработчиках»: ссылка одна
@@ -264,37 +306,51 @@ def run():
     # Папка у обеих версий называется одинаково, но лежит в разных местах:
     # достижения у них разные, и одно сохранение на двоих не годится
     if gamejolt:
-        path = gamejolt.save_directory(path)
+        try:
+            path = gamejolt.save_directory(path)
+        except (OSError, sqlite3.DatabaseError):
+            save_unavailable()
+            exit(1)
+
+    reopened = restarted()
+    first_run = not os.path.isdir(path)
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        save_unavailable()
+        exit(1)
+    if not lock_save_directory(path, reopened):
+        already_running()
+        exit(1)
 
     # Упадёт игра — журнал ляжет рядом с сохранением. Упадёт фоновый поток
     # — туда же, но игра продолжит: потоки заводятся ниже, после этого
     remember_place(path)
     threading.excepthook = thread_crash
 
-    """Основные переменные"""
-    archive, cfg, ach, stat = package(), \
-        "config.json", "achievements.sqlite", "statistic.json"
+    archive = package()
+    cfg, ach, stat = SAVE_FILES
     path_config, path_achievements = os.path.join(path, cfg), os.path.join(path, ach)
+    path_statistic = os.path.join(path, stat)
 
-    first_run = not os.path.isdir(path)
+    # Пока ждали замок, первая копия могла уже развернуть сохранение.
+    first_run = first_run and not any(os.path.exists(os.path.join(path, name))
+                                      for name in SAVE_FILES)
     screen_lost = False
+    try:
+        if first_run:
+            reset_saves(archive, path, a=True)
+        else:
+            _broken, screen_lost = repair_saves(path, archive, SAVE_FILES)
+            read_with_retries(sync_achievement_texts, path_achievements, archive)
+        reconcile_rewards(path_statistic, path_achievements)
+    except (OSError, sqlite3.DatabaseError):
+        save_unavailable()
+        exit(1)
 
-    if first_run:
-        os.mkdir(path)
-        extract_files(archive, path, a=True)
-    else:
-        # Проверяем не только наличие, но и читаемость: испорченный файл
-        # сохранения раньше не давал игре запуститься вовсе.
-        _broken, screen_lost = repair_saves(path, archive, (cfg, ach, stat))
-
-        # Названия достижений могли поменяться в новой версии игры
-        sync_achievement_texts(path_achievements, archive)
-
-    """Инициализация"""
+    # pygame.init включает доступные подсистемы. Недоступный микшер
+    # оставляем выключенным, звуки в этом случае заменяет assets.
     pygame.init()
-
-
-    pygame.mixer.init()
     set_volume(get_setting(path_config, "volume", 100))
 
     # Анимации спрашиваем один раз за запуск: дальше их держит сам draw, и
@@ -308,7 +364,7 @@ def run():
     # Разрешения берём те, что монитор правда умеет: чужое система молча
     # подменит ближайшим, и настройка разойдётся с картинкой.
     if first_run or screen_lost:
-        match_desktop(path_config, available_sizes(SCREEN_SIZES))
+        save_change(match_desktop, path_config, available_sizes(SCREEN_SIZES))
 
     screen, fps = create_window(path)  # создаём окно
 
@@ -355,6 +411,9 @@ def run():
                     gamejolt.Session(player).open()
                     return
 
+                # Заставка могла уже закончиться. После первого отказа
+                # играем офлайн, пока повторы входа идут своим потоком.
+                signed.set()
                 if not gamejolt.read_credentials()[0]:
                     return
 
@@ -367,10 +426,9 @@ def run():
             # заставки: заставка кончилась, а мышь ещё не показана.
             signed.set()
 
-    #: Взведётся, когда ждать входа больше нечего: он либо состоялся, либо
-    #: заведомо не состоится — входить не с чем. Ждём именно его, а не весь
-    #: поток: за входом идут сверка достижений и сессия, и они уже не к
-    #: спеху — держать ими открытие меню незачем.
+    #: Взведётся после первой попытки входа. Ждём именно её, а не весь
+    #: поток: повторы, сверка достижений и сессия могут идти уже после
+    #: открытия меню.
     signed = Event()
 
     if gamejolt:
@@ -389,10 +447,6 @@ def run():
     # свой список достижений `set_progress` не трогает, читает базу.
     menu, achievements = main_menu(screen, fps), Achievements(screen, fps, path)
 
-    # Подняли перезапуском — заставку игрок только что видел, и ждать входа
-    # незачем: открываем сразу, куда просили, а ник доедет к следующему меню
-    reopened = restarted()
-
     # Вышла ли новая версия — спрашиваем GitHub фоном, пока идёт заставка.
     # Только сборка для GitHub: версию для GameJolt ставят его приложением,
     # и обновляет её оно само
@@ -401,16 +455,17 @@ def run():
 
     pygame.mouse.set_visible(False)  # погашаем мышь
 
+    # Подняли перезапуском — заставку игрок только что видел, и ждать входа
+    # незачем: открываем сразу, куда просили, а ник доедет к следующему меню
     last_frame = None if reopened else menu.screensaver()
 
     # На заставке сбросили данные — поднимаемся заново, сразу в главное меню.
     # Сохранение и настройки игра читает при запуске: громкость, анимации,
     # частота кадров и окно остались бы прежними, а меню — на запомненном
-    # режиме, который сброс снова закрыл. Эталонные настройки — окно 1366x768,
-    # поэтому режим подбираем под монитор, как кнопка «Восстановить
-    # настройки»; размер окна не записываем — его только что сбросили
+    # режиме, который сброс снова закрыл. На заставке режим уже подобран
+    # под монитор вместо эталонного окна 1366x768, как при «Восстановить
+    # настройки». Размер окна не записываем — его только что сбросили.
     if menu.wiped:
-        match_desktop(path_config, available_sizes(SCREEN_SIZES))
         restart(remember=False, opening="menu")
 
     # Заставка кончилась — даём входу немного времени доехать, чтобы ник
@@ -456,7 +511,7 @@ def run():
             while Titles(screen, fps, path).menu() is not None:
                 pass
 
-    on_achievements(show_achievements)
+    on_achievements(lambda number=None: visit(partial(show_achievements, number)))
     award(1, 1, True)  # достижение за вход в игру
 
     # Меню не встаёт на место заставки разом, а проступает сквозь её кадр

@@ -106,6 +106,21 @@ def notify(name, image=None, number=None, subtitle="Достижение пол�
     _push = dict(award, count=1, offset=float(-SIZE[1]), stage="in", until=0)
 
 
+def save_failed(name="Не удалось сохранить"):
+    """Сообщение об отказе записи в текущем экране."""
+    notify("Файл занят или закрыт для записи", subtitle=name, is_award=False)
+
+
+def save_change(write, *args, **kwargs):
+    """Записать изменение из экрана, сообщив об отказе."""
+    try:
+        write(*args, **kwargs)
+    except OSError:
+        save_failed()
+        return False
+    return True
+
+
 def _show_waiting():
     """Выпустить на экран то, что накопилось за время показа прошлой плашки.
 
@@ -213,11 +228,14 @@ def draw(surface, size):
 
     elif _push["stage"] == "hold":
         if now >= _push["until"]:
+            if not moving():
+                _show_waiting()
+                return
             _push["stage"] = "out"
 
     else:
         _push["offset"] -= SPEED * step
-        if _push["offset"] <= -SIZE[1]:
+        if not moving() or _push["offset"] <= -SIZE[1]:
             _show_waiting()  # уехала — выпускаем следующую, если она есть
             return
 

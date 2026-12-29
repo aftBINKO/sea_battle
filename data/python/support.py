@@ -144,6 +144,18 @@ def thread_crash(args):
     threading.__excepthook__(args)
 
 
+def save_unavailable(telling=None):
+    """Занятое сохранение останется на месте до следующего запуска."""
+    (telling or ask)("Sea Battle — сохранение",
+                     "Сохранение недоступно. Если его держит другая программа, "
+                     "закрой её и запусти игру ещё раз.", MB_OK)
+
+
+def already_running():
+    """Другая копия ещё держит сохранение."""
+    ask("Sea Battle — запуск", "Sea Battle уже запущена", MB_OK)
+
+
 def restart_failed(error, telling=ask):
     """Игра закрылась, чтобы подняться заново, а новая копия не запустилась.
 

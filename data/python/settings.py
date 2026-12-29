@@ -9,8 +9,9 @@ from .assets import cover, load_image, add_fon, custom_font, get_font, scale_log
     fit_size, play_sound
 from .screen import AGAIN_WAIT, Screen, tab_step
 from . import updates
+from .notify import save_change, save_failed
 from .support import BOOSTY_URL, DISCORD_URL
-from .saves import version, get_values, extract_files, set_values, get_setting, SETTING_VALUES, \
+from .saves import version, get_values, reset_saves, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
 
 import webbrowser
@@ -195,15 +196,6 @@ class Settings(Screen):
             self.values_screensize, get_values(self.path_config, "screensize")[0],
             SETTING_VALUES["screensize"][1])
 
-        self.value_vsync = self.choice(
-            self.values_vsync, bool(get_setting(self.path_config, "vsync", False)), False)
-        self.value_smoothing = self.choice(
-            self.values_smoothing, bool(get_setting(self.path_config, "smoothing", True)), True)
-        self.value_animation = self.choice(
-            self.values_animation, bool(get_setting(self.path_config, "animation", True)), True)
-        self.value_rumble = self.choice(
-            self.values_rumble, bool(get_setting(self.path_config, "rumble", True)), True)
-
         #: Открытый раздел настроек
         self.tab = 0
 
@@ -355,7 +347,8 @@ class Settings(Screen):
             return  # нечего применять — и окно пересоздавать незачем
 
         values = self.values()
-        set_values(self.path_config, values)
+        if not save_change(set_values, self.path_config, values):
+            return
 
         # Громкость слышна сразу: окно ради неё не пересоздают, а звук
         # должен отозваться на «Применить», а не после перезапуска
@@ -371,6 +364,7 @@ class Settings(Screen):
         window_changed = any(values[key] != self.saved[key] for key in self.WINDOW_SETTINGS)
         restart = self.needs_restart(values)
         self.saved = values
+        self.quitting = 0
 
         if restart:
             return "restart"
@@ -573,6 +567,8 @@ class Settings(Screen):
 
         leaving = self.texts()[name][1]
         setattr(self, f"value_{name}", index)
+        if self.quitting and not self.changed:
+            self.quitting = 0  # ушедшее предупреждение не подтверждает выход после новой правки
 
         # Новое значение выезжает с той стороны, куда листаем, старое уходит
         # в противоположную. Доля пути — от единицы к нулю.
@@ -638,6 +634,8 @@ class Settings(Screen):
         # Не поправь мы снимок, «Применить» считало бы режим изменённым и
         # пересоздавало окно впустую
         self.saved["screenmode"] = now
+        if self.quitting and not self.changed:
+            self.quitting = 0
 
         # Разрешение спрашивают только в полноэкранном: от режима зависит,
         # какие строки на экране крутятся
@@ -820,6 +818,7 @@ class Settings(Screen):
                             Glide(1), self.size)
 
         self.tab = index
+        self.held = None  # прежняя стрелка иначе начнёт крутить строку уже в новом разделе
         self.cursor = 0
         self.unfocus()
 
@@ -844,7 +843,7 @@ class Settings(Screen):
             play_sound(self.enter)
         outcome = self.apply()
 
-        if outcome != "applied":
+        if outcome in ("apply", "restart"):
             self.close(outcome)
 
     def on_key(self, key, repeat=False):
@@ -951,14 +950,19 @@ class Settings(Screen):
                 values = ["statistic.json", "achievements.sqlite"]
 
             if values is not None:
-                extract_files(package(), self.path, *values)
-
-                # В эталоне записано «оконный, 1366x768» — с ним игра
-                # открылась бы маленьким окном на любом мониторе. Подбираем
-                # режим под экран, как при первом запуске.
                 settings_restored = "config.json" in values
-                if settings_restored:
-                    match_desktop(self.path_config, available_sizes(SCREEN_SIZES))
+
+                def prepare(folder):
+                    # Режим подбираем, пока исходные настройки ещё на месте.
+                    if settings_restored:
+                        match_desktop(os.path.join(folder, "config.json"),
+                                      available_sizes(SCREEN_SIZES))
+
+                try:
+                    reset_saves(package(), self.path, *values, prepare=prepare)
+                except OSError:
+                    save_failed("Данные не сброшены")
+                    return
 
                 # Размер окна и его место лежат там же и тоже настройки:
                 # записанные при выходе, они пережили бы восстановление.

@@ -133,7 +133,7 @@ def splash(fps, delete=lambda t: False, fail=False, shots=(), pad=None, backspac
     menu_module.buttons_held = lambda buttons: pad is not None \
         and pygame.CONTROLLER_BUTTON_Y in buttons and pad(clock_now[0])
     menu_module.gamepad_connected = lambda: pad is not None
-    menu_module.extract_files = reset
+    menu_module.reset_saves = reset
     menu_module.present = shown
     standing = pygame.time.Clock
     pygame.time.Clock = Clock
@@ -254,6 +254,29 @@ if short_pad:
     problems.append("Y, удержанный меньше положенного, сбросил данные")
 if by_backspace:
     problems.append("клавиатурный Backspace на заставке сбросил данные")
+
+# Кнопки перекрываются на 50 мс, но ни одну не держат полторы секунды.
+# Смена кнопки должна сбрасывать отсчёт даже без паузы между удержаниями.
+for first, second in (
+    (lambda t: 100 <= t < 1000, lambda t: 950 <= t < 1800),
+    (lambda t: 950 <= t < 1800, lambda t: 100 <= t < 1000),
+    (lambda t: 100 <= t < 900, lambda t: 100 <= t < 1000),
+):
+    resets.clear()
+    splash(60, delete=first, pad=second)
+    if resets:
+        problems.append(f"Delete и Y сложили время удержаний: сброс в {resets[0]:.0f} мс")
+
+# При совместном начале достаточно спокойно держать обе кнопки.
+resets.clear()
+splash(60, delete=lambda t: True, pad=lambda t: True)
+if len(resets) != 1 or not 1450 <= resets[0] <= 1550:
+    problems.append(f"совместное удержание Delete и Y: сбросы {resets}")
+
+resets.clear()
+splash(60, delete=lambda t: 100 <= t < 1000, pad=lambda t: 600 <= t < 2700)
+if len(resets) != 1 or not 2450 <= resets[0] <= 2550:
+    problems.append(f"Y после отпускания Delete должен отсчитать 1,5 с заново: сбросы {resets}")
 
 # Подсказка про Y — только с геймпадом: строкой над надписью ролика. Ролик
 # чёрный, надпись его не рисуется — светлое над полосой и есть строка
