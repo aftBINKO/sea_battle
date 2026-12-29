@@ -88,6 +88,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python tools/try_installer.py
 
+      # Как окно с игрой выглядит на настоящем Mac: картинку, места значков и
+      # цвет подписей иначе не увидеть. Не снялось — сборке это не мешает
+      - name: Снимок окна для Mac
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          open output/release/*.dmg
+          sleep 12
+          mkdir -p output/view
+          screencapture -x "output/view/window-${{ matrix.os }}.png"
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        with:
+          name: view-${{ matrix.os }}
+          path: output/view/
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}
@@ -103,6 +121,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          # Без view-*: снимки окон — для нас, в выпуске им не место
+          pattern: "[!v]*"
           path: files
           merge-multiple: true
 

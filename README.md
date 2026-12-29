@@ -7,8 +7,9 @@
   `…windows.zip` и откройте `Sea Battle.exe`
 - **Linux** — распакуйте `…linux.tar.gz` и запустите `Sea Battle`; нужна
   система не старше 2022 года: Ubuntu 22.04, Debian 12, Fedora 36 или новее
-- **Mac** — `…mac-apple.zip` для процессоров Apple, `…mac-intel.zip` для Intel.
-  Как открыть в первый раз, написано в архиве
+- **Mac** — `…mac-apple.dmg` для процессоров Apple, `…mac-intel.dmg` для Intel.
+  Откройте файл и перетащите игру в «Программы». Как запустить в первый раз,
+  написано там же
 
 ## Информация
 

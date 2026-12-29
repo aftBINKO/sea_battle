@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 import build
+from installer import mac_window
 
 NAME = "Sea Battle"
 
@@ -42,8 +43,10 @@ SMOKE_WAIT = 60
 #: И сколько после этого смотреть, что она не упала уже в меню
 SMOKE_STAY = 3
 
-#: Записка в архив для Mac: без неё игрок упрётся в предупреждение и решит,
-#: что игра сломана
+#: Записка в образ для Mac: без неё игрок упрётся в предупреждение и решит,
+#: что игра сломана. Коротко то же написано на фоне окна, но образ закроют, а
+#: записку можно унести с собой
+MAC_NOTE_NAME = "Как запустить.txt"
 MAC_NOTE = """Как запустить Sea Battle на Mac
 
 Игра бесплатная, и подписи Apple у неё нет, поэтому в первый раз Mac
@@ -161,6 +164,50 @@ def smoke(place, edition):
     return None
 
 
+def disk_image(place, target):
+    """Образ для Mac: окно, в котором игру перетаскивают в «Программы»"""
+    import dmgbuild  # есть только на Mac: собирает его программами самой системы
+
+    note = place.with_name(MAC_NOTE_NAME)
+    note.write_text(MAC_NOTE, encoding="utf-8")
+    width, height = mac_window.SIZE
+    dmgbuild.build_dmg(str(target), f"{NAME} {version()}", settings={
+        "files": [str(place), str(note)],
+        "symlinks": {"Программы": "/Applications"},
+        "hide_extensions": [MAC_NOTE_NAME],
+        # Рядом лежит mac@2x.png, и сборщик складывает оба в один файл: на
+        # экранах Mac картинка в точках была бы мыльной
+        "background": str(mac_window.HERE / "mac.png"),
+        "icon": str(next((place / "Contents" / "Resources").glob("*.icns"))),
+        "window_rect": ((200, 160), (width, height + mac_window.TITLE_BAR)),
+        "icon_size": mac_window.ICON,
+        "text_size": mac_window.LABEL,
+        "icon_locations": {place.name: mac_window.GAME, "Программы": mac_window.PROGRAMS,
+                           MAC_NOTE_NAME: mac_window.NOTE},
+    })
+    check_image(target, place.name)
+
+
+def check_image(target, app):
+    """Открыть готовый образ и убедиться, что в нём всё на месте.
+
+    Подпись проверяем уже внутри: испорченную при копировании игру Mac назовёт
+    повреждённой, и записка тогда не поможет
+    """
+    with tempfile.TemporaryDirectory() as mount:
+        subprocess.run(["hdiutil", "attach", str(target), "-nobrowse", "-readonly",
+                        "-mountpoint", mount], check=True, stdout=subprocess.DEVNULL)
+        try:
+            inside = Path(mount)
+            missing = [name for name in (app, MAC_NOTE_NAME, ".DS_Store", ".background.tiff")
+                       if not (inside / name).exists()]
+            if missing or os.readlink(inside / "Программы") != "/Applications":
+                raise SystemExit(f"образ для Mac собран не целиком: нет {missing}")
+            subprocess.run(["codesign", "--verify", "--deep", "--strict", str(inside / app)], check=True)
+        finally:
+            subprocess.run(["hdiutil", "detach", mount, "-force"], check=False, stdout=subprocess.DEVNULL)
+
+
 def archive(place, edition):
     """Сложить приложение в архив — так его и скачают"""
     RELEASE.mkdir(parents=True, exist_ok=True)
@@ -168,16 +215,9 @@ def archive(place, edition):
     target = RELEASE / f"SeaBattle-{version()}-{system()}{suffix}"
 
     if sys.platform == "darwin":
-        # Своим архиватором Mac: обычный zip теряет ссылки внутри приложения,
-        # и оно перестаёт открываться
-        target = target.with_name(target.name + ".zip")
+        target = target.with_name(target.name + ".dmg")
         target.unlink(missing_ok=True)
-        folder = place.parent / f"{NAME} {version()}"
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir()
-        subprocess.run(["ditto", str(place), str(folder / place.name)], check=True)
-        (folder / "Как запустить.txt").write_text(MAC_NOTE, encoding="utf-8")
-        subprocess.run(["ditto", "-c", "-k", "--keepParent", str(folder), str(target)], check=True)
+        disk_image(place, target)
     elif sys.platform == "win32":
         target = Path(shutil.make_archive(str(target), "zip", place.parent, place.name))
     else:  # zip забыл бы, что программу разрешено запускать

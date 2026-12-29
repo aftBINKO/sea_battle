@@ -3,3 +3,6 @@
 -r ../requirements.txt
 pyinstaller>=6.22
 pillow
+# Окно с игрой и «Программами» для Mac. С 2.0 он не зависит от hdiutil, от
+# которой Apple отказывается
+dmgbuild>=2.0; sys_platform == "darwin"
