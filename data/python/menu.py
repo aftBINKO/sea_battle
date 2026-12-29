@@ -1,10 +1,9 @@
 import os
 
 import pygame
-from cv2 import CAP_PROP_FPS, VideoCapture  # для воспроизведения заставки по кадрам
 
 from . import storage
-from .window import terminate, present, get_events, design_size, draw_cover, close_help, \
+from .window import terminate, present, get_events, design_size, close_help, \
     gamepad_connected, help_seen, key_held, buttons_held, MODIFIER_KEYS, OVERLAY_RETURNED, \
     available_sizes, match_desktop
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, download_glyph, \
@@ -17,14 +16,9 @@ from .assets import cover, add_fon, load_image, custom_font, get_font, \
 from .saves import SCREEN_SIZES, SETTING_VALUES, format_xp, get_setting, get_values, reset_saves, package, set_values
 from .notify import save_change
 from .screen import AGAIN_WAIT, LONGEST_FRAME, Screen, back_key, tab_step
+from .splash import Splash
 from . import updates
 from .support import BUG_HINT
-
-#: Высоты, под которые снята заставка
-VIDEO_HEIGHTS = (768, 1080)
-
-#: Частота ролика, если файл её не назвал. Заставка снята под 59,94
-VIDEO_RATE = 60
 
 #: Сколько меню проступает сквозь последний кадр заставки, мс. Раньше меню
 #: вставало на место логотипа разом — единственный резкий переход в игре
@@ -34,32 +28,30 @@ VEIL_TIME = 600
 #: чем стирание флота Backspace: того не вернуть одним нажатием
 RESET_HOLD = 1500
 
-#: Сколько после сброса держать на экране надпись о нём, мс: ролик мог уже
+#: Сколько после сброса держать на экране надпись о нём, мс: заставка могла уже
 #: кончиться, и без этого надпись мелькнула бы и ушла вместе с заставкой
 RESET_SHOWN = 1200
 
-#: Полоса удержания Delete — прямо под надписью ролика «Удерживайте DEL»:
-#: середина по высоте и ширина в долях кадра видео. Надпись лежит в обоих
-#: роликах на 94–96 % высоты и занимает четверть ширины
-RESET_BAR_Y = 0.975
-RESET_BAR_WIDTH = 0.26
-
-#: Нижний край надписи ролика в долях кадра. На очень широком окне кадр
-#: срезан снизу вместе с ней — тогда надпись рисует сама игра
+#: Надпись про сброс и полоса удержания под ней: низ надписи, середина полосы,
+#: её ширина и кегль. Всё в долях высоты холста, и ширина тоже: иначе на очень
+#: широком окне полоса тянулась бы через весь экран
 RESET_HINT_BOTTOM = 0.96
-RESET_HINT_TOP = 0.94
+RESET_BAR_Y = 0.975
+RESET_BAR_WIDTH = 0.46
+RESET_SIZE = 0.025
 RESET_HINT = "Удерживайте DEL, чтобы сбросить все данные"
+
+#: Когда надпись проступает и когда гаснет, мс. Гаснет вместе с темнотой:
+#: в меню сбрасывать нечем
+RESET_HINT_IN = (300, 700)
+RESET_HINT_OUT = (4320, 4850)
 
 #: На геймпаде то же — удержанием Y. Y в игре и так «стереть»: это Backspace,
 #: и на расстановке удержанный Y стирает флот. Клавиатурный Backspace здесь
-#: не сбрасывает: в ролике сказано про DEL, и случайно задетый Backspace
+#: не сбрасывает: в надписи сказано про DEL, и случайно задетый Backspace
 #: стирать всё не должен
 RESET_BUTTON = pygame.CONTROLLER_BUTTON_Y
 RESET_HINT_PAD = "Удерживайте DEL или Y, чтобы сбросить все данные"
-
-#: Кегль строки про Y в долях высоты кадра — как у надписи ролика
-RESET_PAD_SIZE = 0.027
-RESET_PAD_LINE = "На геймпаде — удерживайте Y"
 
 RESET_DONE = "Все данные сброшены"
 RESET_FAILED = "Сбросить данные не вышло: перезапусти игру и попробуй снова"
@@ -87,11 +79,6 @@ def text_band(width):
 def text_left(width, block):
     """Левый край блока такой ширины, поставленного по середине холста"""
     return max(100, (width - block) // 2)
-
-
-def nearest_video(height):
-    """Высота ролика, ближайшая к высоте холста"""
-    return min(VIDEO_HEIGHTS, key=lambda option: abs(option - height))
 
 
 #: Покачивание стрелки под кнопками: размах в пикселях и скорость в
@@ -367,7 +354,7 @@ class Menu(Screen):
                 ("Instruction", "ОБУЧЕНИЕ"),
                 (None, "ВЫХОД"))
 
-    sound_screensaver = os.path.join("data", os.path.join("sound", "screensaver.wav"))
+    sound_screensaver = os.path.join("data", os.path.join("sound", "splash.ogg"))
     click = os.path.join("data", os.path.join("sound", "click.ogg"))
     enter = os.path.join("data", os.path.join("sound", "enter.ogg"))
     font_1 = os.path.join("data", os.path.join("fonts", "font_1.ttf"))
@@ -423,12 +410,6 @@ class Menu(Screen):
         self.wiped = None
 
         super().__init__(screen, fps)
-        # Ролик снят под 768 и 1080; для высоты, под которую его не снимали,
-        # берём ближайшую снятую — кадры всё равно растягиваются под экран.
-        # Раньше имя складывалось из текущей высоты, и на 1440 заставки
-        # просто не было: файла с таким именем нет.
-        self.path_screensaver = os.path.join(
-            "data", os.path.join("video", f"screensaver{nearest_video(self.size[1])}.mp4"))
         # Ник есть только там, где игра знает игрока по имени — то есть в
         # сборке для GameJolt и только после входа. Метка offline тоже: без
         # GameJolt сообщать не о чем.
@@ -439,32 +420,26 @@ class Menu(Screen):
         """Заставка. Вернуть её последний кадр — сквозь него проступит меню;
         None — заставки не было.
 
-        Кадр ролика берём по прошедшему времени, а не по кадру игры. Раньше
-        на каждый кадр игры шёл кадр видео, и ролик под 60 кадров в секунду
-        при 30 в настройках тянулся вдвое дольше звука, а при 120 кончался
-        вдвое раньше и обрывал звук на главном ударе.
+        Кадр — по прошедшему времени, а не по счёту кадров игры: заставка идёт
+        в ногу со звуком и при тридцати кадрах в секунду, и при ста двадцати.
 
         Delete, удержанный полторы секунды, сбрасывает все данные — так и
-        написано в самом ролике; на геймпаде то же делает Y. Раньше
-        сбрасывало первое же нажатие Delete, молча, а с геймпада — ничто.
-        Пока Delete держат, заставка не кончается: иначе удержание, начатое
-        под конец ролика, оборвалось бы на полпути
+        написано внизу; на геймпаде то же делает Y. Раньше сбрасывало первое
+        же нажатие Delete, молча, а с геймпада — ничто. Пока Delete держат,
+        заставка не кончается: иначе удержание, начатое под конец, оборвалось
+        бы на полпути
         """
-        cap = VideoCapture(self.path_screensaver)
+        theme = get_values(self.path_config, "theme")[0]
+        try:
+            scene = Splash(design_size(), theme, shaking=moving())
+        except (OSError, pygame.error):
+            return None  # картинок заставки нет — сразу в меню, а не падать
 
-        # Ролик без звука: звук идёт отдельным файлом
         s = get_sound(self.sound_screensaver)
-
-        running, img = cap.read()  # running — кадры остались? img — изображение
-        if not running:
-            return None  # файла заставки нет — сразу в меню, а не падать на кадре
-
-        shape = img.shape[1::-1]
-        rate = cap.get(CAP_PROP_FPS) or VIDEO_RATE
         clock = pygame.time.Clock()
         s.play()
 
-        start, shown = now(), 0  # shown — номер кадра ролика в img
+        start = now()
         held, since = 0, 0  # удержание кнопки и время после сброса, мс
         held_by = None
 
@@ -472,18 +447,7 @@ class Menu(Screen):
             clock.tick(self.fps)
             passed = min(clock.get_time(), LONGEST_FRAME)
 
-            # Кадры, которые за этот кадр игры уже прошли, пропускаем не
-            # разбирая: на 30 кадрах в секунду их по два на каждый
-            due = int((now() - start) * rate / 1000)
-            while running and shown < due:
-                if shown + 1 < due:
-                    running = cap.grab()
-                else:
-                    running, fresh = cap.read()
-                    if running:
-                        img = fresh
-                if running:
-                    shown += 1
+            moment = now() - start
 
             for event in get_events():
                 if event.type == pygame.QUIT:
@@ -508,11 +472,10 @@ class Menu(Screen):
             else:
                 since += passed
 
-            # Кадр занимает экран целиком: видео снято под 16:9, и на окне
-            # другой ширины его иначе окружали бы поля
-            draw_cover(self.screen, pygame.image.frombuffer(img.tobytes(), shape, "BGR"),
-                       design_size())
-            self.draw_reset(shape, held)
+            # Окно меняют и посреди заставки — мышью или F11
+            scene.fit(design_size())
+            scene.draw(self.screen, moment)
+            self.draw_reset(held, moment)
 
             # Рисуем на холст, а показывает его present. С display.update
             # заставка уходила в никуда: окно оставалось чёрным.
@@ -520,7 +483,7 @@ class Menu(Screen):
 
             holding = self.wiped is None and held
             telling = self.wiped is not None and since < RESET_SHOWN
-            if not running and not holding and not telling:
+            if moment >= scene.LENGTH and not holding and not telling:
                 break
 
         # Звук не обрываем: гаснет вместе с кадром заставки
@@ -553,58 +516,47 @@ class Menu(Screen):
         play_sound(self.enter)
         return True
 
-    def draw_reset(self, shape, held):
-        """Полоса удержания Delete под надписью ролика; после сброса — итог.
-
-        Место считаем так же, как draw_cover кладёт кадр: надпись в ролике
-        едет вместе с ним. На очень широком окне кадр срезан сверху и снизу
-        вместе с надписью — тогда пишем её сами, а полоса упирается в нижний
-        край, а не уходит за него. Пока Delete не трогали, полосы нет.
+    def draw_reset(self, held, moment):
+        """Надпись про сброс, под ней полоса удержания; после сброса — итог.
 
         Размер — нынешнего окна, а не меню: окно меняют и посреди заставки,
-        мышью или F11, а меню узнаёт об этом, только открывшись
+        мышью или F11, а меню узнаёт об этом, только открывшись. Пока Delete
+        не трогали, полосы нет
         """
         width, height = design_size()
-        scale = max(width / shape[0], height / shape[1])
-        top = (height - shape[1] * scale) / 2
+        bar = pygame.Rect(0, 0, round(height * RESET_BAR_WIDTH), max(3, round(height / 192)))
+        bar.center = (width // 2, round(height * RESET_BAR_Y))
 
-        # Толщина и отступы — от высоты холста, как вся вёрстка; от кадра
-        # ролика зависят только место и ширина: полоса лежит под его надписью
-        unit = height / 768
-        bar = pygame.Rect(0, 0, round(shape[0] * scale * RESET_BAR_WIDTH),
-                          max(3, round(4 * unit)))
-        bar.center = (width // 2, min(round(top + shape[1] * scale * RESET_BAR_Y),
-                                      height - 2 * bar.height))
+        if self.wiped is not None:
+            text = RESET_DONE if self.wiped else RESET_FAILED
+        else:
+            text = RESET_HINT_PAD if gamepad_connected() else RESET_HINT
 
-        # Надпись ролика знает только про DEL. С геймпадом говорим и про Y:
-        # над ней отдельной строкой, а если её срезало — в своей надписи.
-        # После сброса строка уходит — на её месте итог
-        pad = gamepad_connected()
-        if top + shape[1] * scale * RESET_HINT_BOTTOM > height:
-            blit_text(self.screen, get_font(custom_font(2), 25),
-                      RESET_HINT_PAD if pad else RESET_HINT,
-                      (width // 2, bar.top - 4), anchor="midbottom")
-        elif pad and self.wiped is None:
-            # Тем же кеглем, что надпись ролика: она вписана в кадр и растёт
-            # вместе с ним, поэтому и кегль — в долях высоты кадра, а не холста
-            blit_text(self.screen,
-                      get_font(custom_font(2), round(RESET_PAD_SIZE * shape[1] * scale)),
-                      RESET_PAD_LINE,
-                      (width // 2, round(top + shape[1] * scale * RESET_HINT_TOP
-                                         - 8 * unit)), anchor="midbottom")
+        # Держат кнопку или уже сбросили — надпись горит, даже если заставка
+        # кончилась: она и объясняет, чего ждём
+        (rise, risen), (fall, fallen) = RESET_HINT_IN, RESET_HINT_OUT
+        share = min(1, max(0, (moment - rise) / (risen - rise)),
+                    max(0, (fallen - moment) / (fallen - fall)))
+        if held or self.wiped is not None:
+            share = 1
+        if share:
+            # Тень — под дневное море: темнота к концу уходит, и белое на
+            # светлой воде не прочесть
+            font = get_font(custom_font(2), round(height * RESET_SIZE))
+            shift = max(1, round(height / 540))
+            for colour, by in (((0, 0, 0), shift), ((255, 255, 255), 0)):
+                image = font.render(text, True, colour)
+                image.set_alpha(round(255 * share * (1 if held or self.wiped is not None else 0.6)))
+                self.screen.blit(image, image.get_rect(
+                    midbottom=(width // 2 + by, round(height * RESET_HINT_BOTTOM) + by)))
 
         if not held and self.wiped is None:
             return
 
-        share = 1 if self.wiped else min(1, held / RESET_HOLD)
+        filled = 1 if self.wiped else min(1, held / RESET_HOLD)
         pygame.draw.rect(self.screen, (70, 70, 70), bar)
         pygame.draw.rect(self.screen, (255, 255, 255),
-                         (bar.left, bar.top, round(bar.width * share), bar.height))
-
-        if self.wiped is not None:
-            blit_text(self.screen, get_font(custom_font(2), 25),
-                      RESET_DONE if self.wiped else RESET_FAILED,
-                      (width // 2, bar.top - round(50 * unit)), anchor="midbottom")
+                         (bar.left, bar.top, round(bar.width * filled), bar.height))
 
     def show_through(self, frame):
         """Проступить сквозь этот кадр заставки. Без анимаций — сразу"""

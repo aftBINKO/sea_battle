@@ -8,7 +8,6 @@ from unittest.mock import patch
 from harness import Done, Ticking, make_menu
 from check_battle_audit import Ready
 
-import numpy
 import pygame as pg
 
 import run as game
@@ -24,19 +23,18 @@ def f11():
     post(pg.KEYDOWN, key=pg.K_F11, mod=0, unicode="")
 
 
-class Film:
-    def __init__(self, _path):
-        self.left = 4
+class Scene:
+    """Синяя заставка на четыре десятых секунды"""
+    LENGTH = 400
 
-    def read(self):
-        self.left -= 1
-        return self.left >= 0, numpy.full((72, 128, 3), (30, 80, 140), numpy.uint8)
+    def __init__(self, size, theme, shaking=True):
+        self.size = size
 
-    def grab(self):
-        return self.read()[0]
+    def fit(self, size):
+        self.size = size
 
-    def get(self, _prop):
-        return 10
+    def draw(self, target, moment):
+        target.fill((30, 80, 140), pg.Rect((0, 0), self.size))
 
 
 class WindowAudit(unittest.TestCase):
@@ -71,7 +69,7 @@ class WindowAudit(unittest.TestCase):
 
         self.enterContext(patch.object(pg.time, "Clock", Clock))
         self.enterContext(patch.object(menu, "now", lambda: self.clock))
-        self.enterContext(patch.object(menu, "VideoCapture", Film))
+        self.enterContext(patch.object(menu, "Splash", Scene))
         self.enterContext(patch.object(menu, "key_held", return_value=False))
 
     def open(self, **values):

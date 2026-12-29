@@ -2,57 +2,52 @@
 
 Три вещи, которые на глаз проверить трудно:
 
-- ролик идёт по часам, а не по кадрам игры. Раньше на каждый кадр игры шёл
-  кадр видео: при 30 кадрах в секунду ролик тянулся вдвое дольше звука, при
+- заставка идёт по часам, а не по кадрам игры. Когда-то на каждый кадр игры
+  шёл кадр ролика: при 30 кадрах в секунду он тянулся вдвое дольше звука, при
   120 — кончался вдвое раньше и обрывал звук на главном ударе;
-- Delete сбрасывает данные только удержанием, с полосой под надписью ролика,
-  и заставка ждёт, пока его держат. Раньше хватало случайного нажатия;
+- Delete сбрасывает данные только удержанием, с полосой под надписью, и
+  заставка ждёт, пока его держат. Раньше хватало случайного нажатия;
 - меню проступает сквозь последний кадр заставки, а не встаёт разом.
 
 Время подменяем: часы заставки и её Clock идут ровно на кадр за проход, так
-что проверка не ждёт по-настоящему и не зависит от загрузки машины.
+что проверка не ждёт по-настоящему и не зависит от загрузки машины. Сцену
+подменяем чёрной: рисунок стережёт check_splash_scene.py.
 """
 import sys
-
-import numpy
 
 from harness import TICK, Ticking, make_menu, report, resize, start
 
 import pygame
 
 from data.python import draw, menu as menu_module
-from data.python.menu import (RESET_HOLD, RESET_SHOWN, VEIL_TIME,
-                              VIDEO_RATE)
+from data.python.menu import RESET_HOLD, RESET_SHOWN, VEIL_TIME
 
 path, canvas = start({"mission": "5"})
 problems = []
 
-#: Ролик проверки: столько кадров под VIDEO_RATE — четыре секунды, как настоящий
-FILM_FRAMES = 4 * VIDEO_RATE
-FILM_TIME = 1000 * FILM_FRAMES / VIDEO_RATE
+#: Сколько идёт заставка проверки, мс
+FILM_TIME = 4850
 
 clock_now = [0.0]
 
 
-class Film:
-    """Ролик из чёрных кадров; считает, сколько кадров из него достали"""
+class Scene:
+    """Чёрная сцена; помнит, какие моменты у неё просили и под какое окно"""
+    LENGTH = FILM_TIME
 
-    def __init__(self, _path):
-        self.left = FILM_FRAMES
-        self.taken = 0
+    def __init__(self, size, theme, shaking=True):
+        self.sizes = [size]
+        self.theme, self.shaking = theme, shaking
+        self.moments = []
+        scenes.append(self)
 
-    def read(self):
-        if self.left <= 0:
-            return False, None
-        self.left -= 1
-        self.taken += 1
-        return True, numpy.zeros((72, 128, 3), numpy.uint8)
+    def fit(self, size):
+        if size != self.sizes[-1]:
+            self.sizes.append(size)
 
-    def grab(self):
-        return self.read()[0]
-
-    def get(self, _prop):
-        return VIDEO_RATE
+    def draw(self, target, moment):
+        self.moments.append(moment)
+        target.fill((0, 0, 0), pygame.Rect((0, 0), self.sizes[-1]))
 
 
 class Sound:
@@ -71,12 +66,7 @@ class Sound:
         self.calls.append(("fadeout", ms))
 
 
-films, sounds, resets = [], [], []
-
-
-def film(path_video):
-    films.append(Film(path_video))
-    return films[-1]
+scenes, sounds, resets = [], [], []
 
 
 def sound(_path):
@@ -84,16 +74,10 @@ def sound(_path):
     return sounds[-1]
 
 
-menu_module.VideoCapture = film
+menu_module.Splash = Scene
 menu_module.get_sound = sound
 menu_module.now = lambda: clock_now[0]
 menu_module.play_sound = lambda *a, **k: None
-
-# Кадр ролика чёрный, и растягивать его во весь экран незачем: на четырёх
-# тысячах кадров это двадцать секунд. Полосу и надписи игра рисует сама,
-# поверх — их и меряем
-menu_module.draw_cover = lambda surface, _source, size: surface.fill(
-    (0, 0, 0), pygame.Rect((0, 0), size))
 
 
 def view():
@@ -147,24 +131,24 @@ def splash(fps, delete=lambda t: False, fail=False, shots=(), pad=None, backspac
     return page, frame, clock_now[0], taken
 
 
-# --- ролик идёт по часам --------------------------------------------------
-print("=== ролик идёт по часам, а не по кадрам ===")
+# --- заставка идёт по часам -------------------------------------------------
+print("=== заставка идёт по часам, а не по кадрам ===")
 resize(1366)
 
 for fps in (30, 60, 90, 120):
-    films.clear()
+    scenes.clear()
     sounds.clear()
     page, frame, lasted, _ = splash(fps)
-    taken = films[-1].taken
+    moments = scenes[-1].moments
     calls = sounds[-1].calls
-    print(f"  {fps} кадров/с: заставка {lasted:.0f} мс (ролик {FILM_TIME:.0f}), "
-          f"кадров ролика достали {taken} из {FILM_FRAMES}; звук {calls}")
+    print(f"  {fps} кадров/с: заставка {lasted:.0f} мс (сцена {FILM_TIME}), "
+          f"кадров {len(moments)}; звук {calls}")
 
-    # Допуск — кадр игры и кадр ролика: конец ролика узнают на следующем
-    if abs(lasted - FILM_TIME) > 1000 / fps + 1000 / VIDEO_RATE + 1:
-        problems.append(f"{fps} кадров/с: заставка шла {lasted:.0f} мс вместо {FILM_TIME:.0f}")
-    if taken != FILM_FRAMES:
-        problems.append(f"{fps} кадров/с: достали {taken} кадров ролика из {FILM_FRAMES}")
+    # Допуск — кадр игры: конец узнают на следующем
+    if not FILM_TIME <= lasted <= FILM_TIME + 1000 / fps + 1:
+        problems.append(f"{fps} кадров/с: заставка шла {lasted:.0f} мс вместо {FILM_TIME}")
+    if any(abs(moment - (i + 1) * 1000 / fps) > 1 for i, moment in enumerate(moments)):
+        problems.append(f"{fps} кадров/с: сцену рисуют не на том моменте, что на часах")
     if calls != ["play", ("fadeout", VEIL_TIME)]:
         problems.append(f"{fps} кадров/с: звук обошёлся не так: {calls}")
     if frame is None or frame.get_size() != tuple(menu_module.design_size()):
@@ -177,12 +161,25 @@ print()
 print("=== Delete — удержанием ===")
 
 
+def light(shot, top, bottom):
+    """Рамка и число светлых точек в полосе кадра; высоты — в долях"""
+    strip = shot.subsurface(pygame.Rect(0, round(shot.get_height() * top), shot.get_width(),
+                                        round(shot.get_height() * (bottom - top))))
+    found = pygame.mask.from_threshold(strip, (255, 255, 255), (155, 155, 155, 255))
+    rects = found.get_bounding_rects()
+    return found.count(), rects[0].unionall(rects[1:]) if rects else pygame.Rect(0, 0, 0, 0)
+
+
 def bar_pixels(shot):
-    """Сколько светлых пикселей внизу кадра: ролик чёрный, светлое — полоса"""
-    bottom = shot.subsurface(pygame.Rect(0, shot.get_height() * 3 // 4,
-                                         shot.get_width(), shot.get_height() // 4))
-    raw = pygame.image.tobytes(bottom, "RGB")
-    return sum(1 for i in range(0, len(raw), 3) if raw[i] > 200)
+    """Сколько светлого в полосе удержания: она под надписью, у самого низа"""
+    return light(shot, 0.965, 1)[0]
+
+
+def told(shot):
+    """Надпись над полосой — точками: по ним и видно, та же она или другая"""
+    height = shot.get_height()
+    return pygame.image.tobytes(shot.subsurface(
+        pygame.Rect(0, round(height * 0.9), shot.get_width(), round(height * 0.063))), "RGB")
 
 
 # Подержали секунду и отпустили — ничего не сбросили, полоса пропала
@@ -201,24 +198,26 @@ resets.clear()
 page, _frame, lasted, shots = splash(60, delete=lambda t: True, shots=(750, 1600))
 half, full = bar_pixels(shots[750]), bar_pixels(shots[1600])
 print(f"  держат всё время: сброс в {resets} мс, полоса на середине {half}, "
-      f"после сброса {full} пикселей (с надписью); заставка {lasted:.0f} мс")
+      f"после сброса {full} пикселей; заставка {lasted:.0f} мс")
 if len(resets) != 1 or abs(resets[0] - RESET_HOLD) > 2 * 1000 / 60:
     problems.append(f"удержание сбросило данные не так: {resets}")
 if page.wiped is not True:
     problems.append(f"после сброса меню не знает о нём: wiped {page.wiped!r}")
-if not half or full <= half:
+if not 0.4 < half / max(1, full) < 0.6:
     problems.append(f"полоса не наливается: на середине {half}, после сброса {full}")
 
-# Начали держать под конец ролика — заставка ждёт, пока доналивается, и ещё
+# Начали держать под конец — заставка ждёт, пока доналивается, и ещё
 # держит надпись о сбросе
 resets.clear()
 late = FILM_TIME - 500
-page, _frame, lasted, _shots = splash(60, delete=lambda t: t >= late)
+page, _frame, lasted, shots = splash(60, delete=lambda t: t >= late, shots=(FILM_TIME + 300,))
 wanted = late + RESET_HOLD + RESET_SHOWN
 print(f"  начали держать за 0,5 с до конца: сброс в {resets} мс, заставка {lasted:.0f} мс "
       f"(ждали около {wanted:.0f})")
 if len(resets) != 1:
-    problems.append("удержание, начатое под конец ролика, оборвалось вместе с ним")
+    problems.append("удержание, начатое под конец заставки, оборвалось вместе с ней")
+if not light(shots[FILM_TIME + 300], 0.9, 0.963)[0]:
+    problems.append("заставка кончилась, Delete держат, а надпись о том, что будет, погасла")
 if abs(lasted - wanted) > 3 * 1000 / 60:
     problems.append(f"заставка после сброса шла {lasted:.0f} мс, ждали {wanted:.0f}")
 
@@ -229,14 +228,18 @@ print(f"  начали под конец и бросили: сброшено {le
 if resets or abs(lasted - (late + 1000)) > 2 * 1000 / 60:
     problems.append(f"брошенное под конец удержание: сброс {resets}, заставка {lasted:.0f} мс")
 
-# Файл занят — не падаем, а говорим, что не вышло
-page, _frame, _lasted, shots = splash(60, delete=lambda t: True, fail=True, shots=(2000,))
-print(f"  файл занят: wiped {page.wiped!r}, надпись {'есть' if bar_pixels(shots[2000]) else 'НЕТ'}")
+# Файл занят — не падаем, а говорим, что не вышло: и не то же, что при удаче
+done = told(splash(60, delete=lambda t: True, shots=(2000,))[3][2000])
+page, _frame, _lasted, shots = splash(60, delete=lambda t: True, fail=True, shots=(1000, 2000))
+failed, asked = told(shots[2000]), told(shots[1000])
+print(f"  файл занят: wiped {page.wiped!r}, своя надпись {'есть' if failed not in (done, asked) else 'НЕТ'}")
+if len({failed, done, asked}) != 3:
+    problems.append("просьба держать, удачный сброс и неудачный подписаны одинаково")
 if page.wiped is not False:
     problems.append(f"сброс, которому не отдали файл, кончился так: {page.wiped!r}")
 
 # Геймпад: удержанный Y сбрасывает так же, как Delete. Клавиатурный
-# Backspace — нет: Y и есть Backspace, но в ролике сказано про DEL
+# Backspace — нет: Y и есть Backspace, но в надписи сказано про DEL
 resets.clear()
 page, _frame, _lasted, _shots = splash(60, pad=lambda t: True)
 by_pad = list(resets)
@@ -278,22 +281,34 @@ splash(60, delete=lambda t: 100 <= t < 1000, pad=lambda t: 600 <= t < 2700)
 if len(resets) != 1 or not 2450 <= resets[0] <= 2550:
     problems.append(f"Y после отпускания Delete должен отсчитать 1,5 с заново: сбросы {resets}")
 
-# Подсказка про Y — только с геймпадом: строкой над надписью ролика. Ролик
-# чёрный, надпись его не рисуется — светлое над полосой и есть строка
-for pad, wanted in ((None, False), (lambda t: False, True)):
-    page, _frame, _lasted, shots = splash(60, pad=pad, shots=(300,))
-    told = bar_pixels(shots[300])
-    print(f"  геймпад {'есть' if pad else 'нет'}: строка про Y — {told} пикселей")
-    if bool(told) != wanted:
-        problems.append(f"строка про Y {'есть' if told else 'нет'}, а геймпад "
-                        f"{'подключён' if pad else 'не подключён'}")
+# Надпись говорит и про Y — только с геймпадом, она длиннее. К концу заставки
+# гаснет: сквозь последний кадр проступает меню, а там сбрасывать нечем
+wide = {}
+for pad in (None, lambda t: False):
+    page, last, _lasted, shots = splash(60, pad=pad, shots=(2000,))
+    wide[pad is not None] = light(shots[2000], 0.9, 0.963)[1].width
+    if light(last, 0.9, 1)[0]:
+        problems.append("надпись про сброс осталась на последнем кадре и поедет в меню")
+print(f"  ширина надписи: без геймпада {wide[False]}, с геймпадом {wide[True]}")
+if not wide[False] or wide[True] < wide[False] * 1.05:
+    problems.append(f"про Y надпись не говорит: ширина {wide}")
 
-# После сброса строка про Y уходит: на её месте итог
+# После сброса итог один и тот же, чем бы ни сбросили
 page, _frame, _lasted, shots = splash(60, pad=lambda t: True, shots=(2000,))
-after_pad = bar_pixels(shots[2000])
-print(f"  после сброса с геймпада светлого {after_pad}, с клавиатуры {full}")
-if after_pad != full:
-    problems.append(f"после сброса строка про Y осталась: светлого {after_pad}, а не {full}")
+if told(shots[2000]) != done:
+    problems.append("после сброса с геймпада надпись не та, что с клавиатуры")
+
+# Картинок заставки нет — сразу в меню, а не падать
+def broken(*_args, **_kwargs):
+    raise FileNotFoundError("afanasy.webp")
+
+
+menu_module.Splash = broken
+page, frame, lasted, _shots = splash(60)
+menu_module.Splash = Scene
+print(f"  без картинок: кадр {frame!r}, прошло {lasted:.0f} мс")
+if frame is not None or lasted:
+    problems.append("без картинок заставка не уступила место меню")
 
 # Сама кнопка: buttons_held спрашивает геймпады, а не клавиатуру
 from data.python import window  # noqa: E402
@@ -319,32 +334,24 @@ print(f"  buttons_held: Y на геймпаде {y_held}, X {x_held}, без г�
 if (y_held, x_held, nobody) != (True, False, False):
     problems.append(f"buttons_held отвечает не так: {(y_held, x_held, nobody)}")
 
-# Полоса — на экране при любой ширине: на очень широком окне кадр срезан
-# снизу вместе с надписью ролика, и полоса упирается в край, а не уходит за него
+# Полоса и надпись — на экране при любой ширине, посередине и не у края
 for width, height in ((1024, 768), (2560, 1080), (3840, 1080)):
     resize(width, height)
-    page, _frame, _lasted, shots = splash(60, delete=lambda t: True, shots=(750,))
+    page, _frame, _lasted, shots = splash(60, delete=lambda t: True, pad=lambda t: False,
+                                          shots=(750,))
     seen = bar_pixels(shots[750])
-
-    # Надпись ролика срезана — игра пишет её сама; не срезана — не дублирует
-    page, _frame, _lasted, shots = splash(60, shots=(300,))
-    own = bar_pixels(shots[300])
-    cropped = width / height > 2
-    print(f"  {width}x{height}: полоса на середине — {seen} пикселей; своя надпись "
-          f"без Delete — {own} пикселей ({'кадр срезан' if cropped else 'надпись ролика видна'})")
+    count, text = light(shots[750], 0.9, 0.963)
+    page, _frame, _lasted, late_shots = splash(60, delete=lambda t: True, fail=True, shots=(2000,))
+    longest = light(late_shots[2000], 0.9, 0.963)[1]
+    size = shots[750].get_width()
+    print(f"  {width}x{height}: полоса на середине — {seen} пикселей; надпись {text}, "
+          f"самая длинная {longest}")
     if not seen:
         problems.append(f"{width}x{height}: полосы удержания на экране нет")
-    if bool(own) != cropped:
-        problems.append(f"{width}x{height}: своя надпись про DEL {'есть' if own else 'нет'}, "
-                        f"а надпись ролика {'срезана' if cropped else 'видна'}")
-
-    # С геймпадом своя надпись говорит и про Y — «DEL или Y», она длиннее
-    if cropped:
-        page, _frame, _lasted, shots = splash(60, pad=lambda t: False, shots=(300,))
-        with_pad = bar_pixels(shots[300])
-        print(f"    с геймпадом своя надпись — {with_pad} пикселей")
-        if with_pad <= own:
-            problems.append(f"{width}x{height}: своя надпись с геймпадом не говорит про Y")
+    for one in (text, longest):
+        if not one.width or one.left < size * 0.02 or one.right > size * 0.98 \
+                or abs(one.centerx - size / 2) > 4:
+            problems.append(f"{width}x{height}: надпись не посередине или у края: {one}")
 
 # Окно сменило размер посреди заставки — мышью или F11. Полоса встаёт по
 # нынешнему окну, а не по тому, что было, когда меню собирали: иначе после
@@ -389,6 +396,8 @@ raw = pygame.image.tobytes(bottom, "RGB")
 low = sum(1 for i in range(0, len(raw), 3) if raw[i] > 200)
 print(f"  окно выросло посреди удержания до {grown['size']}: у нижнего края "
       f"светлых пикселей {low}")
+if scenes[-1].sizes[-1] != grown["size"]:
+    problems.append(f"сцена не узнала о новом размере окна: {scenes[-1].sizes}")
 if not low:
     problems.append("после смены размера окна полоса удержания не у нижнего края")
 resize(1366)

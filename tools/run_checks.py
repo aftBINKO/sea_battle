@@ -30,6 +30,7 @@ CHECKS = (
     ("главный цикл", ["check_loop.py"]),
     ("Discord и падение игры", ["check_support.py"]),
     ("заставка и переход в меню", ["check_splash.py"]),
+    ("сцена заставки", ["check_splash_scene.py"]),
     ("сигнальный фонарь в меню", ["check_signal.py"]),
     ("проверка обновлений", ["check_updates.py"]),
     ("геометрия расстановки", ["check_place.py"]),

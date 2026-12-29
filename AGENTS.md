@@ -13,7 +13,8 @@
 ## Окружение
 
 - Python — только `.venv\Scripts\python.exe`: у системного нет pygame.
-  Сейчас Python 3.15.3, pygame-ce 2.5.9, opencv-python 5.1, numpy 2.5.
+  Сейчас Python 3.15.3, pygame-ce 2.5.9. Numpy нужен только проверкам
+  (`tools/requirements.txt`): в самой игре его и OpenCV быть не должно.
 - Windows. Командная оболочка — PowerShell или Git Bash.
 - Запуск игры — `.venv\Scripts\python.exe run.py`. Сборки —
   `python tools/build.py github` и `python tools/build.py gamejolt` (в `output/`).
@@ -51,6 +52,8 @@
   зависящее от размера, `paint()` рисует, `handle(event)` — свои события,
   `move_lit(passed)` — всё, что движется само, раз в кадр после событий.
   Точка входа — `menu()`. Кадровых циклов, кроме заставки, больше нет.
+- Заставка — `splash.py`: кадр рисуется кодом как функция времени. Звук к ней
+  собирает `tools/splash_sound.py` по тем же отметкам: сдвинул — пересобери.
 - Окно и холст — `window.py`. Холст равен высоте экрана; всё, что живёт
   дольше окна, спрашивает `current_canvas()`/`current_fps()`, а не помнит их.
 - Сборка для GameJolt отличается одним файлом: `data/python/gamejolt.py`. Его

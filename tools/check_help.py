@@ -684,30 +684,23 @@ for gamepad, (menu_text, battle_text) in hints.items():
 
 print("=== заставка не открывает подсказку ===")
 
-import numpy  # noqa: E402
+
+class Scene:
+    """Пустая заставка на сорок миллисекунд — вместо настоящей"""
+    LENGTH = 40
+
+    def __init__(self, size, theme, shaking=True):
+        pass
+
+    def fit(self, size):
+        pass
+
+    def draw(self, target, moment):
+        pass
 
 
-class Film:
-    """Ролик из трёх чёрных кадров — вместо настоящей заставки"""
-
-    def __init__(self, _path):
-        self.left = 3
-
-    def read(self):
-        self.left -= 1
-        if self.left < 0:
-            return False, None
-        return True, numpy.zeros((72, 128, 3), numpy.uint8)
-
-    def grab(self):
-        return self.read()[0]
-
-    def get(self, _prop):
-        return 0  # частоты файл не назвал — заставка возьмёт свою
-
-
-standing_capture = menu_module.VideoCapture
-menu_module.VideoCapture = Film
+standing_scene = menu_module.Splash
+menu_module.Splash = Scene
 frames[0] = 0
 set_events(through([key(pygame.K_F1)], [], [], [], []), "menu")
 menu = make_menu(canvas, 200, path)
@@ -717,7 +710,7 @@ try:
     menu.screensaver()
 except Done:
     pass
-menu_module.VideoCapture = standing_capture
+menu_module.Splash = standing_scene
 marked = window.help_seen()
 window._help_seen = seen_before
 print(f"  F1 на заставке — подсказка после неё "

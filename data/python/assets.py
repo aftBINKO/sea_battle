@@ -204,9 +204,8 @@ def opaque(surface):
         return surface.convert()
 
     # Без окна convert недоступен — переносим цвет напрямую
-    result = pygame.Surface(surface.get_size())
-    pygame.surfarray.blit_array(result, pygame.surfarray.array3d(surface))
-    return result
+    size = surface.get_size()
+    return pygame.image.frombytes(pygame.image.tobytes(surface, "RGB"), size, "RGB")
 
 
 def day_time(theme_value):

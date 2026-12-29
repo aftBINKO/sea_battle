@@ -96,11 +96,10 @@ for HEIGHT, screensize in HEIGHTS:
                                                  f"{name}-{HEIGHT}.png"))
 
 # Ресурсы, которые подбираются по высоте холста, должны находиться на каждой
-# высоте. Заставку на 1440 как раз потеряли: имя файла складывалось из высоты,
-# а ролика с такой высотой нет.
+# высоте. Заставку на 1440 так и потеряли: имя ролика складывалось из высоты,
+# а ролика с такой высотой не было. Теперь она рисуется — check_splash_scene.py
 print()
 print("=== ресурсы под каждую высоту ===")
-from data.python.menu import nearest_video
 from data.python.assets import by_height
 
 # Проверяем все высоты, какие даёт список разрешений, а не только те,
@@ -108,12 +107,7 @@ from data.python.assets import by_height
 from data.python.saves import SCREEN_SIZES
 
 for height in sorted({window.design_height(int(s.split('x')[1])) for s in SCREEN_SIZES}):
-    video = os.path.join("data", "video", f"screensaver{nearest_video(height)}.mp4")
-    if not os.path.exists(video):
-        problems.append(f"высота {height}: нет заставки {video}")
-    print(f"  {height}: заставка {os.path.basename(video)} "
-          f"{'есть' if os.path.exists(video) else 'НЕ НАЙДЕНА'}")
-
+    print(f"  {height}")
     for name in ("mat_2", "mat_3", "mat_5"):
         try:
             by_height(name, height)
