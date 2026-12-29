@@ -10,7 +10,7 @@
 import os
 import sys
 
-from harness import click_events, report, start
+from harness import click_events, report, start, switch_monitor
 
 import pygame
 
@@ -28,6 +28,7 @@ LABEL_ROOM = 400
 #: никогда: 21/9 это 2.333, а на деле 2.370.
 ASPECT_TOLERANCE = 0.05
 
+switch_monitor()
 path, canvas = start()
 problems = []
 font = get_font(custom_font(2), 50)

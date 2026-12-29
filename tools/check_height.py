@@ -12,7 +12,7 @@
 import os
 import sys
 
-from harness import Done, patch_events, report, start
+from harness import Done, patch_events, report, start, switch_monitor
 
 import pygame
 
@@ -22,6 +22,7 @@ from data.python.saves import set_values
 #: Высоты, под которые не верстали, и разрешения, которые их дают
 HEIGHTS = ((1440, "2560x1440"), (720, "1280x720"))
 
+switch_monitor()
 path, canvas = start({"XP": 4200, "games": 30, "victories": 18, "defeats": 12,
                       "mission": "5"})
 

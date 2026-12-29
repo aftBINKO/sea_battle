@@ -14,7 +14,7 @@ import os
 import sys
 
 from harness import (HEIGHTS, TICK, WIDTHS, Done, Ticking, click_events,
-                     hottest, report, resize, set_events, start)
+                     hottest, report, resize, set_events, start, switch_monitor)
 
 import pygame
 
@@ -75,6 +75,7 @@ def warning_bottom(page):
     return bottom
 
 
+switch_monitor()
 path, canvas = start()
 problems = []
 

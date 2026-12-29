@@ -151,6 +151,17 @@ def start(statistic=None):
     return path, window._canvas
 
 
+def switch_monitor():
+    """Полный экран переключает монитор на любой системе.
+
+    На Mac игра этого не делает, и выбирать разрешение там не дают. Проверкам
+    самого выбора всё равно, где их запустили; Mac — в check_platforms
+    """
+    from data.python import settings
+
+    window.switches_monitor = settings.switches_monitor = lambda: True
+
+
 def resize(width, height=768):
     """Растянуть окно — то же, что игрок делает мышью"""
     window._window = pygame.display.set_mode((width, height), pygame.RESIZABLE)
