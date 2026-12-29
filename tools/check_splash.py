@@ -114,6 +114,7 @@ def splash(fps, delete=lambda t: False, fail=False, shots=(), pad=None, backspac
 
     menu_module.key_held = lambda key: (key == pygame.K_DELETE and delete(clock_now[0])) \
         or (key == pygame.K_BACKSPACE and backspace)
+    menu_module.keyboard_held = lambda key: key == pygame.K_BACKSPACE and backspace
     menu_module.buttons_held = lambda buttons: pad is not None \
         and pygame.CONTROLLER_BUTTON_Y in buttons and pad(clock_now[0])
     menu_module.gamepad_connected = lambda: pad is not None

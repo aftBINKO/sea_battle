@@ -124,7 +124,12 @@ def saves_home():
 
     if sys.platform == "win32":
         documents = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
-        ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, documents)
+        failed = ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, documents)
+
+        # С пустым ответом сохранение легло бы внутрь самой игры: прогресс
+        # на вид пропал бы, а новый стёрла бы следующая установка
+        if failed or not os.path.isabs(documents.value):
+            raise OSError("Windows не сказала, где «Документы»")
         return documents.value
 
     home = os.path.expanduser("~")

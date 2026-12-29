@@ -4,8 +4,8 @@ import pygame
 
 from . import storage
 from .window import terminate, present, get_events, design_size, close_help, \
-    gamepad_connected, help_seen, key_held, buttons_held, MODIFIER_KEYS, OVERLAY_RETURNED, \
-    available_sizes, match_desktop
+    gamepad_connected, help_seen, key_held, keyboard_held, buttons_held, MODIFIER_KEYS, \
+    OVERLAY_RETURNED, available_sizes, match_desktop
 from .draw import tuned, create_sprite, put_sprite, draw_panel, panel_rect, download_glyph, \
     draw_arrow, scrolled_row, blit_text, laid_out, moving, Glide, Glow, ARROW_SIZE, \
     Button, BUTTON_HOVER, CONTENT_WIDTH, \
@@ -460,9 +460,11 @@ class Menu(Screen):
 
             if self.wiped is None:
                 # На клавиатуре Mac клавиша Delete — это Backspace, а DEL
-                # набирают с fn. На Windows Backspace по-прежнему не сбрасывает
+                # набирают с fn. На Windows Backspace по-прежнему не сбрасывает.
+                # Спрашиваем только клавиатуру: Y геймпада — тоже Backspace, и
+                # короткие удержания Delete и Y складывались в сброс
                 pressed = {pygame.K_DELETE: key_held(pygame.K_DELETE)
-                           or on_mac() and key_held(pygame.K_BACKSPACE),
+                           or on_mac() and keyboard_held(pygame.K_BACKSPACE),
                            RESET_BUTTON: buttons_held([RESET_BUTTON])}
                 # Перехват с Delete на Y складывал два коротких удержания.
                 # Пока первую кнопку держат, нажатие другой отсчёта не меняет.

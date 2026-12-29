@@ -10,7 +10,8 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
     get_font, play_sound, solid
 from .notify import save_change, save_failed
-from .saves import MAX_LEVEL, add_game, get_values, set_statistic, write_json, xp_level
+from .saves import MAX_LEVEL, add_game, get_values, read_with_retries, set_statistic, write_json, \
+    xp_level
 from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START, FLEET
 from .achievements import recount
 from .screen import AGAIN_WAIT, Screen, back_key, tab_step
@@ -638,7 +639,7 @@ def remaining_decks(count):
 
 def save_battle_result(path_statistic, win, xp, difficulty, mission, trophy, summary):
     """Записать итог партии и вернуть опыт до и после неё и признак рекорда."""
-    before_xp = get_values(path_statistic, "XP")[0]
+    before_xp = after_xp = 0
     #: Побила ли серия этой партии прежний рекорд. В первой партии
     #: «рекордна» любая серия, поэтому надпись там не показываем.
     record = False
@@ -647,7 +648,11 @@ def save_battle_result(path_statistic, win, xp, difficulty, mission, trophy, sum
         # Весь итог — одной записью. Раньше их было до семи подряд, и отказ
         # посередине засчитывал победу в миссии без её опыта: пройденную
         # миссию не переиграть, и награда пропадала навсегда
-        statistic = get_values(path_statistic, a=True, d=True)
+        #
+        # Читаем тоже здесь: занятый другой программой файл не отдаёт и
+        # чтение, и партия кончалась падением игры
+        statistic = read_with_retries(get_values, path_statistic, a=True, d=True)
+        before_xp = after_xp = statistic["XP"]
         add_game(statistic, win, difficulty)
 
         if summary is not None:
@@ -672,6 +677,7 @@ def save_battle_result(path_statistic, win, xp, difficulty, mission, trophy, sum
             statistic["impossible_levels"] = int(statistic["impossible_levels"]) + 1
 
         write_json(path_statistic, statistic)
+        after_xp = statistic["XP"]
     except OSError:
         saved = record = False
 
@@ -683,7 +689,11 @@ def save_battle_result(path_statistic, win, xp, difficulty, mission, trophy, sum
     if not saved:
         save_failed("Итог партии не записан")
 
-    after_xp = get_values(path_statistic, "XP")[0]
+    # Опыт могли прибавить и достижения. Файл снова заняли — покажем без них
+    try:
+        after_xp = get_values(path_statistic, "XP")[0]
+    except OSError:
+        pass
     return before_xp, after_xp, record
 
 

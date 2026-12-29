@@ -23,6 +23,7 @@ import pygame
 from data.python import custom_map, gamejolt, menu, place, screen, settings, support, window
 from data.python.saves import set_values
 from data.python.settings import Settings
+import run
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -70,6 +71,19 @@ class Platforms(unittest.TestCase):
                                                       r"\Explorer\User Shell Folders") as key:
             documents = os.path.expandvars(winreg.QueryValueEx(key, "Personal")[0])
         self.assertEqual(os.path.normcase(place.saves_home()), os.path.normcase(documents))
+
+    def test_missing_documents_stop_the_game(self):
+        """Без «Документов» игра не заводит сохранение внутри себя"""
+        self.system("win32")
+        os.environ.pop(place.HOME_ENV, None)
+        shell = SimpleNamespace(SHGetFolderPathW=lambda *_: -2147024893)
+        with patch.object(place.ctypes, "windll", SimpleNamespace(shell32=shell), create=True):
+            self.assertRaises(OSError, place.saves_home)
+            with patch.object(run, "enter_game_folder"), patch.object(run, "save_unavailable") as told, \
+                    patch.object(run.os, "makedirs") as made:
+                self.assertRaises(SystemExit, run.run)
+        told.assert_called_once()
+        made.assert_not_called()
 
     # --- файлы игры ---------------------------------------------------------
     def test_game_starts_from_foreign_folder(self):
@@ -220,7 +234,8 @@ class Platforms(unittest.TestCase):
             page = menu.Menu(canvas, 60, path)
             wiped = []
             with self.subTest(system=system), patch.object(sys, "platform", system), \
-                    patch.object(menu, "key_held", lambda key: key == pygame.K_BACKSPACE), \
+                    patch.object(menu, "key_held", lambda _: False), \
+                    patch.object(menu, "keyboard_held", lambda key: key == pygame.K_BACKSPACE), \
                     patch.object(menu, "buttons_held", lambda _: False), \
                     patch.object(menu, "get_events", lambda: []), \
                     patch.object(menu, "now", self.fast_clock()), \
@@ -229,6 +244,42 @@ class Platforms(unittest.TestCase):
                     patch.object(menu.Menu, "reset_data", lambda _: wiped.append(True) or True):
                 page.screensaver()
                 self.assertEqual(bool(wiped), wanted)
+
+    def test_pad_is_not_the_mac_delete(self):
+        """Y геймпада — тоже Backspace, но на заставке это отдельная кнопка"""
+        pad = SimpleNamespace(get_button=lambda button: button == pygame.CONTROLLER_BUTTON_Y)
+        with patch.object(window, "_gamepads", {0: pad}):
+            self.assertTrue(window.key_held(pygame.K_BACKSPACE))
+            self.assertFalse(menu.keyboard_held(pygame.K_BACKSPACE))
+
+    def test_short_holds_do_not_add_up(self):
+        """Delete и Y по секунде подряд данных не сбрасывают ни на одной системе"""
+        moment = [0]
+
+        def tick(_fps):
+            moment[0] += 50
+
+        class Keys(tuple):
+            def __getitem__(self, key):
+                return key in (pygame.K_BACKSPACE, pygame.K_DELETE) and 100 <= moment[0] < 1000
+
+        pad = SimpleNamespace(get_button=lambda button: button == pygame.CONTROLLER_BUTTON_Y
+                              and 950 <= moment[0] < 1800)
+        for system in ("darwin", "win32"):
+            path, canvas = harness.start()
+            page = menu.Menu(canvas, 60, path)
+            moment[0], wiped = 0, []
+            with self.subTest(system=system), patch.object(sys, "platform", system), \
+                    patch.object(menu, "get_events", lambda: []), \
+                    patch.object(menu, "now", lambda: moment[0]), \
+                    patch.object(menu.pygame.time, "Clock", lambda: SimpleNamespace(
+                        tick=tick, get_time=lambda: 50)), \
+                    patch.object(window, "_gamepads", {0: pad}), \
+                    patch.object(pygame.key, "get_focused", lambda: True), \
+                    patch.object(pygame.key, "get_pressed", lambda: Keys([0] * 512)), \
+                    patch.object(menu.Menu, "reset_data", lambda _: wiped.append(moment[0]) or True):
+                page.screensaver()
+                self.assertEqual(wiped, [])
 
     def fast_clock(self):
         """Часы заставки, у которых кадр — двадцатая доля секунды"""

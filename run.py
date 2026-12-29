@@ -59,6 +59,17 @@ except ImportError:
 
 
 def count_progress(path, award, trophy=None):
+    """Достижения по сохранению; занятое сохранение игру не роняет.
+
+    Недосчитанное досчитает следующий пересчёт
+    """
+    try:
+        award_progress(path, award, trophy)
+    except OSError:
+        save_failed()
+
+
+def award_progress(path, award, trophy=None):
     """Достижения, которые считаются по сохранению.
 
     Зовётся экраном завершения партии сразу после записи итога — плашка
@@ -302,7 +313,11 @@ def run():
     free_children()
     find_certificates()
     right_click_with_control()
-    path = os.path.join(saves_home(), "Sea Battle")
+    try:
+        path = os.path.join(saves_home(), "Sea Battle")
+    except OSError:
+        save_unavailable()
+        exit(1)
 
     # Папка у обеих версий называется одинаково, но лежит в разных местах:
     # достижения у них разные, и одно сохранение на двоих не годится
@@ -446,7 +461,12 @@ def run():
     # Достижения главный цикл заводит себе заново на каждом круге; этот
     # объект живёт при `award` и нужен ему только путями до сохранений —
     # свой список достижений `set_progress` не трогает, читает базу.
-    menu, achievements = main_menu(screen, fps), Achievements(screen, fps, path)
+    try:
+        menu, achievements = main_menu(screen, fps), Achievements(screen, fps, path)
+    except (OSError, sqlite3.DatabaseError):
+        # Проверку сохранений выше файлы прошли, а занять их могли и после
+        save_unavailable()
+        exit(1)
 
     # Вышла ли новая версия — спрашиваем GitHub фоном, пока идёт заставка.
     # Только сборка для GitHub: версию для GameJolt ставят его приложением,

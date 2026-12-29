@@ -424,6 +424,54 @@ BEGIN SELECT RAISE(ABORT, 'сбой перед записью титула'); EN
                 self.assertEqual(self.values(), before, "итог записан наполовину")
                 self.assertEqual(result, (10, 10, False), "незаписанный рекорд объявлен")
 
+    def test_battle_ends_when_statistic_is_closed(self):
+        """Файл заперт и от чтения: бой кончается сообщением, а не падением"""
+        saves.set_values(self.stat, {"XP": 10})
+        before, opened = self.snapshot(), []
+
+        def occupied(path, *args, **kwargs):
+            if Path(path) == self.stat:
+                opened.append(path)
+                if busy(len(opened)):
+                    raise PermissionError("файл занят")
+            return builtins.open(path, *args, **kwargs)
+
+        def finish():
+            opened.clear()
+            with patch.object(saves, "open", side_effect=occupied, create=True), \
+                    patch.object(time, "sleep"), patch.object(play, "save_failed") as told, \
+                    patch.object(run, "save_failed"), \
+                    patch.object(play, "recount", lambda trophy: run.count_progress(
+                        str(self.path), lambda *_: True, trophy)):
+                return save_battle_result(self.stat, True, 5, 1, None, None, None), told
+
+        def busy(_attempt):
+            return True
+
+        (_before, _after, record), told = finish()
+        told.assert_called_once()
+        self.assertFalse(record)
+        self.assertEqual(self.snapshot(), before)
+
+        # Заняли на мгновение — итог дождался и записан целиком
+        def busy(attempt):
+            return attempt == 1
+
+        result, told = finish()
+        told.assert_not_called()
+        self.assertEqual(result, (10, 15, False))
+
+        # Записали, а прочесть обратно уже не дали: опыт всё равно верный
+        def busy(attempt):
+            return attempt > 1
+
+        result, _told = finish()
+        self.assertEqual(result, (15, 20, False))
+
+    def test_start_exits_when_base_is_taken_after_repair(self):
+        with patch.object(run, "Achievements", side_effect=sqlite3.OperationalError("database is locked")):
+            self.game(starts=False)
+
     def test_missed_story_awards_are_caught_up(self):
         page = Achievements(self.screen(), 60, self.path)
         for mission, story in (("1", []), ("3", [6, 7]), ("8", [*range(6, 13)]),

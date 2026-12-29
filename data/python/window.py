@@ -485,6 +485,19 @@ def key_held(key):
     зажатой кнопкой, её уже не отпустит, а окно, ушедшее в фон, не узнает,
     что клавишу отпустили
     """
+    if keyboard_held(key):
+        return True
+
+    # Левый стик держит стрелку наклоном: окно помнит, куда он наклонён
+    for axis, sides in STICK.items():
+        if key in sides and _stick.get(axis, 0) == (-1 if key == sides[0] else 1):
+            return True
+
+    return buttons_held([button for button, (one, _mod) in GAMEPAD.items() if one == key])
+
+
+def keyboard_held(key):
+    """Держат ли клавишу на самой клавиатуре — без кнопок геймпада"""
     if pygame.key.get_focused():
         pressed = pygame.key.get_pressed()
         if pressed[key]:
@@ -497,12 +510,7 @@ def key_held(key):
                for place, arrow in WASD.items() if arrow == key):
             return True
 
-    # Левый стик держит стрелку наклоном: окно помнит, куда он наклонён
-    for axis, sides in STICK.items():
-        if key in sides and _stick.get(axis, 0) == (-1 if key == sides[0] else 1):
-            return True
-
-    return buttons_held([button for button, (one, _mod) in GAMEPAD.items() if one == key])
+    return False
 
 
 def buttons_held(buttons):
