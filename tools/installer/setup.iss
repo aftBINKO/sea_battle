@@ -3,8 +3,9 @@
 ;   ISCC /DVersion=1.4 /DGame="...\Sea Battle" /DOutput="..." /DName="..." setup.iss
 
 [Setup]
-; Номер программы — тот же, что у 1.3: по нему находим прежнюю версию
-AppId={{E4899F41-6EA4-4108-820D-C35996BB46B3}
+; Номер программы — как у вышедшей 1.3. Взят из самого её Setup.exe: в
+; репозитории лежал скрипт версии постарше, и номер в нём другой
+AppId={{C8E139E3-2A02-4635-B882-E9438F5958C5}
 AppName=Sea Battle
 AppVersion={#Version}
 AppPublisher=zeroFantasy
@@ -60,37 +61,48 @@ Filename: "{app}\Sea Battle.exe"; Description: "{cm:LaunchProgram,Sea Battle}"; 
 
 [Code]
 const
-  OldKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{E4899F41-6EA4-4108-820D-C35996BB46B3}_is1';
+  Programs = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\';
+  Key13 = '{C8E139E3-2A02-4635-B882-E9438F5958C5}_is1';
+  Key11 = '{E4899F41-6EA4-4108-820D-C35996BB46B3}_is1';
 
 { 1.3 и старше ставились для всех пользователей, в C:\Games. Эта версия
   ставится рядом, в папку игрока, и сама прежнюю не заменит: остались бы две
   игры и два ярлыка. Поэтому зовём её собственный деинсталлятор. Сохранения он
   не трогает — они лежат в «Документах», и ставил их не он. }
-function OldUninstaller(): String;
+function OldUninstaller(Key: String): String;
 begin
-  if not RegQueryStringValue(HKLM32, OldKey, 'UninstallString', Result) then
-    if not RegQueryStringValue(HKLM64, OldKey, 'UninstallString', Result) then
+  if not RegQueryStringValue(HKLM32, Programs + Key, 'UninstallString', Result) then
+    if not RegQueryStringValue(HKLM64, Programs + Key, 'UninstallString', Result) then
       Result := '';
   Result := RemoveQuotes(Result);
+  if (Result <> '') and not FileExists(Result) then
+    Result := '';
+end;
+
+procedure RemoveOld(Uninstaller: String);
+var
+  Code: Integer;
+begin
+  if Uninstaller = '' then
+    Exit;
+
+  { Отказался от прав или не удалилась — ставим всё равно: прежняя версия новой
+    не мешает, а убрать её можно и потом }
+  if ShellExec('runas', Uninstaller, '/SILENT /NORESTART /SUPPRESSMSGBOXES', '', SW_SHOW, ewWaitUntilTerminated, Code) then
+    Log(Format('Прежняя версия: деинсталлятор вернул %d', [Code]))
+  else
+    Log(Format('Прежняя версия не удалена: %s', [SysErrorMessage(Code)]));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Old: String;
-  Code: Integer;
 begin
   Result := '';
-  Old := OldUninstaller();
-  if (Old = '') or not FileExists(Old) then
+  if (OldUninstaller(Key13) = '') and (OldUninstaller(Key11) = '') then
     Exit;
 
   if SuppressibleMsgBox(CustomMessage('RemoveOld'), mbConfirmation, MB_YESNO, IDYES) <> IDYES then
     Exit;
 
-  { Отказался от прав или не удалилась — ставим всё равно: прежняя версия новой
-    не мешает, а убрать её можно и потом }
-  if ShellExec('runas', Old, '/SILENT /NORESTART /SUPPRESSMSGBOXES', '', SW_SHOW, ewWaitUntilTerminated, Code) then
-    Log(Format('Прежняя версия: деинсталлятор вернул %d', [Code]))
-  else
-    Log(Format('Прежняя версия не удалена: %s', [SysErrorMessage(Code)]));
+  RemoveOld(OldUninstaller(Key13));
+  RemoveOld(OldUninstaller(Key11));
 end;

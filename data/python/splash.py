@@ -13,7 +13,7 @@ import random
 
 import pygame
 
-from .assets import add_fon, day_time, load_image
+from .assets import add_fon, day_time, load_image, opaque, solid
 
 # --- Отметки времени, с ----------------------------------------------------
 # Под них же сведён звук (tools/splash_sound.py): сдвинул здесь — пересобери
@@ -270,13 +270,13 @@ class Splash:
         self.night = self.sea.copy()
         darken(self.night, None, self.darkness)
 
-        small = pygame.Surface((92, 80))
+        small = solid((92, 80))
         for i in range(40, 0, -1):
             k = (1 - i / 40) ** 2 * 0.62
             pygame.draw.ellipse(small, [int(v * k) for v in LILAC],
                                 (46 - 46 * i / 40, 40 - i, 92 * i / 40, 2 * i))
-        self.halo = pygame.transform.smoothscale(
-            small, (round(1150 * self.u), round(1000 * self.u))).convert()
+        self.halo = opaque(pygame.transform.smoothscale(
+            small, (round(1150 * self.u), round(1000 * self.u))))
         self.halo_place = (self.middle - self.halo.get_width() // 2,
                            round(self.water - self.halo.get_height() * 0.74))
 

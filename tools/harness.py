@@ -144,7 +144,7 @@ def start(statistic=None):
     # без окна сообщает «рабочий стол» 1024x768, и поверхность выходила такой
     # же: виды 1080, 1200 и 1440 на деле рисовались на холсте 768, менялась
     # только ширина. Проверки высоты при этом ничего не проверяли.
-    window._canvas = pygame.Surface((round(TALLEST * window.MAX_ASPECT), TALLEST))
+    window._canvas = window.solid((round(TALLEST * window.MAX_ASPECT), TALLEST))
     window._view = None
     window._fit_view()
 

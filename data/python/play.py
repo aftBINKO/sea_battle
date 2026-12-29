@@ -8,7 +8,7 @@ from .draw import (tuned, create_sprite, put_sprite, draw_panel, content_rect,
                    BOARD_BORDER, CELL_POINTED, DIFFICULTIES, GREEN_ON_DARK,
                    FARM_XP, HIGHLIGHT, MARK_RED, MARK_INSET)
 from .assets import cover_geometry, cover_surface, load_image, add_fon, custom_font, \
-    get_font, play_sound
+    get_font, play_sound, solid
 from .notify import save_change, save_failed
 from .saves import MAX_LEVEL, add_game, get_values, set_statistic, write_json, xp_level
 from .custom_map import Customization, cell_free, AIM_KEYS, AIM_START, FLEET
@@ -422,7 +422,7 @@ MISS_ON_DARK = 117
 @lru_cache(maxsize=64)
 def miss_mark(color, size):
     """Штриховка поверх цвета поля, одинаковая после выстрела и растягивания."""
-    mark = pg.Surface((size, size))
+    mark = solid((size, size))
     mark.fill(color)
     hatch = pg.transform.smoothscale(load_image("nepopal.png"), (size, size))
     hatch.set_alpha(MISS_ON_LIGHT if sum(color[:3]) > 382 else MISS_ON_DARK)
@@ -437,7 +437,7 @@ class Cell(pg.sprite.Sprite):
         self.color = theme
         self.pos = rect
         self.size = size
-        self.image = pg.Surface((size - 1, size - 1))
+        self.image = solid((size - 1, size - 1))
         self.image.fill(theme)
         self.rect = self.image.get_rect()
         self.rect.x = x + 1
@@ -536,7 +536,7 @@ class Cell(pg.sprite.Sprite):
         if self.pos in self.battle.open_cell_player:
             return
 
-        self.image = pg.Surface((self.size - 1, self.size - 1))
+        self.image = solid((self.size - 1, self.size - 1))
         self.image.fill(CELL_POINTED if pointed else self.color)
 
     def update(self, board, event, mode=CLICK):
@@ -1259,7 +1259,7 @@ class PlayWithBot(Screen):
                 body = cell if body is None else body.union(cell)
 
             sprite = pg.sprite.Sprite()
-            sprite.image = pg.Surface((body.width - 1, body.height - 1))
+            sprite.image = solid((body.width - 1, body.height - 1))
             sprite.image.fill(self.battle.green)
             sprite.rect = sprite.image.get_rect(topleft=(body.x + 1, body.y + 1))
             ships.add(sprite)

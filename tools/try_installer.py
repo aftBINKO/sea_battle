@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pack
 
-KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E4899F41-6EA4-4108-820D-C35996BB46B3}_is1"
+KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{C8E139E3-2A02-4635-B882-E9438F5958C5}_is1"
 QUIET = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]
 
 problems = []

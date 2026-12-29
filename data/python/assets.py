@@ -190,6 +190,17 @@ def cover(name, size):
     return opaque(cover_surface(load_image(name), size))
 
 
+def solid(size):
+    """Пустая поверхность без прозрачности.
+
+    Просто `pygame.Surface(size)` повторяет устройство окна, а на Mac у окна
+    есть альфа. Стоило положить на такой холст что-нибудь полупрозрачное, как
+    это место становилось дырой: в окно оно не попадало, и там оставался
+    прежний кадр. Заставка размазывалась, а меню не появлялось вовсе
+    """
+    return pygame.Surface(size, 0, 32)
+
+
 def opaque(surface):
     """Та же картинка без прозрачности.
 
@@ -201,7 +212,7 @@ def opaque(surface):
     потемнеют. Панели с нарочным вырезом сюда не идут: им прозрачность нужна
     """
     if pygame.display.get_surface() is not None:
-        return surface.convert()
+        return surface.convert(solid((1, 1)))  # не под окно — см. solid
 
     # Без окна convert недоступен — переносим цвет напрямую
     size = surface.get_size()

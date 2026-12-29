@@ -10,7 +10,7 @@ import subprocess
 
 from pygame._sdl2 import controller
 
-from .assets import load_image, play_sound, set_sound_volume
+from .assets import load_image, play_sound, set_sound_volume, solid
 from .saves import get_setting, get_values, refresh_config, set_values, version
 from .support import restart_failed
 
@@ -295,6 +295,16 @@ def desktop_size():
     desktops = pygame.display.get_desktop_sizes()
 
     return desktops[0] if desktops else None
+
+
+def switches_monitor():
+    """Меняет ли полный экран разрешение самого монитора.
+
+    На Mac — нет: родного размера его экранов в нашем списке не бывает, и игра
+    переключала монитор на соседний. Картинка мягчела, а с нею перестраивались
+    и чужие окна. Там берём экран, какой есть
+    """
+    return sys.platform != "darwin"
 
 
 def match_desktop(path_config, sizes):
@@ -817,6 +827,8 @@ def create_window(path, mode_override=None, *, keep_canvas=False):
 
     elif screenmode == "fullscreen":
         flags = pygame.FULLSCREEN
+        if not switches_monitor():
+            size = desktop_size() or size
     else:
         flags = pygame.RESIZABLE  # окно можно тянуть мышью
 
@@ -913,10 +925,10 @@ def create_window(path, mode_override=None, *, keep_canvas=False):
     # от него ровно столько, сколько нужно окну.
     room = (round(height * MAX_ASPECT), height)
     if _canvas is None:
-        _canvas = pygame.Surface(room)
+        _canvas = solid(room)
     elif not keep_canvas and (_canvas.get_width() < room[0] or _canvas.get_height() < room[1]):
-        _canvas = pygame.Surface((max(room[0], _canvas.get_width()),
-                                  max(room[1], _canvas.get_height())))
+        _canvas = solid((max(room[0], _canvas.get_width()),
+                         max(room[1], _canvas.get_height())))
     _smooth = get_setting(path_config, "smoothing", True)
     _fps = int(fps)
     _fit_view()

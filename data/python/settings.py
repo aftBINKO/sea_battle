@@ -1,5 +1,5 @@
 from .window import (restart, terminate, present, get_events, design_size, available_sizes,
-                     match_desktop, screen_mode, set_rumble, set_volume)
+                     match_desktop, screen_mode, set_rumble, set_volume, switches_monitor)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_HOVER_DARK, BUTTON_WIDTH, ARROW_SIZE, Button, \
     draw_arrow, download_glyph, heart_glyph, \
@@ -287,7 +287,8 @@ class Settings(Screen):
     #: место там читалось бы как поломка, а выбранное значение обещало бы то,
     #: чего игрок не получит.
     SIZE_INSTEAD = {"window": "тянется за край окна",
-                    "noframe": "во весь экран"}
+                    "noframe": "во весь экран",
+                    "fullscreen": "во весь экран"}
 
     @property
     def chooses_size(self):
@@ -296,9 +297,11 @@ class Settings(Screen):
         Только в полноэкранном: там его и правда выбирают — игра переключает
         монитор. В двух остальных размер берётся не из настройки, и строка
         разрешения спорила бы с тем, что видит игрок: в окне его задают
-        мышью, без рамки он равен монитору.
+        мышью, без рамки он равен монитору. На Mac монитор не переключают
+        совсем, и выбирать там нечего ни в каком режиме.
         """
-        return self.values_screenmode[self.value_screenmode] == "fullscreen"
+        return (switches_monitor()
+                and self.values_screenmode[self.value_screenmode] == "fullscreen")
 
     @property
     def size_instead(self):
@@ -306,6 +309,8 @@ class Settings(Screen):
 
         В полноэкранном режиме подписи нет: там показывают само разрешение.
         """
+        if self.chooses_size:
+            return None
         return self.SIZE_INSTEAD.get(self.values_screenmode[self.value_screenmode])
 
     def label(self, value):
@@ -387,7 +392,8 @@ class Settings(Screen):
         """
         values = values or self.values()
 
-        return (self.saved["screenmode"] == "fullscreen"
+        return (switches_monitor()
+                and self.saved["screenmode"] == "fullscreen"
                 and values["screenmode"] == "fullscreen"
                 and values["screensize"] != self.saved["screensize"])
 

@@ -6,11 +6,13 @@
 
 Настоящую сборку на каждой системе проверяет `tools/pack.py`.
 """
+import ast
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -18,7 +20,9 @@ import harness  # noqa: F401 — глушит браузер и окно ран�
 
 import pygame
 
-from data.python import gamejolt, place, support
+from data.python import gamejolt, place, support, window
+from data.python.saves import set_values
+from data.python.settings import Settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -154,6 +158,66 @@ class Platforms(unittest.TestCase):
                 self.assertEqual(len(box.call_args.kwargs["buttons"]), choices)
                 # Esc и крестик — это отказ, а не согласие
                 self.assertEqual(box.call_args.kwargs["escape_button"], choices - 1)
+
+    def test_fullscreen_keeps_mac_monitor(self):
+        """На Mac полный экран берёт монитор как есть, выбирать размер не дают"""
+        path, canvas = harness.start()
+        config = os.path.join(path, "config.json")
+        set_values(config, {"screenmode": "fullscreen", "screensize": "1280x800"})
+        for system, wanted in (("darwin", (1470, 956)), ("win32", (1280, 800)), ("linux", (1280, 800))):
+            with self.subTest(system=system), patch.object(sys, "platform", system), \
+                    patch.object(window, "desktop_size", return_value=(1470, 956)), \
+                    patch.object(pygame.display, "set_mode", wraps=pygame.display.set_mode) as opened:
+                window.create_window(path)
+                self.assertEqual(opened.call_args.args, (wanted, pygame.FULLSCREEN))
+
+                page = Settings(canvas, 60, path)
+                chooses = system != "darwin"
+                self.assertIs(page.chooses_size, chooses)
+                self.assertEqual(page.size_instead, None if chooses else "во весь экран")
+                self.assertIs(page.needs_restart({**page.values(), "screensize": "другой"}), chooses)
+
+    def test_surfaces_do_not_copy_the_window(self):
+        """Прозрачность поверхности называют сами, а не берут у окна.
+
+        На Mac у окна есть альфа, здесь её нет, и разницу не увидеть: ошибка
+        проявлялась только там, кадрами поверх кадров
+        """
+        loose = []
+        for file in [Path(ROOT, "run.py"), Path(ROOT, "tools", "harness.py"),
+                     *Path(ROOT, "data", "python").glob("*.py")]:
+            for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                    continue
+                if (node.func.attr == "Surface" and len(node.args) + len(node.keywords) < 2
+                        or node.func.attr == "convert" and not node.args):
+                    loose.append(f"{file.name}:{node.lineno}")
+        self.assertEqual(loose, [])
+
+    @unittest.skipUnless(sys.platform == "darwin", "нужно настоящее окно Mac")
+    def test_mac_window_shows_the_canvas(self):
+        """Второй кадр закрывает первый целиком, полупрозрачное тоже"""
+        script = (
+            "import sys\n"
+            f"sys.path[:0] = [{ROOT!r}]\n"
+            "import pygame\n"
+            "from data.python import assets, window\n"
+            "pygame.display.init()\n"
+            "window._window = pygame.display.set_mode((640, 400))\n"
+            "window._canvas = canvas = assets.solid((700, 500))\n"
+            "window._view = (640, 400)\n"
+            "canvas.fill((255, 0, 0)); window.present()\n"
+            "picture = pygame.Surface((640, 400), pygame.SRCALPHA)\n"
+            "picture.fill((0, 255, 0, 100))\n"
+            "canvas.blit(assets.opaque(picture), (0, 0))\n"
+            "picture.fill((0, 0, 255, 100)); canvas.blit(picture, (0, 0))\n"
+            "window.present()\n"
+            "print(pygame.display.get_driver(), window._window.get_at((9, 9))[:3] == canvas.get_at((9, 9))[:3]"
+            " and canvas.get_at((9, 9))[0] == 0)\n")
+        done = subprocess.run([sys.executable, "-X", "utf8", "-c", script], cwd=self.folder,
+                              env={**os.environ, "SDL_VIDEODRIVER": "cocoa"},
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertIn("cocoa True", done.stdout, done.stderr[-600:])
 
 
 if __name__ == "__main__":

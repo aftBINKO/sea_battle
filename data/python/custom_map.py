@@ -7,7 +7,7 @@ from .window import terminate, present, get_events, design_size, help_shown, key
     mouse_spot, MODIFIER_KEYS
 from .draw import create_sprite, content_rect, green_for, BoardLayout, Button, \
     die_glyph, CELL_POINTED, DIE_SIZE, Glide, Glow, GREEN_ON_DARK, HIGHLIGHT
-from .assets import get_font, play_sound
+from .assets import get_font, play_sound, solid
 from .notify import save_change
 from .saves import get_setting, set_values
 from .screen import Screen, tab_step
@@ -242,7 +242,7 @@ class Cell(pg.sprite.Sprite):
         self.placement = placement
         self.pos = rect
         self.t = theme
-        self.image = pg.Surface((size - 1, size - 1))
+        self.image = solid((size - 1, size - 1))
         self.image.fill(theme)
         self.rect = self.image.get_rect()
         self.rect.x = x + 1
