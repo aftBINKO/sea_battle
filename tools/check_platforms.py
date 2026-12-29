@@ -195,8 +195,10 @@ class Platforms(unittest.TestCase):
         """X11 первым ответом оставляет окну размер монитора — просим ещё раз"""
         path, _canvas = harness.start()
         set_mode = pygame.display.set_mode
+        # Сравниваем с Mac, а не с Windows: там окно спрашивает мониторы у самой
+        # системы, и на чужой проверка падала бы на этом вызове
         for system, stubborn, wanted, calls in (("linux", 1, (1366, 768), 2), ("linux", 0, (1366, 768), 1),
-                                                ("win32", 1, (1920, 1080), 1)):
+                                                ("darwin", 1, (1920, 1080), 1)):
             set_values(os.path.join(path, "config.json"), {"screenmode": "fullscreen", "screensize": "1920x1080"})
             asked = []
 
