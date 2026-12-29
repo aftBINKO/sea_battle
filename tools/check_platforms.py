@@ -20,7 +20,7 @@ import harness  # noqa: F401 — глушит браузер и окно ран�
 
 import pygame
 
-from data.python import gamejolt, place, support, window
+from data.python import custom_map, gamejolt, menu, place, screen, settings, support, window
 from data.python.saves import set_values
 from data.python.settings import Settings
 
@@ -176,6 +176,137 @@ class Platforms(unittest.TestCase):
                 self.assertIs(page.chooses_size, chooses)
                 self.assertEqual(page.size_instead, None if chooses else "во весь экран")
                 self.assertIs(page.needs_restart({**page.values(), "screensize": "другой"}), chooses)
+
+    # --- клавиши ------------------------------------------------------------
+    def press(self, key, place_, mod):
+        return window.translate(pygame.event.Event(pygame.KEYDOWN, key=key, mod=mod, scancode=place_,
+                                                   unicode=""))
+
+    def test_command_keys_on_mac(self):
+        """Cmd+F — полный экран, Cmd+Z — отмена; и в русской раскладке тоже"""
+        toggled = []
+        self.enterContext(patch.object(window, "toggle_fullscreen", lambda: toggled.append(True)))
+        for system, full, ctrl in (("darwin", 1, True), ("win32", 0, False)):
+            with self.subTest(system=system), patch.object(sys, "platform", system):
+                toggled.clear()
+                self.press(ord("а"), pygame.KSCAN_F, pygame.KMOD_LMETA)
+                self.assertEqual(len(toggled), full)
+                undo = self.press(ord("я"), pygame.KSCAN_Z, pygame.KMOD_LMETA)
+                self.assertEqual(bool(undo.mod & pygame.KMOD_CTRL), ctrl)
+                self.press(pygame.K_f, pygame.KSCAN_F, 0)
+                self.assertEqual(len(toggled), full, "F без Cmd полный экран не трогает")
+
+    def test_key_names_on_mac(self):
+        """Ни на одном экране Mac не зовёт клавиш, которых у него нет"""
+        foreign = ("Backspace", "Ctrl+Z", "PgUp", "PgDn", "Home", "End", "F11", "DEL", "ПКМ")
+        path, canvas = harness.start()
+        help_page = menu.Instruction(canvas, 60, path)
+        page = Settings(canvas, 60, path)
+        for system, ours in (("darwin", True), ("win32", False)):
+            with self.subTest(system=system), patch.object(sys, "platform", system):
+                shown = " ".join([*help_page.paragraphs(), place.key_names(menu.RESET_HINT),
+                                  *map(place.key_names, page.WARNING),
+                                  *(f"{keys} {what}" for keys, what in page.help_pages()[0][1])])
+                self.assertEqual([word for word in foreign if word in shown],
+                                 [] if ours else list(foreign))
+                self.assertEqual(place.MAC_RIGHT_CLICK in page.help_pages()[0][1], ours)
+                self.assertEqual("касание двумя пальцами" in shown, ours)
+                self.assertEqual("fn+F1 " in shown, ours)
+
+    def test_delete_resets_on_mac(self):
+        """Delete ноутбука — это Backspace: на Mac сбрасывает и он"""
+        for system, wanted in (("darwin", True), ("win32", False)):
+            path, canvas = harness.start()
+            page = menu.Menu(canvas, 60, path)
+            wiped = []
+            with self.subTest(system=system), patch.object(sys, "platform", system), \
+                    patch.object(menu, "key_held", lambda key: key == pygame.K_BACKSPACE), \
+                    patch.object(menu, "buttons_held", lambda _: False), \
+                    patch.object(menu, "get_events", lambda: []), \
+                    patch.object(menu, "now", self.fast_clock()), \
+                    patch.object(menu.pygame.time, "Clock", lambda: SimpleNamespace(
+                        tick=lambda _fps: 50, get_time=lambda: 50)), \
+                    patch.object(menu.Menu, "reset_data", lambda _: wiped.append(True) or True):
+                page.screensaver()
+                self.assertEqual(bool(wiped), wanted)
+
+    def fast_clock(self):
+        """Часы заставки, у которых кадр — двадцатая доля секунды"""
+        passed = [0]
+
+        def now():
+            passed[0] += 50
+            return passed[0]
+        return now
+
+    def test_swipe_turns_ship_once_on_mac(self):
+        """Одно проведение по тачпаду Mac — один поворот; зубцы мыши — каждый"""
+        for system, wanted in (("darwin", 2), ("win32", 6)):
+            path, canvas = harness.start()
+            # Экран открывает себя сам, прямо при создании, — не даём
+            with patch.object(custom_map.Customization, "menu", lambda _: None):
+                page = custom_map.Customization(canvas, 60, path, True)
+            page.build()
+            turned, ticks = [], [0]
+            page.keyed = SimpleNamespace(segment_points=lambda: ())
+            page.key_turn = lambda: turned.append(True)
+            with self.subTest(system=system), patch.object(sys, "platform", system), \
+                    patch.object(custom_map.pg.time, "get_ticks", lambda: ticks[0]), \
+                    patch.object(page.placement.ship_group, "update", lambda *_: None):
+                for pause in (0, 17, 86, 600, 17, 86):
+                    ticks[0] += pause
+                    page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=5, pos=(1, 1)))
+                self.assertEqual(len(turned), wanted)
+
+    def test_mac_has_no_borderless(self):
+        """Режим «Без рамки» на Mac не показывают, а записанный — полный экран"""
+        path, canvas = harness.start()
+        set_values(os.path.join(path, "config.json"), {"screenmode": "noframe"})
+        for system, modes, wanted in (("darwin", ["window", "fullscreen"], "fullscreen"),
+                                      ("win32", ["window", "noframe", "fullscreen"], "noframe")):
+            with self.subTest(system=system), patch.object(sys, "platform", system):
+                window.create_window(path)
+                page = Settings(canvas, 60, path)
+                self.assertEqual(page.values_screenmode, modes)
+                self.assertEqual(page.values()["screenmode"], wanted)
+                self.assertEqual(window.screen_mode(), wanted)
+
+    def test_scroll_does_not_cancel_a_press(self):
+        """Прокрутка между нажатием и отпусканием кнопку не отменяет"""
+        path, canvas = harness.start()
+        page = Settings(canvas, 60, path)
+        page.build()
+        spot = getattr(page.new_game, "rect", page.new_game).center
+        frames = [[pygame.event.Event(kind, pos=spot, button=button) for kind, button in (
+            (pygame.MOUSEBUTTONDOWN, 3), (pygame.MOUSEBUTTONDOWN, 5),
+            (pygame.MOUSEBUTTONUP, 5), (pygame.MOUSEBUTTONUP, 3))]]
+
+        def events():
+            if not frames:
+                raise harness.Done
+            return frames.pop()
+
+        restarted = []
+        with patch.object(settings, "restart", lambda **_: restarted.append(True)), \
+                patch.object(screen, "get_events", events), \
+                self.assertRaises(harness.Done):
+            page.menu()
+        self.assertEqual(restarted, [True])
+
+    def test_certificates_are_found(self):
+        own = os.path.join(self.folder, "cert.pem")
+        Path(own).write_text("", encoding="utf-8")
+        nowhere = SimpleNamespace(cafile=None, capath=None)
+        for system, known, wanted in (
+                ("darwin", nowhere, own), ("linux", nowhere, own), ("win32", nowhere, None),
+                ("linux", SimpleNamespace(cafile=None, capath="/etc/ssl/certs"), None)):
+            with self.subTest(system=system, known=known), \
+                    patch.object(sys, "platform", system), \
+                    patch.object(place, "CERTIFICATES", ("/нет", own)), \
+                    patch.object(place.ssl, "get_default_verify_paths", return_value=known):
+                os.environ.pop("SSL_CERT_FILE", None)
+                place.find_certificates()
+                self.assertEqual(os.environ.get("SSL_CERT_FILE"), wanted)
 
     def test_surfaces_do_not_copy_the_window(self):
         """Прозрачность поверхности называют сами, а не берут у окна.

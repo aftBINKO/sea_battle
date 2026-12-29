@@ -1,5 +1,6 @@
 from .window import (restart, terminate, present, get_events, design_size, available_sizes,
-                     match_desktop, screen_mode, set_rumble, set_volume, switches_monitor)
+                     match_desktop, offered_mode, screen_mode, set_rumble, set_volume,
+                     switches_monitor)
 from .draw import create_sprite, draw_panel, panel_band, panel_rect, put_text, blit_text, \
     DIFFICULTIES, TEXT_SIZE, BUTTON_HOVER_DARK, BUTTON_WIDTH, ARROW_SIZE, Button, \
     draw_arrow, download_glyph, heart_glyph, \
@@ -10,6 +11,7 @@ from .assets import cover, load_image, add_fon, custom_font, get_font, scale_log
 from .screen import AGAIN_WAIT, Screen, tab_step
 from . import updates
 from .notify import save_change, save_failed
+from .place import key_names
 from .support import BOOSTY_URL, DISCORD_URL
 from .saves import version, get_values, reset_saves, set_values, get_setting, SETTING_VALUES, \
     SCREEN_SIZES, package
@@ -189,6 +191,13 @@ class Settings(Screen):
             allowed, default = SETTING_VALUES[key]
             setattr(self, f"value_{key}",
                     self.choice(allowed, get_setting(self.path_config, key, default), default))
+
+        # Режимов тоже показываем столько, сколько их бывает на этой системе
+        self.values_screenmode = [mode for mode in SETTING_VALUES["screenmode"][0]
+                                  if offered_mode(mode) == mode]
+        self.value_screenmode = self.choice(
+            self.values_screenmode, offered_mode(get_values(self.path_config, "screenmode")[0]),
+            SETTING_VALUES["screenmode"][1])
 
         # Номер разрешения считаем по показанному списку, а не по полному:
         # он короче, и индекс из полного в него не попадает
@@ -1040,7 +1049,7 @@ class Settings(Screen):
 
         # Предупреждение в две строки, каждая по ширине рамки: одной
         # строкой оно вылезало за красную рамку на узком окне
-        for line, offset in zip(self.WARNING, self.DANGER_WARNING):
+        for line, offset in zip(map(key_names, self.WARNING), self.DANGER_WARNING):
             font = get_font(custom_font(2),
                             fit_size(line, custom_font(2), 18, self.danger.width - 40, minimum=10))
             warning = font.render(line, True, red)

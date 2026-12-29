@@ -9,6 +9,7 @@ from .draw import create_sprite, content_rect, green_for, BoardLayout, Button, \
     die_glyph, CELL_POINTED, DIE_SIZE, Glide, Glow, GREEN_ON_DARK, HIGHLIGHT
 from .assets import get_font, play_sound, solid
 from .notify import save_change
+from .place import on_mac
 from .saves import get_setting, set_values
 from .screen import Screen, tab_step
 
@@ -353,6 +354,11 @@ TURN_BUTTON = pg.BUTTON_RIGHT
 
 #: Колесо мыши: зубец в любую сторону тоже поворачивает корабль в руке
 WHEEL = (pg.BUTTON_WHEELUP, pg.BUTTON_WHEELDOWN)
+
+#: Сколько колесо молчит, чтобы следующий его зубец считался новым жестом, мс.
+#: Тачпад Mac шлёт за одно проведение десятки зубцов, и корабль вертелся
+#: волчком. Внутри жеста паузы на живом тачпаде — до 86 мс, между — от 600
+WHEEL_REST = 150
 
 #: Сколько краснеет корабль, которому не хватило места повернуться, мс:
 #: заметить хватит, а мешать следующему действию — нет
@@ -1004,8 +1010,16 @@ class Customization(Screen):
         # разом, а на поле их и ставили не разом
         self.fly_fleet(was)
 
+    #: Когда колесо крутили в прошлый раз
+    wheeled = None
+
     def handle(self, event):
         """Кнопки, горячие клавиши и перетаскивание кораблей"""
+        if on_mac() and event.type == pg.MOUSEBUTTONDOWN and event.button in WHEEL:
+            before, self.wheeled = self.wheeled, pg.time.get_ticks()
+            if before is not None and self.wheeled - before < WHEEL_REST:
+                return
+
         # Нажали что-то ещё или отпустили Backspace — удержание прервано
         if event.type in (pg.KEYDOWN, pg.MOUSEBUTTONDOWN) \
                 or event.type == pg.KEYUP and event.key == pg.K_BACKSPACE:

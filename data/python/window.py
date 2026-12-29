@@ -11,6 +11,7 @@ import subprocess
 from pygame._sdl2 import controller
 
 from .assets import load_image, play_sound, set_sound_volume, solid
+from .place import on_mac
 from .saves import get_setting, get_values, refresh_config, set_values, version
 from .support import restart_failed
 
@@ -305,6 +306,15 @@ def switches_monitor():
     и чужие окна. Там берём экран, какой есть
     """
     return sys.platform != "darwin"
+
+
+def offered_mode(mode):
+    """Режим экрана, каким он бывает на этой системе.
+
+    «Без рамки» придуман ради полного экрана без переключения монитора. На Mac
+    полный экран его и так не переключает — вышли бы две одинаковые строки
+    """
+    return "fullscreen" if mode == "noframe" and not switches_monitor() else mode
 
 
 def match_desktop(path_config, sizes):
@@ -810,7 +820,7 @@ def create_window(path, mode_override=None, *, keep_canvas=False):
 
     if saved_version != version():
         save_change(refresh_config, path_config)
-    screenmode = mode_override or screenmode
+    screenmode = offered_mode(mode_override or screenmode)
 
     size = tuple(map(int, screensize.split("x")))
 
@@ -1131,7 +1141,7 @@ def open_help_tab(index):
 
 
 MODIFIER_KEYS = (pygame.K_LSHIFT, pygame.K_RSHIFT, pygame.K_LCTRL, pygame.K_RCTRL,
-                 pygame.K_LALT, pygame.K_RALT)
+                 pygame.K_LALT, pygame.K_RALT, pygame.K_LMETA, pygame.K_RMETA)
 
 
 def translate(event):
@@ -1156,6 +1166,15 @@ def translate(event):
         event = from_gamepad(event)
         if event is None:
             return None
+
+    # На Mac сочетания держат на Cmd: Cmd+Z там то же, что Ctrl+Z, а Cmd+F —
+    # полный экран, потому что F11 забирает себе система. По месту клавиши:
+    # в русской раскладке F — это «а»
+    if on_mac() and event.type == pygame.KEYDOWN and getattr(event, "mod", 0) & pygame.KMOD_META:
+        full = getattr(event, "scancode", None) == pygame.KSCAN_F
+        event = pygame.event.Event(event.type, {
+            **event.__dict__, "mod": event.mod | pygame.KMOD_LCTRL,
+            "key": pygame.K_F11 if full else event.key})
 
     # Полный экран по F11 — на любом экране игры. Ловим здесь, а не в
     # самих экранах: их полтора десятка, и каждому пришлось бы объяснять

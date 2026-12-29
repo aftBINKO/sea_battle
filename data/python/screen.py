@@ -13,6 +13,7 @@ import pygame
 from .window import HELP_OPENED, OVERLAY_RETURNED, terminate, present, get_events, design_size, mouse_spot, help_shown, \
     gamepad_connected, help_tab, key_event, mark_help_seen, scroll_rate, set_help_tabs
 from .assets import get_sound, play_sound
+from .place import MAC_RIGHT_CLICK, key_names, on_mac
 from .draw import close_mark, contrast, draw_key_help, put_sprite, Button, Glide, Glow, \
     HIGHLIGHT, HELP_FOOT
 
@@ -266,9 +267,18 @@ class Screen:
         мышью: кто держит геймпад, читает первую, а вторая не пропадает, если
         он лежит рядом, а играют клавиатурой
         """
-        rows = self.key_help()
+        named = rows = self.key_help()
+
+        # Геймпаду переводим исходные названия: по ним он ищет свои кнопки
+        if on_mac():
+            named = [(key_names(keys), key_names(what)) for keys, what in rows]
+            last = max((index for index, (keys, _what) in enumerate(rows)
+                        if "равая кнопка" in keys), default=None)
+            if last is not None:
+                named.insert(last + 1, MAC_RIGHT_CLICK)
+
         if not gamepad_connected():
-            return [("Клавиши", rows, HELP_FOOT)]
+            return [("Клавиши", named, HELP_FOOT)]
 
         # Правый стик клавишей не притворяется, и перевод с клавиатуры его не
         # найдёт — строку о нём дописываем геймпаду сами
@@ -280,7 +290,7 @@ class Screen:
             pad.insert(common, ("Правый стик", "листать плавно"))
 
         return [("Геймпад", pad, HELP_FOOT_PAD),
-                ("Клавиатура и мышь", rows, HELP_FOOT_KEYS)]
+                ("Клавиатура и мышь", named, HELP_FOOT_KEYS)]
 
     def light_close(self, position):
         """Запомнить, стоит ли мышь на крестике"""
@@ -650,7 +660,11 @@ class Screen:
                 # Отпустили — заряженное место своё отслужило, чем бы дело
                 # ни кончилось. Иначе нажатие, которое передумали, осталось
                 # бы висеть и сработало от следующего отпускания мыши
-                if event.type == pygame.MOUSEBUTTONUP:
+                #
+                # Прокрутка не в счёт: pygame шлёт её нажатием и отпусканием
+                # кнопок 4 и 5. Дрогнувшие на тачпаде пальцы или задетое
+                # колесо снимали заряд, и кнопка под мышью молчала
+                if event.type == pygame.MOUSEBUTTONUP and event.button not in (4, 5):
                     self.armed = None
 
                 if self.done:

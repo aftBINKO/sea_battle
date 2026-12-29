@@ -15,6 +15,7 @@ from .assets import cover, add_fon, load_image, custom_font, get_font, \
     get_sound, play_sound, cover_geometry, day_time
 from .saves import SCREEN_SIZES, SETTING_VALUES, format_xp, get_setting, get_values, reset_saves, package, set_values
 from .notify import save_change
+from .place import key_names, on_mac
 from .screen import AGAIN_WAIT, LONGEST_FRAME, Screen, back_key, tab_step
 from .splash import Splash
 from . import updates
@@ -458,7 +459,10 @@ class Menu(Screen):
             close_help()
 
             if self.wiped is None:
-                pressed = {pygame.K_DELETE: key_held(pygame.K_DELETE),
+                # На клавиатуре Mac клавиша Delete — это Backspace, а DEL
+                # набирают с fn. На Windows Backspace по-прежнему не сбрасывает
+                pressed = {pygame.K_DELETE: key_held(pygame.K_DELETE)
+                           or on_mac() and key_held(pygame.K_BACKSPACE),
                            RESET_BUTTON: buttons_held([RESET_BUTTON])}
                 # Перехват с Delete на Y складывал два коротких удержания.
                 # Пока первую кнопку держат, нажатие другой отсчёта не меняет.
@@ -530,7 +534,7 @@ class Menu(Screen):
         if self.wiped is not None:
             text = RESET_DONE if self.wiped else RESET_FAILED
         else:
-            text = RESET_HINT_PAD if gamepad_connected() else RESET_HINT
+            text = key_names(RESET_HINT_PAD if gamepad_connected() else RESET_HINT)
 
         # Держат кнопку или уже сбросили — надпись горит, даже если заставка
         # кончилась: она и объясняет, чего ждём
@@ -1062,7 +1066,7 @@ class Menu(Screen):
         # пока её ни разу не открывали. Спрашиваем в отрисовке, а не при
         # сборке: открыли её прямо тут — и строка уходит сразу
         if hint is None and not help_seen():
-            hint = HELP_HINT_PAD if gamepad_connected() else HELP_HINT
+            hint = key_names(HELP_HINT_PAD if gamepad_connected() else HELP_HINT)
         if hint is not None:
             blit_text(self.screen, get_font(custom_font(2), 25), hint, self.hint_spot)
 
@@ -1382,7 +1386,7 @@ class Instruction(Screen):
         ширину экрана, а раскладываем мы по нынешней.
         """
         with open(self.instruction, encoding="utf-8") as source:
-            rows = source.read().split("\n")
+            rows = key_names(source.read()).split("\n")
 
         text, paragraph = [], []
         for row in rows:
@@ -1395,6 +1399,12 @@ class Instruction(Screen):
 
         if paragraph:
             text.append(" ".join(paragraph))
+
+        # У тачпада правой кнопки не видно, а в тексте она на каждом шагу
+        if on_mac():
+            text = [row + " Правая кнопка на тачпаде — это касание двумя пальцами или "
+                          "щелчок с зажатым Control." if row.startswith("Управление") else row
+                    for row in text]
 
         return text
 

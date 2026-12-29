@@ -993,6 +993,10 @@ menu_module.blit_text = recorded
 window._help_seen = False
 
 
+# На Mac клавиши в надписи зовутся по-своему
+HINTS = [menu_module.key_names(text) for text in (menu_module.HELP_HINT, menu_module.HELP_HINT_PAD)]
+
+
 def menu_hint():
     written.clear()
     page = make_menu(canvas, 200, path)
@@ -1000,7 +1004,7 @@ def menu_hint():
     page.paint()
 
     return next((text for text in written
-                 if text in (menu_module.HELP_HINT, menu_module.HELP_HINT_PAD)), None)
+                 if text in HINTS), None)
 
 
 keyboard_hint = menu_hint()
@@ -1021,7 +1025,7 @@ stored = get_setting(os.path.join(path, "config.json"), window.HELP_SEEN_KEY, Fa
 menu_module.blit_text = standing_blit
 print(f"  до F1: «{keyboard_hint}»; с геймпадом: «{pad_hint}»; после F1: {after_help}, "
       f"в config.json запомнено {stored}")
-if keyboard_hint != menu_module.HELP_HINT or pad_hint != menu_module.HELP_HINT_PAD:
+if [keyboard_hint, pad_hint] != HINTS:
     problems.append(f"меню не подсказывает про F1: «{keyboard_hint}», «{pad_hint}»")
 if after_help is not None or not stored:
     problems.append("открыв подсказку, меню продолжает о ней напоминать или не запомнило")

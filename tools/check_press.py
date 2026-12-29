@@ -1967,6 +1967,7 @@ page.place_fleet([cells for cells in fleet if cells != [(4, 6)]])
 
 
 def wheel(spot, button=pygame.BUTTON_WHEELDOWN):
+    page.wheeled = None  # каждый зубец здесь — отдельный жест, на Mac тоже
     page.handle(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=button, pos=spot))
     page.handle(pygame.event.Event(pygame.MOUSEBUTTONUP, button=button, pos=spot))
 

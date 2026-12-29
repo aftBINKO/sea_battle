@@ -34,7 +34,8 @@ from data.python.window import (available_sizes, create_window, current_canvas,
                                 current_fps, match_desktop, restart, restarted, set_rumble,
                                 set_volume)
 from data.python.notify import on_achievements, save_change, save_failed
-from data.python.place import enter_game_folder, free_children, saves_home
+from data.python.place import (enter_game_folder, find_certificates, free_children,
+                               right_click_with_control, saves_home)
 from data.python.saves import (SAVE_FILES, SCREEN_SIZES, SETTING_VALUES, format_xp,
                                get_setting, get_values, lock_save_directory, package, read_with_retries,
                                reconcile_rewards, repair_saves, reset_saves, set_statistic,
@@ -299,6 +300,8 @@ def run():
     """Запуск игры"""
     enter_game_folder()
     free_children()
+    find_certificates()
+    right_click_with_control()
     path = os.path.join(saves_home(), "Sea Battle")
 
     # Папка у обеих версий называется одинаково, но лежит в разных местах:

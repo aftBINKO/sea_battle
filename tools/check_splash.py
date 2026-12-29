@@ -239,7 +239,8 @@ if page.wiped is not False:
     problems.append(f"сброс, которому не отдали файл, кончился так: {page.wiped!r}")
 
 # Геймпад: удержанный Y сбрасывает так же, как Delete. Клавиатурный
-# Backspace — нет: Y и есть Backspace, но в надписи сказано про DEL
+# Backspace — нет: Y и есть Backspace, но в надписи сказано про DEL. На Mac
+# эта клавиша и подписана Delete, там сбрасывает и она
 resets.clear()
 page, _frame, _lasted, _shots = splash(60, pad=lambda t: True)
 by_pad = list(resets)
@@ -255,8 +256,8 @@ if len(by_pad) != 1 or abs(by_pad[0] - RESET_HOLD) > 2 * 1000 / 60:
     problems.append(f"удержанный Y на геймпаде сбросил данные не так: {by_pad}")
 if short_pad:
     problems.append("Y, удержанный меньше положенного, сбросил данные")
-if by_backspace:
-    problems.append("клавиатурный Backspace на заставке сбросил данные")
+if bool(by_backspace) != (sys.platform == "darwin"):
+    problems.append(f"клавиатурный Backspace на заставке: сброс в {by_backspace}")
 
 # Кнопки перекрываются на 50 мс, но ни одну не держат полторы секунды.
 # Смена кнопки должна сбрасывать отсчёт даже без паузы между удержаниями.

@@ -7,6 +7,8 @@
 """
 import ctypes.wintypes
 import os
+import re
+import ssl
 import sys
 
 
@@ -55,6 +57,57 @@ def free_children():
         os.environ["LD_LIBRARY_PATH"] = before
     else:
         os.environ.pop("LD_LIBRARY_PATH", None)
+
+
+#: Где системы держат список удостоверяющих центров: Mac, Debian и Ubuntu,
+#: Fedora, openSUSE
+CERTIFICATES = ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt",
+                "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem")
+
+
+def find_certificates():
+    """Показать игре, кому верить в сети.
+
+    Собранная игра ищет список там, где он лежал на машине сборщика. У игрока
+    на Mac такого места нет: GitHub казался самозванцем, и о новой версии игра
+    молчала. Windows отдаёт свой список сама
+    """
+    if sys.platform == "win32":
+        return
+
+    known = ssl.get_default_verify_paths()
+    if known.cafile is None and known.capath is None:
+        found = next((path for path in CERTIFICATES if os.path.isfile(path)), None)
+        if found:
+            os.environ["SSL_CERT_FILE"] = found
+
+
+def right_click_with_control():
+    """На Mac правая кнопка — это и щелчок с Control, как во всех программах"""
+    if sys.platform == "darwin":
+        os.environ.setdefault("SDL_MAC_CTRL_CLICK_EMULATE_RIGHT_CLICK", "1")
+
+
+#: Как клавиши зовутся на Mac. Backspace там подписан Delete, листания
+#: страницами и F-клавиш без fn на ноутбуке нет, а F11 занят системой
+MAC_KEYS = {"Ctrl+Z": "Cmd+Z", "Backspace": "Delete", "DEL": "Delete", "F11": "Cmd+F",
+            "F1": "fn+F1", "PgUp": "fn+вверх", "PgDn": "fn+вниз", "Home": "fn+влево",
+            "End": "fn+вправо", "ПКМ": "двумя пальцами"}
+
+#: Чем на Mac заменяют правую кнопку: у тачпада её не видно
+MAC_RIGHT_CLICK = ("Два пальца, Control+клик", "то же, что правая кнопка")
+
+
+def on_mac():
+    return sys.platform == "darwin"
+
+
+def key_names(text):
+    """Надпись с клавишами — такими, какими их знает клавиатура игрока"""
+    if not on_mac():
+        return text
+    return re.sub(r"\b(?:" + "|".join(map(re.escape, MAC_KEYS)) + r")\b",
+                  lambda found: MAC_KEYS[found[0]], text)
 
 
 #: Переменная, которой папку для сохранений можно назвать самому. Ею
