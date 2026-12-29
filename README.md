@@ -5,7 +5,8 @@
 
 - **Windows 10 и 11** — запустите `…windows-setup.exe`. Без установки: распакуйте
   `…windows.zip` и откройте `Sea Battle.exe`
-- **Linux** — распакуйте `…linux.tar.gz` и запустите `Sea Battle`
+- **Linux** — распакуйте `…linux.tar.gz` и запустите `Sea Battle`; нужна
+  система не старше 2022 года: Ubuntu 22.04, Debian 12, Fedora 36 или новее
 - **Mac** — `…mac-apple.zip` для процессоров Apple, `…mac-intel.zip` для Intel.
   Как открыть в первый раз, написано в архиве
 

@@ -191,6 +191,27 @@ class Platforms(unittest.TestCase):
                 self.assertEqual(page.size_instead, None if chooses else "во весь экран")
                 self.assertIs(page.needs_restart({**page.values(), "screensize": "другой"}), chooses)
 
+    def test_window_shrinks_after_full_screen_on_linux(self):
+        """X11 первым ответом оставляет окну размер монитора — просим ещё раз"""
+        path, _canvas = harness.start()
+        set_mode = pygame.display.set_mode
+        for system, stubborn, wanted, calls in (("linux", 1, (1366, 768), 2), ("linux", 0, (1366, 768), 1),
+                                                ("win32", 1, (1920, 1080), 1)):
+            set_values(os.path.join(path, "config.json"), {"screenmode": "fullscreen", "screensize": "1920x1080"})
+            asked = []
+
+            def answer(size, flags=0, **more):
+                asked.append(size)
+                return set_mode((1920, 1080) if len(asked) <= stubborn else size, flags, **more)
+
+            with self.subTest(system=system, stubborn=stubborn), patch.object(sys, "platform", system):
+                window.create_window(path)
+                set_values(os.path.join(path, "config.json"), {"screenmode": "window"})
+                with patch.object(pygame.display, "set_mode", answer), \
+                        patch.object(window, "saved_window_size", lambda _: (1366, 768)):
+                    window.create_window(path)
+                self.assertEqual((window._window.get_size(), len(asked)), (wanted, calls))
+
     # --- клавиши ------------------------------------------------------------
     def press(self, key, place_, mod):
         return window.translate(pygame.event.Event(pygame.KEYDOWN, key=key, mod=mod, scancode=place_,

@@ -885,6 +885,14 @@ def create_window(path, mode_override=None, *, keep_canvas=False):
     else:
         _window = pygame.display.set_mode(size, flags)
 
+    # На Linux (X11) окно после полного экрана остаётся размером с монитор:
+    # система отдаёт прежний размер раньше, чем примет новый. Второй такой же
+    # запрос застаёт окно уже обычным. По size, а не по ответу: на маленьком
+    # мониторе система вправе дать меньше, и просить дальше незачем
+    if flags == pygame.RESIZABLE and previous_mode not in (None, "window") \
+            and sys.platform.startswith("linux") and _window.get_size() != size:
+        _window = pygame.display.set_mode(size, flags)
+
     # Ставим окно на место — и только после того, как оно создано. Раньше
     # позиция задавалась до set_mode, то есть доставалась ещё старому окну,
     # а новое система размещала по своему усмотрению: после перехода из
